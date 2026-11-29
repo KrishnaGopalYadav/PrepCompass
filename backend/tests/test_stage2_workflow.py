@@ -60,6 +60,11 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     })
     assert test.status_code == 201
     test_id = test.json()["id"]
+    corrected = client.post(f"/api/resources/documents/{paper_id}/answer-keys", json={
+        "status":"corrected","source_url":"https://www.upsc.gov.in/corrected-key.pdf","publisher":"UPSC",
+        "answers":{"1":{"option":"B"},"2":{"option":"B"},"3":{"option":"B"}}
+    })
+    assert corrected.status_code == 201
     start = client.post("/api/assessments/%s/attempts" % test_id)
     assert start.status_code == 201
     attempt_id = start.json()["id"]
@@ -71,6 +76,7 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     submitted = client.post("/api/assessments/attempts/%s/submit" % attempt_id)
     assert submitted.status_code == 200
     assert submitted.json()["unanswered_count"] == 2
+    assert submitted.json()["incorrect_count"] == 1
     assert client.get("/api/resources/coverage").json()["papers"][0]["papers"] == 1
 
 
