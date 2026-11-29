@@ -186,6 +186,8 @@ def record_revision(database_path: str, user_id: int, exam_id: str, topic_id: st
     if not 0 <= quality <= 5:
         raise ValueError("Revision quality must be between 0 and 5.")
     today = today or date.today()
+    # Ensure a newly submitted mock has produced its revision schedule before rating it.
+    refresh_learning_state(database_path,user_id,today)
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("""SELECT * FROM learning_revision_schedule WHERE user_id=? AND exam_id=? AND topic_id=?""",
