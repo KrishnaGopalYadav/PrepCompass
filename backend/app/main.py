@@ -1060,8 +1060,8 @@ def list_resource_documents(exam_id: Optional[str] = None, stage: Optional[str] 
 @app.post("/api/resources/documents/{document_id}/questions", status_code=201)
 def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(current_user)):
     with db_connection() as connection:
-        doc = connection.execute("SELECT id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
-    if not doc:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
     if payload.question_type != "mcq" and payload.answer is not None:
         raise HTTPException(status_code=422, detail="Automatic answer scoring is only supported for MCQ records")
@@ -1086,7 +1086,8 @@ def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(c
 @app.get("/api/resources/documents/{document_id}/questions")
 def list_pyq_questions(document_id: int, review_status: Optional[str] = None, user=Depends(current_user)):
     with db_connection() as connection:
-        if not connection.execute("SELECT 1 FROM resource_documents WHERE id=?", (document_id,)).fetchone():
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        if not doc or doc["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Paper record not found")
         query = """SELECT id,document_id,question_number,question_text,options_json,question_type,marks,
                    negative_marks,answer_status,topic_ids_json,tagging_status,review_status,record_origin,
@@ -1113,8 +1114,9 @@ def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends
     if payload.question_type != "mcq" and payload.options:
         raise HTTPException(status_code=422, detail="Only MCQ questions can contain answer options")
     with db_connection() as connection:
-        row = connection.execute("SELECT id FROM pyq_questions WHERE id=?", (question_id,)).fetchone()
-        if not row:
+        row = connection.execute("""SELECT q.id,d.created_by_user_id FROM pyq_questions q
+            JOIN resource_documents d ON d.id=q.document_id WHERE q.id=?""", (question_id,)).fetchone()
+        if not row or row["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Question not found")
         connection.execute("""UPDATE pyq_questions SET question_text=?,options_json=?,question_type=?,
             topic_ids_json=?,tagging_status=?,page_number=?,review_status='pending_review',reviewed_at=NULL
@@ -1127,6 +1129,10 @@ def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends
 @app.patch("/api/resources/questions/{question_id}/review")
 def review_pyq_question(question_id: int, payload: QuestionReviewInput, user=Depends(current_user)):
     with db_connection() as connection:
+        owner = connection.execute("""SELECT d.created_by_user_id FROM pyq_questions q
+            JOIN resource_documents d ON d.id=q.document_id WHERE q.id=?""", (question_id,)).fetchone()
+        if not owner or owner["created_by_user_id"] not in (None, user["id"]):
+            raise HTTPException(status_code=404, detail="Question not found")
         result = connection.execute("""UPDATE pyq_questions SET review_status=?,reviewer_note=?,reviewed_at=?
             WHERE id=?""", ({"approve":"approved","reject":"rejected","needs_changes":"needs_changes"}[payload.decision],
                             payload.reviewer_note.strip(), _stage2_now(), question_id))
@@ -1248,11 +1254,13 @@ async def upload_resource_pdf(document_id: int, file: UploadFile = File(...), us
     if file.content_type not in {"application/pdf", "application/octet-stream"}:
         raise HTTPException(status_code=415, detail="Upload a PDF document")
     with db_connection() as connection:
-        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        doc = connection.execute("SELECT id,created_by_user_id,rights_status FROM resource_documents WHERE id=?", (document_id,)).fetchone()
     if not doc:
         raise HTTPException(status_code=404, detail="Paper record not found")
     if doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
+    if doc["rights_status"] not in {"user_provided", "public_domain", "licensed"}:
+        raise HTTPException(status_code=403, detail="This paper is registered as link-only or permission-pending; attach a file only after confirming storage rights.")
     raw = await file.read(MAX_PDF_BYTES + 1)
     if len(raw) > MAX_PDF_BYTES:
         raise HTTPException(status_code=413, detail="PDF exceeds the 15 MB upload limit")
