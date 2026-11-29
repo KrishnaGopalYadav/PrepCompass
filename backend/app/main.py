@@ -1193,7 +1193,7 @@ def get_assessment_attempt(test_id: int, attempt_id: int, user=Depends(current_u
 @app.put("/api/assessments/attempts/{attempt_id}/responses/{question_id}")
 def save_assessment_response(attempt_id: int, question_id: int, payload: MockResponseInput, user=Depends(current_user)):
     with db_connection() as connection:
-        attempt = connection.execute("SELECT id,status FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
+        attempt = connection.execute("SELECT id,status,deadline_at FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "in_progress": raise HTTPException(status_code=409, detail="Attempt is already submitted")
         if attempt["deadline_at"] and datetime.fromisoformat(attempt["deadline_at"]) <= utc_now():
@@ -1288,7 +1288,7 @@ def get_resource_document_pages(document_id: int, user=Depends(current_user)):
 def create_answer_key_version(document_id: int, payload: AnswerKeyInput, user=Depends(current_user)):
     with db_connection() as connection:
         doc = connection.execute("SELECT * FROM resource_documents WHERE id=?", (document_id,)).fetchone()
-    if not doc:
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
     parsed = _urlparse(payload.source_url)
     source = None
@@ -1310,7 +1310,8 @@ def create_answer_key_version(document_id: int, payload: AnswerKeyInput, user=De
 @app.get("/api/resources/documents/{document_id}/answer-keys")
 def list_answer_key_versions(document_id: int, user=Depends(current_user)):
     with db_connection() as connection:
-        if not connection.execute("SELECT 1 FROM resource_documents WHERE id=?", (document_id,)).fetchone():
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        if not doc or doc["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Paper record not found")
         rows = connection.execute("""SELECT id,version_number,status,source_url,publisher,notes,created_at,created_by_user_id
             FROM answer_key_versions WHERE document_id=? ORDER BY version_number DESC""", (document_id,)).fetchall()
