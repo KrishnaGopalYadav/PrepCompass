@@ -31,6 +31,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, MAX_PDF_BYTES)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
