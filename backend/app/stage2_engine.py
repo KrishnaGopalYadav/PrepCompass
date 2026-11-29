@@ -121,8 +121,9 @@ def create_mock(database_path, user_id, values):
     with sqlite3.connect(database_path) as db:
         questions = db.execute("""SELECT q.id FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
             WHERE q.review_status='approved' AND d.exam_id=? AND d.stage=?
+              AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
             ORDER BY d.cycle_year DESC, q.id LIMIT ?""",
-            (values["exam_id"], values["stage"], values["question_limit"])).fetchall()
+            (values["exam_id"], values["stage"], user_id, values["question_limit"])).fetchall()
         if len(questions) < values["minimum_questions"]:
             raise ValueError("Not enough reviewed questions for the requested test")
         cur = db.execute("""INSERT INTO mock_tests(user_id,title,exam_id,stage,mode,status,duration_minutes,
