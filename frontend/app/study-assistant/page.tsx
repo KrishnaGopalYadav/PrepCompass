@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookOpen, BrainCircuit, CheckCircle2, FileSearch, RefreshCw, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, BrainCircuit, FileSearch, RefreshCw, Send, ShieldCheck, Sparkles } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {
   askKnowledge, getCurrentUser, getKnowledgeStatus, rebuildKnowledgeIndex,
