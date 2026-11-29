@@ -53,6 +53,20 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
                 10,1,'The Constitution protects equality before law and fundamental rights.',
                 'private-page-hash'
             );
+            INSERT INTO resource_documents VALUES(
+                11,'Link-only paper','https://upsc.gov.in/paper','UPSC',
+                'upsc_cse','preliminary','GS-I',2024,NULL,'link_only'
+            );
+            INSERT INTO pyq_questions VALUES(
+                1,'1','Unlicensed link-only question about parliament.', '[]','[]',NULL,11,'approved'
+            );
+            INSERT INTO resource_documents VALUES(
+                12,'Licensed paper','https://upsc.gov.in/licensed','UPSC',
+                'upsc_cse','preliminary','GS-I',2023,NULL,'licensed'
+            );
+            INSERT INTO pyq_questions VALUES(
+                2,'2','Licensed question about constitutional parliament.', '[]','[]',NULL,12,'approved'
+            );
         """)
     ensure_knowledge_schema(path)
     first = rebuild_knowledge_index(path, 1)
@@ -60,6 +74,7 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["document_pages"] == 1
+    assert second["source_counts"]["approved_pyq"] == 1
     owner_one = retrieve_knowledge(path, 1, "Fundamental Rights Constitution")
     owner_two = retrieve_knowledge(path, 2, "Fundamental Rights Constitution")
     assert any(item["source_type"] == "document_page" for item in owner_one)
