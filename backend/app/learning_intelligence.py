@@ -198,7 +198,7 @@ def record_revision(database_path: str, user_id: int, topic_id: str, quality: in
         now = _now()
         db.execute("""UPDATE learning_revision_schedule SET interval_days=?,ease_factor=?,repetitions=?,
             due_date=?,last_reviewed_at=?,last_quality=?,updated_at=? WHERE user_id=? AND topic_id=?""",
-            (interval,round(ease,3),repetitions,due,today.isoformat(),quality,now,user_id,topic_id))
+            (interval,round(ease,3),repetitions,due,now,quality,now,user_id,topic_id))
         db.execute("""INSERT INTO learning_review_events(user_id,topic_id,quality,interval_days,due_date,created_at)
             VALUES(?,?,?,?,?,?)""",(user_id,topic_id,quality,interval,due,now))
         db.commit()

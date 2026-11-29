@@ -90,6 +90,13 @@ def test_revision_schedule_quality_and_history(tmp_path,monkeypatch):
     assert response.status_code==200,response.text
     assert response.json()["interval_days"]==1
     assert response.json()["repetitions"]==0
+    # Reading the overview must not overwrite a just-recorded revision interval.
+    with main.db_connection() as connection:
+        before=connection.execute("SELECT due_date FROM learning_revision_schedule WHERE user_id=1").fetchone()[0]
+    assert client.get("/api/learning/overview").status_code==200
+    with main.db_connection() as connection:
+        after=connection.execute("SELECT due_date FROM learning_revision_schedule WHERE user_id=1").fetchone()[0]
+    assert before==after
     assert client.post("/api/learning/revisions",json={
         "topic_id":"not.a.real.topic","quality":5
     }).status_code==422
