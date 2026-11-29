@@ -1357,6 +1357,104 @@ def list_resource_topics(user=Depends(current_user)):
     return {"items": taxonomy.get("domains", []), "status": taxonomy.get("status", "unverified_starter_taxonomy")}
 
 
+
+class KnowledgeAskInput(BaseModel):
+    question: str = Field(min_length=5, max_length=3000)
+    exam_id: Optional[str] = Field(default=None, pattern="^(upsc_cse|upsc_ifos|uppsc_pcs|uppsc_acf_rfo)$")
+    stage: Optional[str] = Field(default=None, pattern="^(preliminary|mains|interview|preliminary_and_mains)$")
+    topic_ids: list[str] = Field(default_factory=list, max_length=20)
+    limit: int = Field(default=6, ge=1, le=10)
+
+
+@app.get("/api/knowledge/status")
+def knowledge_status(user=Depends(current_user)):
+    return index_status(DATABASE_PATH, user["id"])
+
+
+@app.post("/api/knowledge/index")
+def knowledge_index(user=Depends(current_user)):
+    try:
+        return rebuild_knowledge_index(DATABASE_PATH, user["id"])
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=503, detail="Search index is unavailable. Check that SQLite FTS5 is enabled.") from exc
+
+
+@app.post("/api/knowledge/search")
+def knowledge_search(payload: KnowledgeAskInput, user=Depends(current_user)):
+    status = index_status(DATABASE_PATH, user["id"])
+    if not status["indexed"]:
+        raise HTTPException(status_code=409, detail="Build your knowledge index before searching.")
+    results = retrieve_knowledge(DATABASE_PATH, user["id"], payload.question,
+                                 exam_id=payload.exam_id, stage=payload.stage,
+                                 topic_ids=payload.topic_ids, limit=payload.limit)
+    return {"items": citation_payload(results), "count": len(results),
+            "retrieval": "sqlite_fts5_lexical",
+            "notice": "Search results include curated syllabus records, human-approved PYQs and permitted document text. Review the source and locator before relying on an excerpt."}
+
+
+@app.post("/api/knowledge/ask")
+async def knowledge_ask(payload: KnowledgeAskInput, user=Depends(current_user)):
+    status = index_status(DATABASE_PATH, user["id"])
+    if not status["indexed"]:
+        raise HTTPException(status_code=409, detail="Build your knowledge index before asking a question.")
+    chunks = retrieve_knowledge(DATABASE_PATH, user["id"], payload.question,
+                                exam_id=payload.exam_id, stage=payload.stage,
+                                topic_ids=payload.topic_ids, limit=payload.limit)
+    citations = citation_payload(chunks)
+    query_hash = hashlib.sha256(payload.question.encode()).hexdigest()
+    if not chunks:
+        with db_connection() as connection:
+            connection.execute("INSERT INTO rag_query_audit(user_id,query_hash,retrieved_chunk_ids_json,status,created_at) VALUES(?,?,?,?,?)",
+                               (user["id"], query_hash, "[]", "insufficient_evidence", utc_now().isoformat()))
+        return {"status": "insufficient_evidence",
+                "answer": "I could not find sufficiently relevant material in your indexed PrepCompass sources. Add or review relevant source documents, then rebuild the knowledge index.",
+                "answer_mode": "none", "citations": [], "provider": None, "model": None}
+    context = [{"chunk_id": item["id"], "source_type": item["source_type"],
+                "title": item["title"], "source": item["source_label"],
+                "locator": item["section_locator"], "page": item["page_number"],
+                "year": item["cycle_year"], "text": item["text_content"][:1400]}
+               for item in chunks]
+    answer = None
+    provider = model = None
+    answer_mode = "source_extracts"
+    result_status = "retrieval_only"
+    try:
+        generated = await generate_json(
+            instructions=("You are PrepCompass, an exam-preparation study assistant. Answer only from the supplied source passages. "
+                "Do not use outside knowledge or invent facts. Distinguish official syllabus, human-approved PYQ and uploaded source text. "
+                "If evidence is incomplete or conflicting, state the limitation. Cite every material factual claim using supplied integer chunk_id values. "
+                "Return JSON with exactly: answer (string), citation_chunk_ids (array of integers), insufficient_evidence (boolean). "
+                "Never cite an ID not present in the context."),
+            input_data={"question": payload.question, "exam_filter": payload.exam_id,
+                        "stage_filter": payload.stage, "sources": context},
+            max_output_tokens=1800)
+        data = generated["data"]
+        candidate_ids = data.get("citation_chunk_ids")
+        valid_ids = {item["id"] for item in chunks}
+        if (not isinstance(data.get("answer"), str) or not data["answer"].strip()
+                or not isinstance(candidate_ids, list) or not candidate_ids
+                or any(type(item) is not int or item not in valid_ids for item in candidate_ids)):
+            raise ValueError("Grounded answer schema or citation validation failed")
+        citations = [item for item in citations if item["chunk_id"] in candidate_ids]
+        answer = data["answer"].strip()
+        if data.get("insufficient_evidence") is True:
+            result_status = "insufficient_evidence"
+        else:
+            provider, model = generated["provider"], generated["model"]
+            answer_mode = "grounded_generation"
+            result_status = "answered"
+    except (AIProviderError, AIProviderNotConfigured, ValueError, TypeError, KeyError):
+        answer = "I found relevant source passages, but a grounded synthesis is unavailable right now. Review the cited extracts below; no unsupported answer has been generated."
+    with db_connection() as connection:
+        connection.execute("INSERT INTO rag_query_audit(user_id,query_hash,retrieved_chunk_ids_json,provider,model,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                           (user["id"], query_hash, json.dumps([item["chunk_id"] for item in citations]),
+                            provider, model, result_status, utc_now().isoformat()))
+    return {"status": result_status, "answer": answer, "answer_mode": answer_mode,
+            "citations": citations, "provider": provider, "model": model,
+            "retrieval": "sqlite_fts5_lexical",
+            "notice": "Citations point to retrieved PrepCompass source records. This first RAG release uses lexical retrieval; absence from results does not prove a fact is false or absent from all official sources."}
+
+
 @app.get("/api/assessments/{test_id}")
 def get_assessment(test_id: int, user=Depends(current_user)):
     with db_connection() as connection:
