@@ -74,13 +74,13 @@ def validate_topic_ids(topic_ids: list[str]) -> list[str]:
 
 def _question_candidates(text: str) -> list[dict[str, Any]]:
     # Deliberately conservative: numbered blocks only; all output is unverified.
-    matches = list(re.finditer(r"(?m)^\\s*(\\d{1,3})[.)]\\s+", text))
+    matches = list(re.finditer(r"(?m)^\s*(\d{1,3})[.)]\s+", text))
     output = []
     for index, match in enumerate(matches):
         block = text[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(text)].strip()
         if len(block) < 25:
             continue
-        option_matches = list(re.finditer(r"(?m)^\\s*(?:\\(([A-D])\\)|([A-D])[.)])\\s*(.+)$", block))
+        option_matches = list(re.finditer(r"(?m)^\s*(?:\(([A-D])\)|([A-D])[.)])\s*(.+)$", block))
         options = []
         for option in option_matches:
             label = option.group(1) or option.group(2)
@@ -90,7 +90,7 @@ def _question_candidates(text: str) -> list[dict[str, Any]]:
             qtype = "mcq"
         else:
             question_text, qtype = block, "written"
-        question_text = re.sub(r"\\s+", " ", question_text).strip()
+        question_text = re.sub(r"\s+", " ", question_text).strip()
         if len(question_text) < 20:
             continue
         output.append({"question_number": match.group(1), "question_text": question_text[:12000],
