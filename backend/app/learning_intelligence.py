@@ -212,6 +212,38 @@ def record_revision(database_path: str, user_id: int, exam_id: str, topic_id: st
             "ease_factor":round(ease,3),"due_date":due}
 
 
+def _current_affairs_coverage(database_path: str, user_id: int, today: date) -> list[dict]:
+    start=(today-timedelta(days=30)).isoformat()
+    with sqlite3.connect(database_path) as db:
+        db.row_factory=sqlite3.Row
+        rows=db.execute("""SELECT i.id,i.exam_ids_json,i.topic_ids_json,
+            CASE WHEN COALESCE(st.is_read,0)=1 THEN 1 ELSE 0 END AS is_read
+            FROM current_affairs_items i
+            LEFT JOIN current_affairs_user_item_state st ON st.item_id=i.id AND st.user_id=?
+            WHERE i.review_status='approved'
+              AND date(COALESCE(i.published_at,i.discovered_at))>=date(?)
+              AND date(COALESCE(i.published_at,i.discovered_at))<=date(?)""",
+            (user_id,start,today.isoformat())).fetchall()
+    totals={}
+    for row in rows:
+        try:
+            exams=json.loads(row['exam_ids_json'] or '[]')
+            topics=json.loads(row['topic_ids_json'] or '[]')
+        except (TypeError,ValueError):
+            continue
+        for exam_id in exams:
+            for topic_id in set(topics):
+                key=(exam_id,topic_id)
+                item=totals.setdefault(key,{'exam_id':exam_id,'topic_id':topic_id,'approved_items':0,'read_items':0})
+                item['approved_items']+=1
+                item['read_items']+=row['is_read']
+    labels=_topic_labels()
+    for item in totals.values():
+        item['topic_label']=labels.get(item['topic_id'],item['topic_id'])
+        item['unread_items']=item['approved_items']-item['read_items']
+    return sorted(totals.values(),key=lambda x:(x['read_items']/x['approved_items'],x['exam_id'],x['topic_id']))
+
+
 def create_weekly_proposal(database_path: str, user_id: int, today: date | None = None) -> dict:
     today = today or date.today()
     state = refresh_learning_state(database_path,user_id,today)
@@ -232,7 +264,16 @@ def create_weekly_proposal(database_path: str, user_id: int, today: date | None 
             "rationale":f"Scheduled revision is due (interval {topic['interval_days']} days).",
             "instruction":"Revise from memory, check gaps against your notes, and record a 0–5 recall-quality rating."
         })
-    items = sorted(candidates.values(),key=lambda x:(0 if x["task_type"]=="targeted_practice" else 1,x["topic_label"]))[:7]
+    for topic in _current_affairs_coverage(database_path,user_id,today):
+        if topic['unread_items']>0:
+            candidates.setdefault((topic['exam_id'],topic['topic_id']),{
+                'exam_id':topic['exam_id'],'topic_id':topic['topic_id'],'topic_label':topic['topic_label'],
+                'task_type':'current_affairs_review','estimated_minutes':20,
+                'rationale':str(topic['unread_items'])+' of '+str(topic['approved_items'])+' approved current-affairs items in the last 30 days are not marked read.',
+                'instruction':'Read the approved source-linked items, connect each issue to the mapped syllabus topic, and write one Prelims fact plus one Mains dimension.'
+            })
+    priorities={'targeted_practice':0,'revision_and_practice':1,'spaced_revision':2,'current_affairs_review':3}
+    items = sorted(candidates.values(),key=lambda x:(priorities.get(x['task_type'],4),x['topic_label']))[:7]
     if not items:
         with sqlite3.connect(database_path) as db:
             target=db.execute("SELECT exam_id FROM candidate_exam_targets WHERE user_id=? ORDER BY priority,id LIMIT 1",(user_id,)).fetchone()
