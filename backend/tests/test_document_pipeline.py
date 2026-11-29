@@ -58,6 +58,9 @@ def test_pdf_upload_rejects_non_pdf_and_records_page_provenance(tmp_path, monkey
     pages = client.get(f"/api/resources/documents/{document_id}/pages")
     assert pages.status_code == 200
     assert pages.json()["items"][0]["page_number"] == 1
+    preview = client.get(f"/api/resources/documents/{document_id}/file")
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "application/pdf"
 
 
 def test_answer_key_versions_are_versioned_and_official_key_updates_question(tmp_path, monkeypatch):
@@ -146,3 +149,33 @@ def test_private_uploaded_document_is_not_visible_to_other_accounts(tmp_path, mo
     assert other.get("/api/resources/documents").json()["count"] == 0
     assert other.get(f"/api/resources/documents/{document_id}/questions").status_code == 404
     assert other.get("/api/resources/coverage").json()["questions"] == []
+
+
+def question_pdf():
+    import fitz
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "1. Which of the following statements about the Constitution is correct?")
+    page.insert_text((90, 100), "(A) Option one")
+    page.insert_text((90, 120), "(B) Option two")
+    page.insert_text((90, 140), "(C) Option three")
+    page.insert_text((90, 160), "(D) Option four")
+    raw = document.tobytes()
+    document.close()
+    return raw
+
+
+def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    document_id = paper(client)
+    uploaded = client.post(f"/api/resources/documents/{document_id}/upload",
+                           files={"file": ("questions.pdf", question_pdf(), "application/pdf")})
+    assert uploaded.status_code == 201
+    assert uploaded.json()["questions_extracted"] == 1
+    questions = client.get(f"/api/resources/documents/{document_id}/questions")
+    assert questions.status_code == 200
+    item = questions.json()["items"][0]
+    assert item["question_number"] == "1"
+    assert item["review_status"] == "pending_review"
+    assert item["page_number"] == 1
+    assert item["extraction_confidence"] < 1
