@@ -1423,7 +1423,7 @@ def current_affairs_suggest_mapping(item_id: int, user=Depends(current_user)):
 
 @app.post("/api/current-affairs/items/{item_id}/confirm-mapping")
 def current_affairs_confirm_mapping(item_id: int, payload: CurrentAffairsMappingInput, user=Depends(current_user)):
-    try: return confirm_current_affairs_mapping(DATABASE_PATH,item_id,payload.exam_ids,payload.topic_ids,user["id"])
+    try: return confirm_current_affairs_mapping(DATABASE_PATH,item_id,payload.exam_ids,validate_topic_ids(payload.topic_ids),user["id"])
     except LookupError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
     except ValueError as exc: raise HTTPException(status_code=422,detail=str(exc)) from exc
 

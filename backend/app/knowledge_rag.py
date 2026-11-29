@@ -139,6 +139,11 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if old_ids:
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
         db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id=?", (user_id,))
+        # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
+        stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
+        if stale_ca:
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
         counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,

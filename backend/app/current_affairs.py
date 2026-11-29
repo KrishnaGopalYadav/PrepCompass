@@ -114,15 +114,15 @@ def review_item(path,item_id,user_id,decision,note=""):
 
 
 TOPIC_RULES = {
-"gs.environment":(["climate","biodiversity","wildlife","forest","pollution","wetland","species","conservation","emission","ecosystem"],["ecology","biodiversity","climate","pollution","forests","wildlife"]),
-"gs.economy":(["gdp","inflation","rbi","monetary","fiscal","budget","tax","bank","credit","employment","trade","export","economy"],["macro","public_finance","banking","employment","external_sector"]),
-"gs.polity_governance":(["constitution","parliament","bill","act","court","judiciary","federal","governance","election","commission"],["constitution","federalism","parliament","executive_judiciary","governance"]),
-"gs.science_technology":(["space","satellite","artificial intelligence","biotechnology","quantum","semiconductor","digital","technology"],["space","biotechnology","digital","emerging"]),
-"gs.social_justice":(["health","education","nutrition","women","child","tribal","poverty","welfare"],["health","education","vulnerable_groups","welfare"]),
-"gs.international_relations":(["bilateral","united nations","g20","brics","international","treaty","summit","foreign"],["bilateral","multilateral","regional_groupings","global_governance"]),
-"gs.geography":(["river","monsoon","earthquake","geography","agriculture","irrigation","drought","cyclone"],["physical_geography","indian_geography","agriculture_geography","disaster_geography"]),
-"ifos.forestry":(["forest","silviculture","wildlife","tiger","elephant","biodiversity","afforestation","protected area"],["silviculture","forest_management","wildlife_biology","forest_protection"]),
-"up.state_specific":(["uttar pradesh","lucknow","prayagraj","varanasi","bundelkhand","up budget"],["up_history","up_geography","up_agriculture","up_industry","up_schemes","up_environment","up_current"]),
+"gs.environment":(["climate","biodiversity","wildlife","forest","pollution","wetland","species","conservation","emission","ecosystem"],["gs.environment.ecology","gs.environment.biodiversity","gs.environment.climate","gs.environment.pollution","gs.environment.forests","gs.environment.wildlife"]),
+"gs.economy":(["gdp","inflation","rbi","monetary","fiscal","budget","tax","bank","credit","employment","trade","export","economy"],["gs.economy.macro","gs.economy.public_finance","gs.economy.banking","gs.economy.employment","gs.economy.external_sector"]),
+"gs.polity_governance":(["constitution","parliament","bill","act","court","judiciary","federal","governance","election","commission"],["gs.polity_governance.constitution","gs.polity_governance.federalism","gs.polity_governance.parliament","gs.polity_governance.executive_judiciary","gs.polity_governance.governance"]),
+"gs.science_technology":(["space","satellite","artificial intelligence","biotechnology","quantum","semiconductor","digital","technology"],["gs.science_technology.space","gs.science_technology.biotechnology","gs.science_technology.digital","gs.science_technology.emerging"]),
+"gs.social_justice":(["health","education","nutrition","women","child","tribal","poverty","welfare"],["gs.social_justice.health","gs.social_justice.education","gs.social_justice.vulnerable_groups","gs.social_justice.welfare"]),
+"gs.international_relations":(["bilateral","united nations","g20","brics","international","treaty","summit","foreign"],["gs.international_relations.bilateral","gs.international_relations.multilateral","gs.international_relations.regional_groupings","gs.international_relations.global_governance"]),
+"gs.geography":(["river","monsoon","earthquake","geography","agriculture","irrigation","drought","cyclone"],["gs.geography.physical_geography","gs.geography.indian_geography","gs.geography.agriculture_geography","gs.geography.disaster_geography"]),
+"ifos.forestry":(["forest","silviculture","wildlife","tiger","elephant","biodiversity","afforestation","protected area"],["ifos.forestry.silviculture","ifos.forestry.forest_management","ifos.forestry.wildlife_biology","ifos.forestry.forest_protection"]),
+"up.state_specific":(["uttar pradesh","lucknow","prayagraj","varanasi","bundelkhand","up budget"],["up.state_specific.up_history","up.state_specific.up_geography","up.state_specific.up_agriculture","up.state_specific.up_industry","up.state_specific.up_schemes","up.state_specific.up_environment","up.state_specific.up_current"]),
 }
 
 def suggest_mapping(path,item_id):

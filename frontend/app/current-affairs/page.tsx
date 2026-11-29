@@ -49,7 +49,7 @@ export default function CurrentAffairsPage(){
   <section className="pc-panel" style={{marginBottom:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited GS edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
    <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",alignItems:"end"}}>
-    <label className="pc-field-label">Edition type<select className="pc-input" value={kind} onChange={e=>setKind(e.target.value)}><option value="daily">Daily brief</option><option value="weekly">Weekly magazine</option><option value="monthly">Monthly magazine</option></select></label>
+    <label className="pc-field-label">Edition type<select className="pc-input" value={kind} onChange={e=>{const v=e.target.value;setKind(v);if(v==="daily"){setStart(TODAY);setEnd(TODAY)}else if(v==="weekly"){setStart("2026-11-23");setEnd(TODAY)}else{setStart("2026-11-01");setEnd(TODAY)}}}><option value="daily">Daily brief</option><option value="weekly">Weekly magazine</option><option value="monthly">Monthly magazine</option></select></label>
     <label className="pc-field-label">Exam<select className="pc-input" value={exam} onChange={e=>setExam(e.target.value)}>{EXAMS.map(x=><option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></label>
     <label className="pc-field-label">From<input className="pc-input" type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
     <label className="pc-field-label">To<input className="pc-input" type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
