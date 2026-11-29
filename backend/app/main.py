@@ -1215,7 +1215,8 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
         attempt = connection.execute("SELECT * FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "in_progress": raise HTTPException(status_code=409, detail="Attempt already submitted")
-        rows = connection.execute("""SELECT q.id,q.answer_json,q.answer_status,q.marks,q.negative_marks,r.response_json
+        rows = connection.execute("""SELECT q.id,tq.answer_json_snapshot AS answer_json,tq.answer_status_snapshot AS answer_status,
+            tq.marks_snapshot AS marks,tq.negative_marks_snapshot AS negative_marks,r.response_json
             FROM mock_test_questions tq JOIN pyq_questions q ON q.id=tq.question_id
             LEFT JOIN mock_responses r ON r.question_id=q.id AND r.attempt_id=?
             WHERE tq.test_id=?""", (attempt_id,attempt["test_id"])).fetchall()
@@ -1359,8 +1360,8 @@ def get_assessment_result(attempt_id: int, user=Depends(current_user)):
             raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "submitted":
             raise HTTPException(status_code=409, detail="Submit the assessment before viewing its result")
-        rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,q.answer_json,
-            q.answer_status,q.topic_ids_json,r.response_json,r.is_correct,r.marks_awarded
+        rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,tq.answer_json_snapshot AS answer_json,
+            tq.answer_status_snapshot AS answer_status,q.topic_ids_json,r.response_json,r.is_correct,r.marks_awarded
             FROM mock_test_questions tq JOIN pyq_questions q ON q.id=tq.question_id
             LEFT JOIN mock_responses r ON r.question_id=q.id AND r.attempt_id=?
             WHERE tq.test_id=? ORDER BY tq.position""", (attempt_id,attempt["test_id"])).fetchall()
