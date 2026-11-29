@@ -7,6 +7,9 @@ import {
   Activity,
   BookOpen,
   CalendarDays,
+  FileText,
+  ClipboardCheck,
+  GraduationCap,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +49,9 @@ const preparationLinks: NavigationItem[] = [
   { href: "/planner", label: "Exam planner", icon: CalendarDays },
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
+  { href: "/resources", label: "PYQ documents", icon: FileText },
+  { href: "/pyq-review", label: "Question review", icon: ClipboardCheck },
+  { href: "/assessments", label: "Mock assessments", icon: GraduationCap },
 ];
 
 const insightLinks: NavigationItem[] = [
@@ -117,7 +123,7 @@ export default function AppShell({ children, userName, title }: Props) {
   function renderLinks(items: NavigationItem[], compact: boolean, mobile: boolean) {
     return items.map(item => {
       const Icon = item.icon;
-      const active = pathname === item.href;
+      const active = pathname === item.href || (item.href === "/assessments" && pathname.startsWith("/assessments/"));
       return (
         <Link
           key={item.href}

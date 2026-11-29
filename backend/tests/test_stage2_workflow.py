@@ -11,6 +11,7 @@ def setup_client(tmp_path, monkeypatch):
     main.initialise_database()
     main.ensure_resource_schema(main.DATABASE_PATH)
     main.ensure_stage2_schema(main.DATABASE_PATH)
+    main.ensure_document_pipeline_schema(main.DATABASE_PATH)
     client = TestClient(main.app)
     assert client.post("/api/auth/register", json={"email":"stage2@example.com","display_name":"Stage Two","password":"safe-password-123"}).status_code == 201
     return client
@@ -59,6 +60,11 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     })
     assert test.status_code == 201
     test_id = test.json()["id"]
+    corrected = client.post(f"/api/resources/documents/{paper_id}/answer-keys", json={
+        "status":"corrected","source_url":"https://www.upsc.gov.in/corrected-key.pdf","publisher":"UPSC",
+        "answers":{"1":{"option":"B"},"2":{"option":"B"},"3":{"option":"B"}}
+    })
+    assert corrected.status_code == 201
     start = client.post("/api/assessments/%s/attempts" % test_id)
     assert start.status_code == 201
     attempt_id = start.json()["id"]
@@ -70,4 +76,32 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     submitted = client.post("/api/assessments/attempts/%s/submit" % attempt_id)
     assert submitted.status_code == 200
     assert submitted.json()["unanswered_count"] == 2
+    assert submitted.json()["correct_count"] == 1
+    assert submitted.json()["incorrect_count"] == 0
+    result = client.get(f"/api/assessments/attempts/{attempt_id}/result")
+    assert result.status_code == 200
+    assert result.json()["questions"][0]["answer"] == {"option":"A"}
     assert client.get("/api/resources/coverage").json()["papers"][0]["papers"] == 1
+
+
+def test_assessment_deadline_is_enforced_server_side(tmp_path, monkeypatch):
+    client = setup_client(tmp_path, monkeypatch)
+    add_paper_and_questions(client)
+    created = client.post("/api/assessments", json={
+        "title": "Timed test", "exam_id": "upsc_cse", "stage": "preliminary",
+        "duration_minutes": 30, "question_limit": 1, "minimum_questions": 1, "paper_code": "GS1"
+    })
+    assert created.status_code == 201
+    test_id = created.json()["id"]
+    attempt = client.post(f"/api/assessments/{test_id}/attempts")
+    assert attempt.status_code == 201
+    attempt_id = attempt.json()["id"]
+    with main.db_connection() as connection:
+        connection.execute("UPDATE mock_attempts SET deadline_at=? WHERE id=?",
+                           ("2000-01-01T00:00:00+00:00", attempt_id))
+    detail = client.get(f"/api/assessments/{test_id}/attempts/{attempt_id}").json()
+    question_id = detail["questions"][0]["id"]
+    saved = client.put(f"/api/assessments/attempts/{attempt_id}/responses/{question_id}",
+                       json={"response": {"option": "A"}})
+    assert saved.status_code == 409
+    assert "expired" in saved.json()["detail"].lower()

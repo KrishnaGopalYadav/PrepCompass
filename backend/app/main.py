@@ -12,9 +12,9 @@ from urllib.parse import urlencode
 from typing import Optional
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.planner_engine import ensure_planning_schema, generate_rolling_plan
@@ -31,6 +31,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -161,6 +162,7 @@ ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
+ensure_document_pipeline_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -939,6 +941,16 @@ class QuestionReviewInput(BaseModel):
     reviewer_note: str = Field(default="", max_length=1000)
 
 
+class QuestionEditInput(BaseModel):
+    question_text: str = Field(min_length=5, max_length=12000)
+    options: list[str] = Field(default_factory=list, max_length=12)
+    question_type: str = Field(default="mcq", pattern="^(mcq|written|assertion_reason|matching)$")
+    topic_ids: list[str] = Field(default_factory=list, max_length=20)
+    page_number: Optional[int] = Field(default=None, ge=1)
+    marks: Optional[float] = Field(default=None, ge=0, le=100)
+    negative_marks: Optional[float] = Field(default=None, ge=0, le=100)
+
+
 class MockCreateInput(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     exam_id: str = Field(pattern="^(upsc_cse|upsc_ifos|uppsc_pcs|uppsc_acf_rfo)$")
@@ -946,6 +958,7 @@ class MockCreateInput(BaseModel):
     duration_minutes: int = Field(ge=5, le=600)
     question_limit: int = Field(default=50, ge=1, le=200)
     minimum_questions: int = Field(default=1, ge=1, le=200)
+    paper_code: Optional[str] = Field(default=None, max_length=80)
 
 
 class MockResponseInput(BaseModel):
@@ -1033,8 +1046,9 @@ def register_resource_document(payload: ResourceDocumentInput, user=Depends(curr
 @app.get("/api/resources/documents")
 def list_resource_documents(exam_id: Optional[str] = None, stage: Optional[str] = None, user=Depends(current_user)):
     query = """SELECT d.*, s.title AS source_title FROM resource_documents d
-               JOIN resource_sources s ON s.source_id=d.source_id WHERE 1=1"""
-    params = []
+               JOIN resource_sources s ON s.source_id=d.source_id
+               WHERE (d.created_by_user_id IS NULL OR d.created_by_user_id=?)"""
+    params = [user["id"]]
     if exam_id:
         if exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
             raise HTTPException(status_code=422, detail="Unsupported exam_id")
@@ -1050,11 +1064,15 @@ def list_resource_documents(exam_id: Optional[str] = None, stage: Optional[str] 
 @app.post("/api/resources/documents/{document_id}/questions", status_code=201)
 def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(current_user)):
     with db_connection() as connection:
-        doc = connection.execute("SELECT id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
-    if not doc:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
     if payload.question_type != "mcq" and payload.answer is not None:
         raise HTTPException(status_code=422, detail="Automatic answer scoring is only supported for MCQ records")
+    try:
+        validate_topic_ids(payload.topic_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     try:
         question_id = add_question(DATABASE_PATH, document_id, {
             "question_number": payload.question_number, "question_text": payload.question_text,
@@ -1072,11 +1090,12 @@ def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(c
 @app.get("/api/resources/documents/{document_id}/questions")
 def list_pyq_questions(document_id: int, review_status: Optional[str] = None, user=Depends(current_user)):
     with db_connection() as connection:
-        if not connection.execute("SELECT 1 FROM resource_documents WHERE id=?", (document_id,)).fetchone():
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        if not doc or doc["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Paper record not found")
         query = """SELECT id,document_id,question_number,question_text,options_json,question_type,marks,
                    negative_marks,answer_status,topic_ids_json,tagging_status,review_status,record_origin,
-                   reviewer_note,created_at,reviewed_at FROM pyq_questions WHERE document_id=?"""
+                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source FROM pyq_questions WHERE document_id=?"""
         params = [document_id]
         if review_status:
             if review_status not in {"pending_review", "approved", "rejected", "needs_changes"}:
@@ -1090,9 +1109,34 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
     return {"items": items, "count": len(items)}
 
 
+@app.patch("/api/resources/questions/{question_id}")
+def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends(current_user)):
+    try:
+        validate_topic_ids(payload.topic_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if payload.question_type != "mcq" and payload.options:
+        raise HTTPException(status_code=422, detail="Only MCQ questions can contain answer options")
+    with db_connection() as connection:
+        row = connection.execute("""SELECT q.id,d.created_by_user_id FROM pyq_questions q
+            JOIN resource_documents d ON d.id=q.document_id WHERE q.id=?""", (question_id,)).fetchone()
+        if not row or row["created_by_user_id"] not in (None, user["id"]):
+            raise HTTPException(status_code=404, detail="Question not found")
+        connection.execute("""UPDATE pyq_questions SET question_text=?,options_json=?,question_type=?,
+            topic_ids_json=?,tagging_status=?,page_number=?,marks=?,negative_marks=?,review_status='pending_review',reviewed_at=NULL
+            WHERE id=?""", (payload.question_text.strip(),_json.dumps(payload.options),payload.question_type,
+                            _json.dumps(payload.topic_ids),"tagged" if payload.topic_ids else "untagged",
+                            payload.page_number,payload.marks,payload.negative_marks,question_id))
+    return {"id":question_id,"status":"saved","review_status":"pending_review"}
+
+
 @app.patch("/api/resources/questions/{question_id}/review")
 def review_pyq_question(question_id: int, payload: QuestionReviewInput, user=Depends(current_user)):
     with db_connection() as connection:
+        owner = connection.execute("""SELECT d.created_by_user_id FROM pyq_questions q
+            JOIN resource_documents d ON d.id=q.document_id WHERE q.id=?""", (question_id,)).fetchone()
+        if not owner or owner["created_by_user_id"] not in (None, user["id"]):
+            raise HTTPException(status_code=404, detail="Question not found")
         result = connection.execute("""UPDATE pyq_questions SET review_status=?,reviewer_note=?,reviewed_at=?
             WHERE id=?""", ({"approve":"approved","reject":"rejected","needs_changes":"needs_changes"}[payload.decision],
                             payload.reviewer_note.strip(), _stage2_now(), question_id))
@@ -1125,7 +1169,8 @@ def start_assessment_attempt(test_id: int, user=Depends(current_user)):
     with db_connection() as connection:
         test = connection.execute("SELECT * FROM mock_tests WHERE id=? AND user_id=?", (test_id,user["id"])).fetchone()
         if not test: raise HTTPException(status_code=404, detail="Assessment not found")
-        cur = connection.execute("INSERT INTO mock_attempts(test_id,user_id,started_at) VALUES(?,?,?)", (test_id,user["id"],_stage2_now()))
+        deadline = (utc_now() + timedelta(minutes=int(test["duration_minutes"]))).isoformat()
+        cur = connection.execute("INSERT INTO mock_attempts(test_id,user_id,started_at,deadline_at) VALUES(?,?,?,?)", (test_id,user["id"],_stage2_now(),deadline))
         attempt_id = cur.lastrowid
     return {"id": attempt_id, "status": "in_progress", "test_id": test_id}
 
@@ -1138,7 +1183,7 @@ def get_assessment_attempt(test_id: int, attempt_id: int, user=Depends(current_u
             (attempt_id,test_id,user["id"],user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,q.question_type,
-            q.marks,q.negative_marks,r.response_json FROM mock_test_questions tq
+            tq.marks_snapshot AS marks,tq.negative_marks_snapshot AS negative_marks,r.response_json FROM mock_test_questions tq
             JOIN pyq_questions q ON q.id=tq.question_id LEFT JOIN mock_responses r
             ON r.question_id=q.id AND r.attempt_id=? WHERE tq.test_id=? ORDER BY tq.position""",
             (attempt_id,test_id)).fetchall()
@@ -1152,9 +1197,11 @@ def get_assessment_attempt(test_id: int, attempt_id: int, user=Depends(current_u
 @app.put("/api/assessments/attempts/{attempt_id}/responses/{question_id}")
 def save_assessment_response(attempt_id: int, question_id: int, payload: MockResponseInput, user=Depends(current_user)):
     with db_connection() as connection:
-        attempt = connection.execute("SELECT id,status FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
+        attempt = connection.execute("SELECT id,status,deadline_at FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "in_progress": raise HTTPException(status_code=409, detail="Attempt is already submitted")
+        if attempt["deadline_at"] and datetime.fromisoformat(attempt["deadline_at"]) <= utc_now():
+            raise HTTPException(status_code=409, detail="Assessment time has expired")
         allowed = connection.execute("""SELECT 1 FROM mock_test_questions tq JOIN mock_attempts a ON a.test_id=tq.test_id
             WHERE a.id=? AND tq.question_id=?""", (attempt_id,question_id)).fetchone()
         if not allowed: raise HTTPException(status_code=404, detail="Question is not part of this attempt")
@@ -1170,7 +1217,8 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
         attempt = connection.execute("SELECT * FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "in_progress": raise HTTPException(status_code=409, detail="Attempt already submitted")
-        rows = connection.execute("""SELECT q.id,q.answer_json,q.answer_status,q.marks,q.negative_marks,r.response_json
+        rows = connection.execute("""SELECT q.id,tq.answer_json_snapshot AS answer_json,tq.answer_status_snapshot AS answer_status,
+            tq.marks_snapshot AS marks,tq.negative_marks_snapshot AS negative_marks,r.response_json
             FROM mock_test_questions tq JOIN pyq_questions q ON q.id=tq.question_id
             LEFT JOIN mock_responses r ON r.question_id=q.id AND r.attempt_id=?
             WHERE tq.test_id=?""", (attempt_id,attempt["test_id"])).fetchall()
@@ -1178,7 +1226,7 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
         for row in rows:
             response = _json.loads(row["response_json"]) if row["response_json"] else None
             answer = _json.loads(row["answer_json"]) if row["answer_json"] else None
-            is_correct = None; awarded = 0.0
+            is_correct = None; awarded = None
             if response is None:
                 unanswered += 1
             elif answer is None or row["answer_status"] not in {"official","corrected"}:
@@ -1195,3 +1243,150 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
     return {"id":attempt_id,"status":"submitted","score":score,"correct_count":correct,
             "incorrect_count":incorrect,"unanswered_count":unanswered,
             "notice":"Only questions with official or corrected answer keys are scored; provisional or missing keys are counted as unanswered."}
+
+
+# Stage 2D: PDF acquisition, extraction, provenance and answer-key versions.
+class AnswerKeyInput(BaseModel):
+    status: str = Field(pattern="^(provisional|official|corrected)$")
+    source_url: str = Field(min_length=12, max_length=2000)
+    publisher: str = Field(min_length=2, max_length=160)
+    answers: dict = Field(min_length=1, max_length=500)
+    notes: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/resources/documents/{document_id}/upload", status_code=201)
+async def upload_resource_pdf(document_id: int, file: UploadFile = File(...), user=Depends(current_user)):
+    if file.content_type not in {"application/pdf", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Upload a PDF document")
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,created_by_user_id,rights_status FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    if doc["created_by_user_id"] not in (None, user["id"]):
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    if doc["rights_status"] not in {"user_provided", "public_domain", "licensed"}:
+        raise HTTPException(status_code=403, detail="This paper is registered as link-only or permission-pending; attach a file only after confirming storage rights.")
+    raw = await file.read(MAX_PDF_BYTES + 1)
+    if len(raw) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="PDF exceeds the 15 MB upload limit")
+    try:
+        result = ingest_pdf(DATABASE_PATH, document_id, user["id"], file.filename or "paper.pdf", raw)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"PDF could not be processed: {str(exc)[:240]}")
+    return result
+
+
+@app.get("/api/resources/documents/{document_id}/pages")
+def get_resource_document_pages(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    return {"items": document_pages(DATABASE_PATH, document_id)}
+
+
+@app.get("/api/resources/documents/{document_id}/file")
+def get_resource_document_file(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,storage_path,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]) or not doc["storage_path"]:
+        raise HTTPException(status_code=404, detail="Uploaded PDF not found")
+    root = STORAGE_ROOT.resolve()
+    path = Path(doc["storage_path"]).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded PDF not found")
+    return FileResponse(path, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="prepcompass-paper-{document_id}.pdf"' })
+
+
+@app.post("/api/resources/documents/{document_id}/answer-keys", status_code=201)
+def create_answer_key_version(document_id: int, payload: AnswerKeyInput, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT * FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    parsed = _urlparse(payload.source_url)
+    source = None
+    with db_connection() as connection:
+        source = connection.execute("SELECT * FROM resource_sources WHERE source_id=?", (doc["source_id"],)).fetchone()
+    allowed = {_urlparse(source["canonical_url"]).hostname, _urlparse(source["landing_url"]).hostname} if source else set()
+    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+        raise HTTPException(status_code=422, detail="Answer-key URL must use HTTPS on the paper's registered source host")
+    try:
+        version_id = add_answer_key_version(DATABASE_PATH, document_id, user["id"], payload.status,
+                                            payload.source_url, payload.publisher, payload.answers, payload.notes)
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with db_connection() as connection:
+        version = connection.execute("SELECT version_number FROM answer_key_versions WHERE id=?", (version_id,)).fetchone()
+    return {"id": version_id, "version_number": version["version_number"], "status": payload.status}
+
+
+@app.get("/api/resources/documents/{document_id}/answer-keys")
+def list_answer_key_versions(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        if not doc or doc["created_by_user_id"] not in (None, user["id"]):
+            raise HTTPException(status_code=404, detail="Paper record not found")
+        rows = connection.execute("""SELECT id,version_number,status,source_url,publisher,notes,created_at,created_by_user_id
+            FROM answer_key_versions WHERE document_id=? ORDER BY version_number DESC""", (document_id,)).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@app.post("/api/resources/questions/suggest-topics")
+def suggest_pyq_topics(payload: dict, user=Depends(current_user)):
+    question_text = payload.get("question_text", "")
+    if not isinstance(question_text, str) or not 5 <= len(question_text) <= 12000:
+        raise HTTPException(status_code=422, detail="question_text must contain 5 to 12,000 characters")
+    return {"items":suggest_topic_ids(question_text), "method":"transparent_keyword_rules",
+            "notice":"Suggestions are hints only. Verify tags against the question and current syllabus before saving."}
+
+
+@app.get("/api/resources/topics")
+def list_resource_topics(user=Depends(current_user)):
+    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    if not taxonomy_path.exists():
+        raise HTTPException(status_code=503, detail="Topic taxonomy is not available")
+    taxonomy = _json.loads(taxonomy_path.read_text(encoding="utf-8"))
+    return {"items": taxonomy.get("domains", []), "status": taxonomy.get("status", "unverified_starter_taxonomy")}
+
+
+@app.get("/api/assessments/{test_id}")
+def get_assessment(test_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        test = connection.execute("SELECT * FROM mock_tests WHERE id=? AND user_id=?", (test_id,user["id"])).fetchone()
+        if not test:
+            raise HTTPException(status_code=404, detail="Assessment not found")
+        attempts = connection.execute("""SELECT id,status,started_at,deadline_at,submitted_at,score,correct_count,incorrect_count,unanswered_count
+            FROM mock_attempts WHERE test_id=? AND user_id=? ORDER BY id DESC""", (test_id,user["id"])).fetchall()
+    return {"assessment":dict(test), "attempts":[dict(row) for row in attempts]}
+
+
+@app.get("/api/assessments/attempts/{attempt_id}/result")
+def get_assessment_result(attempt_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        attempt = connection.execute("""SELECT a.*,t.title,t.exam_id,t.stage,t.duration_minutes,t.question_count
+            FROM mock_attempts a JOIN mock_tests t ON t.id=a.test_id
+            WHERE a.id=? AND a.user_id=? AND t.user_id=?""", (attempt_id,user["id"],user["id"])).fetchone()
+        if not attempt:
+            raise HTTPException(status_code=404, detail="Attempt not found")
+        if attempt["status"] != "submitted":
+            raise HTTPException(status_code=409, detail="Submit the assessment before viewing its result")
+        rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,tq.answer_json_snapshot AS answer_json,
+            tq.answer_status_snapshot AS answer_status,q.topic_ids_json,r.response_json,r.is_correct,r.marks_awarded
+            FROM mock_test_questions tq JOIN pyq_questions q ON q.id=tq.question_id
+            LEFT JOIN mock_responses r ON r.question_id=q.id AND r.attempt_id=?
+            WHERE tq.test_id=? ORDER BY tq.position""", (attempt_id,attempt["test_id"])).fetchall()
+    questions=[]
+    for row in rows:
+        item=dict(row)
+        for source,target in (("options_json","options"),("answer_json","answer"),("topic_ids_json","topic_ids"),("response_json","response")):
+            value=item.pop(source)
+            item[target]=_json.loads(value) if value else None
+        questions.append(item)
+    return {"attempt":dict(attempt),"questions":questions,
+            "scoring_notice":"Questions without an official or corrected answer key are not scored."}

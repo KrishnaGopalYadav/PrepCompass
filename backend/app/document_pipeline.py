@@ -1,0 +1,237 @@
+"""PDF ingestion and provenance-preserving PYQ extraction helpers.
+
+Extraction is intentionally heuristic: every candidate remains pending human review.
+"""
+import hashlib
+import json
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from pypdf import PdfReader
+try:
+    import fitz
+    import pytesseract
+    from PIL import Image
+    import io
+    try:
+        pytesseract.get_tesseract_version()
+        OCR_AVAILABLE = True
+    except Exception:
+        OCR_AVAILABLE = False
+except ImportError:
+    OCR_AVAILABLE = False
+
+MAX_PDF_BYTES = 15 * 1024 * 1024
+STORAGE_ROOT = Path(__import__("os").getenv("PREPCOMPASS_DOCUMENTS_PATH", "/app/data/documents"))
+EXAM_IDS = {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+STAGES = {"preliminary", "mains", "interview", "preliminary_and_mains"}
+
+
+def ensure_document_pipeline_schema(database_path: str) -> None:
+    with sqlite3.connect(database_path) as db:
+        doc_columns = {r[1] for r in db.execute("PRAGMA table_info(resource_documents)")}
+        additions = {
+            "storage_path": "TEXT", "document_hash": "TEXT", "extraction_status": "TEXT NOT NULL DEFAULT 'not_started'",
+            "page_count": "INTEGER", "created_by_user_id": "INTEGER",
+        }
+        for name, declaration in additions.items():
+            if name not in doc_columns:
+                db.execute(f"ALTER TABLE resource_documents ADD COLUMN {name} {declaration}")
+        q_columns = {r[1] for r in db.execute("PRAGMA table_info(pyq_questions)")}
+        for name, declaration in {
+            "page_number": "INTEGER", "extraction_confidence": "REAL",
+            "source_excerpt": "TEXT", "review_source": "TEXT",
+        }.items():
+            if name not in q_columns:
+                db.execute(f"ALTER TABLE pyq_questions ADD COLUMN {name} {declaration}")
+        db.execute("""CREATE TABLE IF NOT EXISTS document_pages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, document_id INTEGER NOT NULL REFERENCES resource_documents(id) ON DELETE CASCADE,
+            page_number INTEGER NOT NULL, text_content TEXT NOT NULL DEFAULT '', text_hash TEXT NOT NULL,
+            extraction_method TEXT NOT NULL, char_count INTEGER NOT NULL, UNIQUE(document_id,page_number))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS answer_key_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, document_id INTEGER NOT NULL REFERENCES resource_documents(id) ON DELETE CASCADE,
+            version_number INTEGER NOT NULL, status TEXT NOT NULL, source_url TEXT NOT NULL, publisher TEXT NOT NULL,
+            answers_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+            created_by_user_id INTEGER, UNIQUE(document_id,version_number))""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_document_pages_doc ON document_pages(document_id,page_number)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_answer_key_doc ON answer_key_versions(document_id,version_number)")
+        db.commit()
+
+
+def validate_topic_ids(topic_ids: list[str]) -> list[str]:
+    if len(topic_ids) > 20 or len(set(topic_ids)) != len(topic_ids):
+        raise ValueError("Topic IDs must be unique and contain at most 20 entries")
+    known = set()
+    taxonomy = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    if taxonomy.exists():
+        payload = json.loads(taxonomy.read_text(encoding="utf-8"))
+        known = {domain["id"] for domain in payload.get("domains", [])}
+        known.update(f'{domain["id"]}.{sub[0]}' for domain in payload.get("domains", []) for sub in domain.get("subtopics", []))
+    if known and any(item not in known for item in topic_ids):
+        raise ValueError("One or more topic IDs are not present in the current GS taxonomy")
+    if not known and any(not re.fullmatch(r"[a-z][a-z0-9_.-]{1,100}", item) for item in topic_ids):
+        raise ValueError("Invalid topic ID")
+    return topic_ids
+
+
+
+def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
+    """Return transparent keyword-based taxonomy hints; never auto-assign or approve."""
+    text = re.sub(r"[^a-z0-9 ]", " ", question_text.lower())
+    rules = [
+        (["constitution", "fundamental rights", "directive principles", "article", "amendment"], "gs.polity_governance", "Polity and Governance"),
+        (["parliament", "lok sabha", "rajya sabha", "legislature", "bill"], "gs.polity_governance.parliament", "Parliament and state legislatures"),
+        (["federal", "centre state", "inter state"], "gs.polity_governance.federalism", "Federalism and Centre-State relations"),
+        (["budget", "fiscal deficit", "taxation", "gst", "public finance"], "gs.economy.public_finance", "Budget, taxation and public finance"),
+        (["repo rate", "monetary policy", "rbi", "inflation", "banking"], "gs.economy.banking", "Banking, monetary policy and financial inclusion"),
+        (["biodiversity", "national park", "wildlife", "species", "biosphere"], "gs.environment.biodiversity", "Biodiversity and protected areas"),
+        (["forest", "silviculture", "working plan", "forest management"], "ifos.forestry", "Forestry specialist"),
+        (["climate change", "greenhouse", "carbon", "cop ", "paris agreement"], "gs.environment.climate", "Climate change and international agreements"),
+        (["monsoon", "river", "plateau", "mountain", "latitude", "longitude"], "gs.geography", "Geography"),
+        (["freedom struggle", "independence", "mughal", "gupta", "harappa"], "gs.history_culture", "History and Culture"),
+        (["uttar pradesh", "up government", "up budget"], "up.state_specific", "Uttar Pradesh State Studies"),
+        (["ethics", "integrity", "probity", "emotional intelligence"], "gs.ethics", "Ethics, Integrity and Aptitude"),
+        (["geology", "mineral", "stratigraphy", "palaeontology"], "ifos.geology", "Geology specialist"),
+    ]
+    suggestions = []
+    for keywords, topic_id, label in rules:
+        hits = [word for word in keywords if word in text]
+        if hits:
+            suggestions.append({"topic_id": topic_id, "label": label, "matched_terms": hits,
+                                "confidence": round(min(0.9, 0.45 + 0.1 * len(hits)), 2)})
+    return sorted(suggestions, key=lambda x: x["confidence"], reverse=True)[:limit]
+
+
+def _question_candidates(text: str) -> list[dict[str, Any]]:
+    # Deliberately conservative: numbered blocks only; all output is unverified.
+    matches = list(re.finditer(r"(?m)^\s*(\d{1,3})[.)]\s+", text))
+    output = []
+    for index, match in enumerate(matches):
+        block = text[match.end():matches[index + 1].start() if index + 1 < len(matches) else len(text)].strip()
+        if len(block) < 25:
+            continue
+        option_matches = list(re.finditer(r"(?m)^\s*(?:\(([A-D])\)|([A-D])[.)])\s*(.+)$", block))
+        options = []
+        for option in option_matches:
+            label = option.group(1) or option.group(2)
+            options.append(f"{label}. {option.group(3).strip()}")
+        if len(options) >= 2:
+            question_text = block[:option_matches[0].start()].strip()
+            qtype = "mcq"
+        else:
+            question_text, qtype = block, "written"
+        question_text = re.sub(r"\s+", " ", question_text).strip()
+        if len(question_text) < 20:
+            continue
+        output.append({"question_number": match.group(1), "question_text": question_text[:12000],
+                       "options": options[:12], "question_type": qtype,
+                       "confidence": round(min(0.95, 0.45 + len(options) * 0.08), 2)})
+    return output
+
+
+def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str, raw: bytes) -> dict:
+    if len(raw) < 8 or len(raw) > MAX_PDF_BYTES:
+        raise ValueError("PDF must be between 8 bytes and 15 MB")
+    if not raw.startswith(b"%PDF-"):
+        raise ValueError("Uploaded file is not a valid PDF")
+    digest = hashlib.sha256(raw).hexdigest()
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    target = STORAGE_ROOT / f"{document_id}-{digest[:20]}.pdf"
+    target.write_bytes(raw)
+    try:
+        reader = PdfReader(str(target), strict=False)
+        if reader.is_encrypted:
+            raise ValueError("Encrypted PDFs are not supported; upload an unlocked PDF")
+        if len(reader.pages) > 500:
+            raise ValueError("PDF exceeds the 500-page processing limit")
+        pages = []
+        for page_no, page in enumerate(reader.pages, start=1):
+            extracted = (page.extract_text() or "").strip()
+            method = "text" if extracted else "no_text"
+            if len(extracted) < 80 and OCR_AVAILABLE:
+                pdf_doc = fitz.open(str(target))
+                pix = pdf_doc[page_no - 1].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                image = Image.open(io.BytesIO(pix.tobytes("png")))
+                ocr_text = pytesseract.image_to_string(image).strip()
+                pdf_doc.close()
+                if len(ocr_text) > len(extracted):
+                    extracted = ocr_text
+                    method = "ocr"
+            pages.append((page_no, extracted, method))
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    candidates = []
+    for page_no, page_text, method in pages:
+        if page_text:
+            for item in _question_candidates(page_text):
+                item["page_number"] = page_no
+                candidates.append(item)
+    with sqlite3.connect(database_path) as db:
+        existing = db.execute("SELECT document_hash FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        if not existing:
+            target.unlink(missing_ok=True)
+            raise LookupError("Paper record not found")
+        if existing[0] and existing[0] != digest:
+            target.unlink(missing_ok=True)
+            raise ValueError("A different file is already attached to this paper record")
+        db.execute("""UPDATE resource_documents SET storage_path=?,document_hash=?,mime_type='application/pdf',
+            file_size=?,retrieved_at=CURRENT_TIMESTAMP,page_count=?,extraction_status=?,
+            verification_status='file_attached',created_by_user_id=COALESCE(created_by_user_id,?) WHERE id=?""",
+            (str(target), digest, len(raw), len(pages), "extracted" if candidates else ("needs_ocr" if pages and not OCR_AVAILABLE and not any(p[1] for p in pages) else "no_questions_detected"), user_id, document_id))
+        for page_no, page_text, method in pages:
+            db.execute("""INSERT OR REPLACE INTO document_pages(document_id,page_number,text_content,text_hash,extraction_method,char_count)
+                VALUES(?,?,?,?,?,?)""", (document_id,page_no,page_text,hashlib.sha256(page_text.encode()).hexdigest(),method,len(page_text)))
+        inserted = 0
+        for item in candidates:
+            try:
+                db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
+                    question_type,answer_status,review_status,record_origin,created_at,page_number,
+                    extraction_confidence,source_excerpt,review_source)
+                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction')""",
+                    (document_id,item["question_number"],item["question_text"],json.dumps(item["options"]),
+                     item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500]))
+                inserted += 1
+            except sqlite3.IntegrityError:
+                continue
+        db.commit()
+    return {"document_id":document_id,"sha256":digest,"page_count":len(pages),
+            "questions_extracted":inserted,"extraction_status":"extracted" if candidates else ("needs_ocr" if pages and not OCR_AVAILABLE and not any(p[1] for p in pages) else "no_questions_detected"),
+            "ocr_available":OCR_AVAILABLE,"notice":"Machine-extracted candidates are unverified and must be reviewed before use in PYQ mocks."}
+
+
+def document_pages(database_path: str, document_id: int) -> list[dict]:
+    with sqlite3.connect(database_path) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute(
+            "SELECT page_number,extraction_method,char_count,text_hash,text_content FROM document_pages WHERE document_id=? ORDER BY page_number",
+            (document_id,)).fetchall()]
+
+
+def add_answer_key_version(database_path: str, document_id: int, user_id: int, status: str,
+                           source_url: str, publisher: str, answers: dict, notes: str) -> int:
+    if status not in {"provisional", "official", "corrected"}:
+        raise ValueError("Invalid answer-key status")
+    if not answers or len(answers) > 500:
+        raise ValueError("Answer key must contain between 1 and 500 answers")
+    if any(not str(k).strip() or len(str(k)) > 30 or not isinstance(v, (dict, list, str, int, float)) for k,v in answers.items()):
+        raise ValueError("Invalid answer-key entry")
+    with sqlite3.connect(database_path) as db:
+        if not db.execute("SELECT 1 FROM resource_documents WHERE id=?", (document_id,)).fetchone():
+            raise LookupError("Paper record not found")
+        version = db.execute("SELECT COALESCE(MAX(version_number),0)+1 FROM answer_key_versions WHERE document_id=?", (document_id,)).fetchone()[0]
+        cur = db.execute("""INSERT INTO answer_key_versions(document_id,version_number,status,source_url,publisher,
+            answers_json,notes,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (document_id,version,status,source_url,publisher,json.dumps(answers,ensure_ascii=False),notes[:1000],
+             __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),user_id))
+        for number, answer in answers.items():
+            if status in {"official","corrected"}:
+                db.execute("""UPDATE pyq_questions SET answer_json=?,answer_status=? WHERE document_id=? AND question_number=?""",
+                           (json.dumps(answer),status,document_id,str(number)))
+            elif status == "provisional":
+                db.execute("""UPDATE pyq_questions SET answer_json=?,answer_status='provisional' WHERE document_id=? AND question_number=?""",
+                           (json.dumps(answer),document_id,str(number)))
+        db.commit()
+        return cur.lastrowid
