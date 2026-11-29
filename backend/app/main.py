@@ -33,6 +33,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
+from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -165,6 +166,7 @@ ensure_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
+ensure_current_affairs_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -1356,6 +1358,43 @@ def list_resource_topics(user=Depends(current_user)):
     taxonomy = _json.loads(taxonomy_path.read_text(encoding="utf-8"))
     return {"items": taxonomy.get("domains", []), "status": taxonomy.get("status", "unverified_starter_taxonomy")}
 
+
+
+class CurrentAffairsReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(default="", max_length=1000)
+
+
+@app.get("/api/current-affairs/sources")
+def current_affairs_sources(user=Depends(current_user)):
+    return {"items": list_current_affairs_sources(DATABASE_PATH)}
+
+
+@app.post("/api/current-affairs/sources/{source_id}/discover")
+def current_affairs_discover(source_id: int, user=Depends(current_user)):
+    try:
+        return discover_current_affairs_source(DATABASE_PATH, source_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/current-affairs/items")
+def current_affairs_items(status: str = "pending_review", limit: int = 50,
+                          user=Depends(current_user)):
+    if status not in {"pending_review", "approved", "rejected", "all"}:
+        raise HTTPException(status_code=422, detail="Unsupported review status")
+    return {"items": list_current_affairs_items(DATABASE_PATH, status, limit)}
+
+
+@app.post("/api/current-affairs/items/{item_id}/review")
+def current_affairs_review(item_id: int, payload: CurrentAffairsReviewInput,
+                           user=Depends(current_user)):
+    try:
+        return review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 class KnowledgeAskInput(BaseModel):
