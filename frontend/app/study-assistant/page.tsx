@@ -92,7 +92,7 @@ export default function StudyAssistantPage() {
           <label className="pc-field-label" htmlFor="rag-question">Your question</label>
           <textarea id="rag-question" value={question} onChange={e => setQuestion(e.target.value)}
             placeholder="e.g. Explain the constitutional safeguards for fundamental rights and their limitations…"
-            rows={5} maxLength={3000} style={{ width: "100%", resize: "vertical", padding: 13, border: "1px solid var(--pc-line)", borderRadius: 10, background: "var(--pc-surface)", color: "var(--pc-text)", font: "inherit", lineHeight: 1.6 }} />
+            rows={5} maxLength={3000} style={{ width: "100%", resize: "vertical", padding: 13, border: "1px solid var(--pc-line)", borderRadius: 10, background: "var(--pc-surface)", color: "var(--pc-ink)", font: "inherit", lineHeight: 1.6 }} />
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
             <label className="pc-field-label">Exam scope
               <select value={exam} onChange={e => setExam(e.target.value)} style={{ display: "block", width: "100%", marginTop: 6, padding: 10, borderRadius: 8, border: "1px solid var(--pc-line)", background: "var(--pc-surface)", color: "var(--pc-text)" }}>
