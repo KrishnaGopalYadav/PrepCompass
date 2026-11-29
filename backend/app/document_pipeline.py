@@ -15,7 +15,11 @@ try:
     import pytesseract
     from PIL import Image
     import io
-    OCR_AVAILABLE = True
+    try:
+        pytesseract.get_tesseract_version()
+        OCR_AVAILABLE = True
+    except Exception:
+        OCR_AVAILABLE = False
 except ImportError:
     OCR_AVAILABLE = False
 
