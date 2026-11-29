@@ -417,3 +417,7 @@ body,.pc-layout{background:var(--pc-paper);color:var(--pc-ink);transition:backgr
 .pc-key-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:12px}
 .pc-key-form>button{align-self:end}
 @media(max-width:700px){.pc-key-form{grid-template-columns:1fr}}
+
+.pc-source-page{border:1px solid var(--pc-line);border-radius:9px;padding:10px 12px;margin:10px 0;background:var(--pc-surface-soft);color:var(--pc-text-soft)}
+.pc-source-page summary{cursor:pointer;font-size:11px;font-weight:750;color:var(--pc-green)}
+.pc-source-page pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font:11px/1.55 'DM Sans',sans-serif;color:var(--pc-text-soft);margin:10px 0 0}
