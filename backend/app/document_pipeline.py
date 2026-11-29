@@ -179,7 +179,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         db.execute("""UPDATE resource_documents SET storage_path=?,document_hash=?,mime_type='application/pdf',
             file_size=?,retrieved_at=CURRENT_TIMESTAMP,page_count=?,extraction_status=?,
             verification_status='file_attached',created_by_user_id=COALESCE(created_by_user_id,?) WHERE id=?""",
-            (str(target), digest, len(raw), len(pages), "extracted" if candidates else ("needs_ocr" if pages and not any(p[1] for p in pages) else "no_questions_detected"), user_id, document_id))
+            (str(target), digest, len(raw), len(pages), "extracted" if candidates else ("needs_ocr" if pages and not OCR_AVAILABLE and not any(p[1] for p in pages) else "no_questions_detected"), user_id, document_id))
         for page_no, page_text, method in pages:
             db.execute("""INSERT OR REPLACE INTO document_pages(document_id,page_number,text_content,text_hash,extraction_method,char_count)
                 VALUES(?,?,?,?,?,?)""", (document_id,page_no,page_text,hashlib.sha256(page_text.encode()).hexdigest(),method,len(page_text)))
