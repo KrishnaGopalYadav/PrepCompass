@@ -1442,9 +1442,9 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
     instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata and summaries. "
       "Do not add facts from memory or outside sources. If evidence is thin, say so. "
       "Return JSON with exactly: title (string), executive_summary (string), stories (array), "
-      "prelims_takeaways (array), mains_dimensions (array), revision_prompts (array). "
+      "prelims_takeaways (array), mains_dimensions (array), revision_prompts (array), practice_questions (array). "
       "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, and source_item_ids (integer array). "
-      "Every story must cite one or more supplied item_id values. Never invent IDs or URLs.")
+      "Every story and practice question must cite supplied item_id values. Each practice question contains question, four options, correct_option (integer 0-3), explanation and source_item_ids. Never invent IDs or URLs.")
     try:
         generated=await generate_json(instructions=instructions,input_data={"exam_id":payload.exam_id,"edition_type":payload.edition_type,
             "period_start":start,"period_end":end,"approved_sources":source_context},max_output_tokens=5000)
@@ -1458,6 +1458,18 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
             if not isinstance(ids,list) or not ids or any(type(x) is not int or x not in valid_ids for x in ids):
                 raise ValueError("Edition citation validation failed.")
             cited.extend(ids)
+        questions=content.get("practice_questions",[])
+        if not isinstance(questions,list) or len(questions)>20:
+            raise ValueError("Practice question list is invalid.")
+        for question in questions:
+            if (not isinstance(question,dict) or not isinstance(question.get("question"),str)
+                    or not isinstance(question.get("options"),list) or len(question["options"])!=4
+                    or type(question.get("correct_option")) is not int or question["correct_option"] not in range(4)
+                    or not isinstance(question.get("explanation"),str)
+                    or not isinstance(question.get("source_item_ids"),list) or not question["source_item_ids"]
+                    or any(type(x) is not int or x not in valid_ids for x in question["source_item_ids"])):
+                raise ValueError("Practice question citation or structure validation failed.")
+            cited.extend(question["source_item_ids"])
         if not isinstance(content.get("executive_summary"),str) or not content["executive_summary"].strip():
             raise ValueError("Edition summary is missing.")
         source_ids=sorted(set(cited))
