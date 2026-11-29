@@ -123,7 +123,7 @@ export default function AppShell({ children, userName, title }: Props) {
   function renderLinks(items: NavigationItem[], compact: boolean, mobile: boolean) {
     return items.map(item => {
       const Icon = item.icon;
-      const active = pathname === item.href;
+      const active = pathname === item.href || (item.href === "/assessments" && pathname.startsWith("/assessments/"));
       return (
         <Link
           key={item.href}
