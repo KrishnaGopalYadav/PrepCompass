@@ -197,7 +197,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 continue
         db.commit()
     return {"document_id":document_id,"sha256":digest,"page_count":len(pages),
-            "questions_extracted":inserted,"extraction_status":"extracted" if candidates else ("needs_ocr" if pages and not any(p[1] for p in pages) else "no_questions_detected"),
+            "questions_extracted":inserted,"extraction_status":"extracted" if candidates else ("needs_ocr" if pages and not OCR_AVAILABLE and not any(p[1] for p in pages) else "no_questions_detected"),
             "ocr_available":OCR_AVAILABLE,"notice":"Machine-extracted candidates are unverified and must be reviewed before use in PYQ mocks."}
 
 
