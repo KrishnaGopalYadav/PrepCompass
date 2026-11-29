@@ -143,3 +143,7 @@ export const submitAssessment = (attemptId:number) => request<{id:number;status:
 export const getAssessmentResult = (attemptId:number) => request<{attempt:AssessmentAttempt;questions:(AssessmentQuestion & {answer:Record<string,unknown>|null;answer_status:string;is_correct:number|null;marks_awarded:number|null})[];scoring_notice:string}>("/api/assessments/attempts/"+attemptId+"/result");
 
 export const suggestPyqTopics = (question_text:string) => request<{items:{topic_id:string;label:string;matched_terms:string[];confidence:number}[];method:string;notice:string}>("/api/resources/questions/suggest-topics",{method:"POST",body:JSON.stringify({question_text})});
+
+export type DocumentPage = {page_number:number;text_content:string;text_hash:string;extraction_method:string;char_count:number};
+export const getDocumentPages = (documentId:number) => request<{items:DocumentPage[]}>("/api/resources/documents/"+documentId+"/pages");
+export const resourceDocumentFileUrl = (documentId:number) => API_BASE+"/api/resources/documents/"+documentId+"/file";
