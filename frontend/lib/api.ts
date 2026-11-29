@@ -147,3 +147,11 @@ export const suggestPyqTopics = (question_text:string) => request<{items:{topic_
 export type DocumentPage = {page_number:number;text_content:string;text_hash:string;extraction_method:string;char_count:number};
 export const getDocumentPages = (documentId:number) => request<{items:DocumentPage[]}>("/api/resources/documents/"+documentId+"/pages");
 export const resourceDocumentFileUrl = (documentId:number) => API_BASE+"/api/resources/documents/"+documentId+"/file";
+
+export type KnowledgeStatus = {indexed:boolean;indexed_at:string|null;chunk_count:number;source_counts:Record<string,number>};
+export type KnowledgeCitation = {chunk_id:number;source_type:string;title:string;source:string;url:string;exam_id:string|null;stage:string|null;paper_code:string|null;cycle_year:number|null;page_number:number|null;locator:string;excerpt:string;relevance:number};
+export type KnowledgeAskResult = {status:string;answer:string;answer_mode:string;citations:KnowledgeCitation[];provider:string|null;model:string|null;retrieval?:string;notice?:string};
+export const getKnowledgeStatus = () => request<KnowledgeStatus>("/api/knowledge/status");
+export const rebuildKnowledgeIndex = () => request<{indexed_at:string;chunk_count:number;source_counts:Record<string,number>}>("/api/knowledge/index",{method:"POST"});
+export const askKnowledge = (payload:{question:string;exam_id?:string;stage?:string;limit?:number}) => request<KnowledgeAskResult>("/api/knowledge/ask",{method:"POST",body:JSON.stringify(payload)});
+export const searchKnowledge = (payload:{question:string;exam_id?:string;stage?:string;limit?:number}) => request<{items:KnowledgeCitation[];count:number;notice:string}>("/api/knowledge/search",{method:"POST",body:JSON.stringify(payload)});
