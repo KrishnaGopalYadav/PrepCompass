@@ -23,6 +23,7 @@ FREE_MODEL_ALLOWLIST = {
 
 CAPABILITIES = [
     "study_diagnostics",
+    "grounded_study_assistant",
     "mock_question_drafting",
     "answer_feedback",
     "weekly_magazine_drafting",
