@@ -10,6 +10,18 @@ PrepCompass is a local-first study management application for integrated prepara
 - Multi-exam aware: shared General Studies foundation with exam-specific requirements.
 - AI-assisted, not AI-dependent: exportable progress snapshots can be shared with ChatGPT for analysis and plan adjustments.
 
+
+## Stage 2D / 2E — PYQ ingestion and timed assessments
+
+The next integrated content milestone adds permitted PDF upload, page-wise text extraction and OCR fallback, pending question extraction, source-page provenance, human question review, topic suggestions, answer-key versioning and an authenticated document preview. The assessment workspace builds timed PYQ-only tests from approved records, supports paper-code filtering, saves attempts against server-side deadlines and snapshots answer keys/mark schemes so later corrections do not silently rewrite historical test scoring.
+
+- PYQ document library: `/resources`
+- Question review queue: `/pyq-review`
+- Mock assessment builder: `/assessments`
+- Timed assessment runner and results: `/assessments/{id}`
+
+See [Stage 2D and 2E implementation notes](docs/STAGE_2D_2E_IMPLEMENTATION.md) for safeguards, limitations and verification steps. Extraction candidates are not verified PYQs until a human reviews and approves them. The assessment builder is a configurable practice tool, not an assertion that it reproduces the current official exam pattern.
+
 ## Technology
 - Frontend: Next.js, React and TypeScript
 - Backend: FastAPI (Python)
