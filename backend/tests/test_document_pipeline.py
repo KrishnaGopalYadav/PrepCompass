@@ -13,6 +13,7 @@ from app import document_pipeline
 def client_for(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", str(tmp_path / "pipeline.db"))
     monkeypatch.setattr(document_pipeline, "STORAGE_ROOT", tmp_path / "documents")
+    monkeypatch.setattr(main, "STORAGE_ROOT", tmp_path / "documents")
     main.initialise_database()
     main.ensure_resource_schema(main.DATABASE_PATH)
     main.ensure_stage2_schema(main.DATABASE_PATH)
