@@ -21,7 +21,8 @@ export default function PyqReviewPage(){
    await loadQuestions(documentId);
   }catch(e){setError(e instanceof Error?e.message:"Could not save question")}finally{setBusy(false)}
  }
- const selectedDoc=docs.find(d=>d.id===documentId);\n if(!user)return <main className="auth-loading">Loading review queue…</main>;
+ const selectedDoc=docs.find(d=>d.id===documentId);
+ if(!user)return <main className="auth-loading">Loading review queue…</main>;
  return <AppShell userName={user.display_name} title="Question review"><div className="pc-page-heading"><div><div className="pc-kicker">STAGE 2D · HUMAN QUALITY GATE</div><h1>PYQ review queue</h1><p>Check extracted text, options, page provenance and topic tags before approval.</p></div><div style={{display:"flex",gap:8}}>{selectedDoc?.file_size?<a className="pc-secondary" href={resourceDocumentFileUrl(documentId)} target="_blank" rel="noreferrer">Open uploaded PDF</a>:null}<button className="pc-secondary" onClick={()=>documentId&&loadQuestions(documentId)}><RefreshCw size={15}/> Refresh</button></div></div>
  {error&&<div className="pc-alert">{error}</div>}{message&&<div className="pc-alert" style={{background:"#edf7f1",color:"#286d55"}}>{message}</div>}
  <section className="pc-panel" style={{marginBottom:16}}><label className="pc-form">SELECT PAPER<select value={documentId||""} onChange={e=>setDocumentId(Number(e.target.value))}><option value="">Choose a paper</option>{docs.map(d=><option key={d.id} value={d.id}>{d.title} · {d.cycle_year}</option>)}</select></label><p className="pc-stat-note">Only pending-review questions are shown. Approval is a human decision, not an automatic extraction confidence threshold.</p></section>
