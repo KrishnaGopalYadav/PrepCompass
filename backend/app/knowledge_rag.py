@@ -123,7 +123,8 @@ def _add_chunks(db: sqlite3.Connection, *, owner_user_id: int | None, source_typ
             chunk_id = cur.lastrowid
             db.execute("INSERT INTO knowledge_chunks_fts(rowid,title,text_content) VALUES(?,?,?)",
                        (chunk_id, title, part))
-            added += 1
+        # Count the source chunk even when a shared global row already exists.
+        added += 1
     return added
 
 
