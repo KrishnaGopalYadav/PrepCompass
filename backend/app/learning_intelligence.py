@@ -175,7 +175,9 @@ def refresh_learning_state(database_path: str, user_id: int, today: date | None 
               ON m.user_id=s.user_id AND m.exam_id=s.exam_id AND m.topic_id=s.topic_id
             WHERE s.user_id=? ORDER BY s.due_date,s.topic_id""",(user_id,)).fetchall()]
     due = [x for x in schedule_rows if x["due_date"] <= today.isoformat()]
+    current_affairs_coverage=_current_affairs_coverage(database_path,user_id,today)
     return {"mastery":mastery,"revision_schedule":schedule_rows,"due_revisions":due,
+            "current_affairs_coverage":current_affairs_coverage,
             "evidence":{"scored_topic_count":len(mastery),"scored_responses":sum(x["attempts"] for x in mastery),
                         "notice":"Mastery is an evidence-weighted estimate from submitted mocks with approved questions and official/corrected answer keys. It is not a measure of full syllabus mastery."}}
 

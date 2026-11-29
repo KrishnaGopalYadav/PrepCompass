@@ -14,6 +14,7 @@ def setup_client(tmp_path,monkeypatch,email="learning@example.com"):
     main.ensure_resource_schema(main.DATABASE_PATH)
     main.ensure_stage2_schema(main.DATABASE_PATH)
     main.ensure_document_pipeline_schema(main.DATABASE_PATH)
+    main.ensure_current_affairs_schema(main.DATABASE_PATH)
     main.ensure_learning_schema(main.DATABASE_PATH)
     client=TestClient(main.app)
     assert client.post("/api/auth/register",json={
@@ -131,3 +132,22 @@ def test_learning_records_are_private_and_endpoints_require_auth(tmp_path,monkey
     second=TestClient(main.app)
     assert second.get("/api/learning/overview").status_code==401
     assert second.post("/api/learning/weekly-proposals").status_code==401
+
+def test_unread_approved_current_affairs_enters_adaptive_weekly_focus(tmp_path,monkeypatch):
+    client=setup_client(tmp_path,monkeypatch)
+    with main.db_connection() as connection:
+        source=connection.execute("SELECT id FROM current_affairs_sources WHERE source_key='pib_press_releases'").fetchone()
+        assert source
+        connection.execute("""INSERT INTO current_affairs_items
+            (source_id,external_id,canonical_url,title,summary,published_at,discovered_at,content_hash,review_status,exam_ids_json,topic_ids_json,mapping_status)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (source[0],'stage5-test','https://pib.gov.in/test','Test policy update','Short approved summary',
+             '2026-11-29T08:00:00+00:00','2026-11-29T08:00:00+00:00','stage5-hash','approved',
+             '[\"upsc_cse\"]','[\"gs.polity_governance.constitution\"]','confirmed'))
+    overview=client.get('/api/learning/overview')
+    assert overview.status_code==200,overview.text
+    coverage=overview.json()['current_affairs_coverage']
+    assert coverage[0]['unread_items']==1
+    proposal=client.post('/api/learning/weekly-proposals')
+    assert proposal.status_code==201,proposal.text
+    assert any(x['task_type']=='current_affairs_review' for x in proposal.json()['items'])
