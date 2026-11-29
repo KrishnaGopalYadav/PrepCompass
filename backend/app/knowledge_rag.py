@@ -1,0 +1,278 @@
+"""Local-first, citation-preserving knowledge indexing and lexical retrieval.
+
+Only curated syllabus records, approved PYQs and permitted PDF page text are indexed.
+Private uploads are indexed only for their owner. The vector store is deliberately
+deferred: this first RAG milestone is rebuildable and works without paid services.
+"""
+import hashlib
+import json
+import re
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+WORD_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._'-]{1,}")
+STOP_WORDS = {
+    "about", "above", "after", "again", "against", "also", "among", "and", "are",
+    "because", "been", "before", "being", "between", "both", "could", "does",
+    "during", "each", "from", "have", "into", "its", "more", "most", "other",
+    "over", "same", "should", "some", "such", "than", "that", "their", "them",
+    "then", "there", "these", "they", "this", "those", "through", "under",
+    "very", "was", "were", "what", "when", "where", "which", "while", "with",
+    "would", "your", "explain", "discuss", "describe", "analyse", "analyze",
+}
+CHUNK_SIZE = 1200
+CHUNK_OVERLAP = 180
+MAX_QUERY_CHARS = 3000
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def ensure_knowledge_schema(database_path: str) -> None:
+    with sqlite3.connect(database_path) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS knowledge_chunks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            source_type TEXT NOT NULL,
+            source_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            source_label TEXT NOT NULL,
+            source_url TEXT NOT NULL DEFAULT '',
+            exam_id TEXT,
+            stage TEXT,
+            paper_code TEXT,
+            cycle_year INTEGER,
+            topic_ids_json TEXT NOT NULL DEFAULT '[]',
+            page_number INTEGER,
+            section_locator TEXT NOT NULL DEFAULT '',
+            text_content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            indexed_at TEXT NOT NULL,
+            UNIQUE(owner_user_id, source_type, source_key, content_hash)
+        )""")
+        db.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_scope
+            ON knowledge_chunks(owner_user_id, exam_id, stage, source_type)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS knowledge_index_state (
+            owner_user_id INTEGER PRIMARY KEY,
+            indexed_at TEXT NOT NULL,
+            chunk_count INTEGER NOT NULL,
+            source_counts_json TEXT NOT NULL DEFAULT '{}'
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rag_query_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            query_hash TEXT NOT NULL,
+            retrieved_chunk_ids_json TEXT NOT NULL,
+            provider TEXT,
+            model TEXT,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+            title, text_content, tokenize='unicode61 remove_diacritics 2'
+        )""")
+        db.commit()
+
+
+def _split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    normal = re.sub(r"\s+", " ", (text or "")).strip()
+    if not normal:
+        return []
+    if len(normal) <= size:
+        return [normal]
+    chunks = []
+    start = 0
+    while start < len(normal):
+        end = min(len(normal), start + size)
+        if end < len(normal):
+            boundary = normal.rfind(" ", start + size // 2, end)
+            if boundary > start:
+                end = boundary
+        part = normal[start:end].strip()
+        if part:
+            chunks.append(part)
+        if end >= len(normal):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
+def _add_chunks(db: sqlite3.Connection, *, owner_user_id: int | None, source_type: str,
+                source_key: str, title: str, source_label: str, source_url: str = "",
+                exam_id: str | None = None, stage: str | None = None,
+                paper_code: str | None = None, cycle_year: int | None = None,
+                topic_ids: list[str] | None = None, page_number: int | None = None,
+                section_locator: str = "", text_content: str) -> int:
+    added = 0
+    for index, part in enumerate(_split_text(text_content)):
+        digest = hashlib.sha256(part.encode("utf-8")).hexdigest()
+        cur = db.execute("""INSERT OR IGNORE INTO knowledge_chunks(
+            owner_user_id,source_type,source_key,title,source_label,source_url,exam_id,stage,
+            paper_code,cycle_year,topic_ids_json,page_number,section_locator,text_content,
+            content_hash,indexed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (owner_user_id, source_type, f"{source_key}:{index}", title, source_label,
+             source_url, exam_id, stage, paper_code, cycle_year,
+             json.dumps(topic_ids or []), page_number, section_locator, part, digest, utc_now()))
+        if cur.rowcount:
+            chunk_id = cur.lastrowid
+            db.execute("INSERT INTO knowledge_chunks_fts(rowid,title,text_content) VALUES(?,?,?)",
+                       (chunk_id, title, part))
+            added += 1
+    return added
+
+
+def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
+    """Rebuild global curated content plus the requesting user's permitted/private records."""
+    with sqlite3.connect(database_path, timeout=30) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        old_ids = [row[0] for row in db.execute(
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?",
+            (user_id,)).fetchall()]
+        if old_ids:
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
+        db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?", (user_id,))
+        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0}
+
+        for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
+                    n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
+                    s.cycle_year,s.verification_status
+                FROM syllabus_nodes n JOIN syllabus_sources s ON s.source_id=n.source_id
+                ORDER BY n.exam_id,n.stage,n.sort_order""").fetchall():
+            text = f"{row['title']}\n{row['description']}"
+            if row["source_locator"]:
+                text += f"\nSource locator: {row['source_locator']}"
+            counts["syllabus"] += _add_chunks(
+                db, owner_user_id=None, source_type="syllabus",
+                source_key=f"syllabus:{row['node_id']}:{row['cycle_year']}",
+                title=row["title"], source_label=f"{row['source_title']} · {row['issuing_body']} · {row['verification_status']}",
+                source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=row["cycle_year"],
+                section_locator=row["source_locator"] or row["paper_code"], text_content=text)
+
+        for row in db.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,
+                    q.topic_ids_json,q.page_number,d.id AS document_id,d.title,d.document_url,
+                    d.publisher,d.exam_id,d.stage,d.paper_code,d.cycle_year,d.created_by_user_id
+                FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
+                WHERE q.review_status='approved'
+                  AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
+                ORDER BY d.exam_id,d.cycle_year DESC,q.id""", (user_id,)).fetchall():
+            owner = row["created_by_user_id"]
+            text = f"Question {row['question_number']}: {row['question_text']}"
+            try:
+                options = json.loads(row["options_json"] or "[]")
+            except ValueError:
+                options = []
+            if options:
+                text += "\nOptions: " + " | ".join(str(x) for x in options)
+            counts["approved_pyq"] += _add_chunks(
+                db, owner_user_id=owner, source_type="approved_pyq",
+                source_key=f"pyq:{row['id']}", title=f"{row['title']} · Q{row['question_number']}",
+                source_label=f"{row['publisher']} · {row['cycle_year']} · {row['paper_code']} · human-approved PYQ",
+                source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=row["cycle_year"],
+                topic_ids=json.loads(row["topic_ids_json"] or "[]"),
+                page_number=row["page_number"], section_locator=f"Question {row['question_number']}",
+                text_content=text)
+
+        for row in db.execute("""SELECT p.document_id,p.page_number,p.text_content,p.text_hash,
+                    d.title,d.document_url,d.publisher,d.exam_id,d.stage,d.paper_code,d.cycle_year,
+                    d.created_by_user_id,d.rights_status
+                FROM document_pages p JOIN resource_documents d ON d.id=p.document_id
+                WHERE length(trim(p.text_content))>0
+                  AND (d.created_by_user_id=? OR
+                       (d.created_by_user_id IS NULL AND d.rights_status IN ('licensed','public_domain')))
+                ORDER BY d.id,p.page_number""", (user_id,)).fetchall():
+            counts["document_pages"] += _add_chunks(
+                db, owner_user_id=row["created_by_user_id"], source_type="document_page",
+                source_key=f"page:{row['document_id']}:{row['page_number']}:{row['text_hash']}",
+                title=row["title"],
+                source_label=f"{row['publisher']} · {row['cycle_year']} · {row['paper_code']} · uploaded PDF",
+                source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=row["cycle_year"],
+                page_number=row["page_number"], section_locator=f"Page {row['page_number']}",
+                text_content=row["text_content"])
+
+        total = sum(counts.values())
+        db.execute("""INSERT INTO knowledge_index_state(owner_user_id,indexed_at,chunk_count,source_counts_json)
+            VALUES(?,?,?,?) ON CONFLICT(owner_user_id) DO UPDATE SET
+            indexed_at=excluded.indexed_at,chunk_count=excluded.chunk_count,source_counts_json=excluded.source_counts_json""",
+            (user_id, utc_now(), total, json.dumps(counts)))
+        db.commit()
+        return {"indexed_at": utc_now(), "chunk_count": total, "source_counts": counts}
+
+
+def index_status(database_path: str, user_id: int) -> dict[str, Any]:
+    with sqlite3.connect(database_path) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT * FROM knowledge_index_state WHERE owner_user_id=?", (user_id,)).fetchone()
+        if not row:
+            return {"indexed": False, "indexed_at": None, "chunk_count": 0, "source_counts": {}}
+        return {"indexed": True, "indexed_at": row["indexed_at"], "chunk_count": row["chunk_count"],
+                "source_counts": json.loads(row["source_counts_json"] or "{}")}
+
+
+def _query_terms(query: str) -> list[str]:
+    terms = [word.lower() for word in WORD_RE.findall(query)]
+    return list(dict.fromkeys(word for word in terms if word not in STOP_WORDS and len(word) > 2))[:24]
+
+
+def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id: str | None = None,
+                       stage: str | None = None, topic_ids: list[str] | None = None,
+                       limit: int = 6) -> list[dict[str, Any]]:
+    terms = _query_terms(query)
+    if not terms:
+        return []
+    match = " OR ".join('"' + term.replace('"', '""') + '"*' for term in terms)
+    clauses = ["(k.owner_user_id IS NULL OR k.owner_user_id=?)"]
+    params: list[Any] = [match, user_id]
+    if exam_id:
+        clauses.append("k.exam_id=?"); params.append(exam_id)
+    if stage:
+        clauses.append("k.stage=?"); params.append(stage)
+    where = " AND ".join(clauses)
+    with sqlite3.connect(database_path) as db:
+        db.row_factory = sqlite3.Row
+        try:
+            rows = db.execute(f"""SELECT k.*,bm25(knowledge_chunks_fts,2.0,1.0) AS rank
+                FROM knowledge_chunks_fts f JOIN knowledge_chunks k ON k.id=f.rowid
+                WHERE knowledge_chunks_fts MATCH ? AND {where}
+                ORDER BY rank LIMIT 60""", params).fetchall()
+        except sqlite3.OperationalError:
+            return []
+    query_set = set(terms)
+    results = []
+    for row in rows:
+        try:
+            text_terms = set(_query_terms(row["text_content"]))
+            title_terms = set(_query_terms(row["title"]))
+            topic_list = json.loads(row["topic_ids_json"] or "[]")
+        except (TypeError, ValueError):
+            text_terms, title_terms, topic_list = set(), set(), []
+        overlap = len(query_set & (text_terms | title_terms))
+        if overlap == 0:
+            continue
+        score = overlap / max(1, len(query_set))
+        if topic_ids and set(topic_ids) & set(topic_list):
+            score = min(1.0, score + 0.2)
+        item = dict(row)
+        item.pop("rank", None)
+        item["topic_ids"] = topic_list
+        item["relevance"] = round(score, 3)
+        results.append(item)
+    results.sort(key=lambda item: (item["relevance"], item["indexed_at"]), reverse=True)
+    return results[:max(1, min(limit, 10))]
+
+
+def citation_payload(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{
+        "chunk_id": item["id"], "source_type": item["source_type"], "title": item["title"],
+        "source": item["source_label"], "url": item["source_url"],
+        "exam_id": item["exam_id"], "stage": item["stage"], "paper_code": item["paper_code"],
+        "cycle_year": item["cycle_year"], "page_number": item["page_number"],
+        "locator": item["section_locator"], "excerpt": item["text_content"][:700],
+        "relevance": item["relevance"],
+    } for item in chunks]
