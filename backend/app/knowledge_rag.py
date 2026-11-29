@@ -55,6 +55,9 @@ def ensure_knowledge_schema(database_path: str) -> None:
         )""")
         db.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_scope
             ON knowledge_chunks(owner_user_id, exam_id, stage, source_type)""")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_global_source
+            ON knowledge_chunks(source_type,source_key,content_hash)
+            WHERE owner_user_id IS NULL""")
         db.execute("""CREATE TABLE IF NOT EXISTS knowledge_index_state (
             owner_user_id INTEGER PRIMARY KEY,
             indexed_at TEXT NOT NULL,
@@ -158,7 +161,8 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                     d.publisher,d.exam_id,d.stage,d.paper_code,d.cycle_year,d.created_by_user_id
                 FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
                 WHERE q.review_status='approved'
-                  AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
+                  AND (d.created_by_user_id=? OR
+                       (d.created_by_user_id IS NULL AND d.rights_status IN ('licensed','public_domain')))
                 ORDER BY d.exam_id,d.cycle_year DESC,q.id""", (user_id,)).fetchall():
             owner = row["created_by_user_id"]
             text = f"Question {row['question_number']}: {row['question_text']}"
