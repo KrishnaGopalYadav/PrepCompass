@@ -76,7 +76,8 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     submitted = client.post("/api/assessments/attempts/%s/submit" % attempt_id)
     assert submitted.status_code == 200
     assert submitted.json()["unanswered_count"] == 2
-    assert submitted.json()["incorrect_count"] == 1
+    assert submitted.json()["correct_count"] == 1
+    assert submitted.json()["incorrect_count"] == 0
     assert client.get("/api/resources/coverage").json()["papers"][0]["papers"] == 1
 
 
