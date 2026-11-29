@@ -150,13 +150,14 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         for page_no, page in enumerate(reader.pages, start=1):
             extracted = (page.extract_text() or "").strip()
             method = "text" if extracted else "no_text"
-            if not extracted and OCR_AVAILABLE:
+            if len(extracted) < 80 and OCR_AVAILABLE:
                 pdf_doc = fitz.open(str(target))
                 pix = pdf_doc[page_no - 1].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
                 image = Image.open(io.BytesIO(pix.tobytes("png")))
-                extracted = pytesseract.image_to_string(image).strip()
+                ocr_text = pytesseract.image_to_string(image).strip()
                 pdf_doc.close()
-                if extracted:
+                if len(ocr_text) > len(extracted):
+                    extracted = ocr_text
                     method = "ocr"
             pages.append((page_no, extracted, method))
     except Exception:
