@@ -26,3 +26,15 @@ def test_reference_only_sources_cannot_be_fetched(tmp_path):
 def test_review_missing_item_fails(tmp_path):
  p=tmp_path/"ca.db"; setup(p)
  with pytest.raises(LookupError): review_item(str(p),404,1,"approved")
+
+def test_mapping_edition_and_revision_workflow(tmp_path):
+ p=tmp_path/"ca.db";setup(p); sid=next(x["id"] for x in list_sources(str(p)) if x["source_key"]=="pib_press_releases")
+ ingest_source(str(p),sid,lambda _:RSS); item=list_items(str(p))[0]
+ suggestion=suggest_mapping(str(p),item["id"]); assert suggestion["mapping_status"]=="suggested"
+ confirm_mapping(str(p),item["id"],["upsc_ifos"],["forests"],1)
+ review_item(str(p),item["id"],1,"approved")
+ assert len(approved_items_for_period(str(p),"2026-11-28","2026-11-28","upsc_ifos"))==1
+ edition=save_edition(str(p),1,"daily","upsc_ifos","2026-11-28","2026-11-28","Daily brief",{"summary":"x"},[item["id"]],"groq","test")
+ assert get_edition(str(p),1,edition["id"])["content"]["summary"]=="x"
+ assert list_editions(str(p),1)[0]["id"]==edition["id"]
+ assert set_item_state(str(p),1,item["id"],saved=True,revision_status="review")["is_saved"]
