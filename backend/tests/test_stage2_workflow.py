@@ -17,7 +17,7 @@ def setup_client(tmp_path, monkeypatch):
 
 
 def add_paper_and_questions(client):
-    source = client.get("/api/resources/sources").json()["items"][0]["source_id"]
+    source = "upsc-pyq-current"
     paper = client.post("/api/resources/documents", json={
         "source_id":source,"exam_id":"upsc_cse","cycle_year":2024,"stage":"preliminary",
         "paper_code":"GS1","title":"CSE Prelims GS Paper I 2024","language":"en",
