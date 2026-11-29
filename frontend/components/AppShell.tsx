@@ -58,7 +58,8 @@ const preparationLinks: NavigationItem[] = [
 
 const insightLinks: NavigationItem[] = [
   { href: "/diagnostics", label: "AI diagnostics", icon: Sparkles },
-  { href: "/current-affairs", label: "Current affairs", icon: Newspaper },\n  { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
+  { href: "/current-affairs", label: "Current affairs", icon: Newspaper },
+  { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
 ];
 
 const accountLinks: NavigationItem[] = [
