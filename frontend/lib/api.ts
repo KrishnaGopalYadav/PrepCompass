@@ -173,3 +173,14 @@ export const updateCurrentAffairsState=(id:number,payload:{saved?:boolean;read?:
 export const getCurrentAffairsJobs=()=>request<{items:any[]}>("/api/current-affairs/jobs");
 
 export const getCurrentAffairsRevision=()=>request<{items:{id:number;title:string;summary:string;canonical_url:string;source_name:string;is_saved:boolean;is_read:boolean;revision_status:string}[]}>("/api/current-affairs/revision");
+
+export type LearningTopicMastery={topic_id:string;topic_label:string;attempts:number;correct_count:number;incorrect_count:number;accuracy_percent:number;confidence:number;mastery_score:number;mastery_level:string;last_attempt_at:string};
+export type LearningRevision={topic_id:string;topic_label:string;due_date:string;interval_days:number;repetitions:number;mastery_score:number|null;mastery_level:string|null};
+export type LearningProposalItem={topic_id:string;topic_label:string;task_type:string;estimated_minutes:number;rationale:string;instruction:string};
+export type LearningFocusTask={id:number;topic_id:string;topic_label:string;task_type:string;instruction:string;estimated_minutes:number;rationale:string;status:string};
+export type LearningOverview={mastery:LearningTopicMastery[];revision_schedule:LearningRevision[];due_revisions:LearningRevision[];evidence:{scored_topic_count:number;scored_responses:number;notice:string};proposal:null|{id:number;week_start:string;week_end:string;status:string;summary:string;items:LearningProposalItem[]};focus_tasks:LearningFocusTask[];planner_execution:{tasks_due:number;completed:number;completion_percent:number|null}};
+export const getLearningOverview=()=>request<LearningOverview>("/api/learning/overview");
+export const recordLearningRevision=(topic_id:string,quality:number)=>request<{topic_id:string;quality:number;interval_days:number;repetitions:number;ease_factor:number;due_date:string}>("/api/learning/revisions",{method:"POST",body:JSON.stringify({topic_id,quality})});
+export const createLearningWeeklyProposal=()=>request<{id:number;week_start:string;week_end:string;status:string;summary:string;items:LearningProposalItem[]}>("/api/learning/weekly-proposals",{method:"POST"});
+export const decideLearningWeeklyProposal=(id:number,decision:"accept"|"reject")=>request<{id:number;status:string;created_tasks:number}>("/api/learning/weekly-proposals/"+id+"/decision",{method:"POST",body:JSON.stringify({decision})});
+export const updateLearningFocusTask=(id:number,status:"planned"|"in_progress"|"completed"|"skipped")=>request<LearningFocusTask>("/api/learning/focus-tasks/"+id,{method:"PATCH",body:JSON.stringify({status})});
