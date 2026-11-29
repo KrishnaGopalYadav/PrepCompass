@@ -196,3 +196,15 @@ def list_jobs(path,limit=30):
 def record_job(path,job_type,status,started,finished,discovered=0,new_items=0,error=""):
     with sqlite3.connect(path) as db:
         db.execute("INSERT INTO current_affairs_jobs(job_type,status,started_at,finished_at,discovered_count,new_item_count,error) VALUES(?,?,?,?,?,?,?)",(job_type,status,started,finished,discovered,new_items,error[:1000]))
+
+
+def list_user_revision_items(path,user_id,limit=100):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,s.name source_name,
+            st.is_saved,st.is_read,st.revision_status,st.updated_at
+            FROM current_affairs_user_item_state st JOIN current_affairs_items i ON i.id=st.item_id
+            JOIN current_affairs_sources s ON s.id=i.source_id
+            WHERE st.user_id=? AND i.review_status='approved'
+            ORDER BY st.is_saved DESC,st.updated_at DESC LIMIT ?""",(user_id,max(1,min(limit,200)))).fetchall()
+    return [dict(row) for row in rows]

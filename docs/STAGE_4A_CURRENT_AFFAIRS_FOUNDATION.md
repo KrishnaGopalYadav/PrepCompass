@@ -10,3 +10,6 @@
 - Rights guard: only feed metadata and short publisher summaries; no full article copying. Generated material must cite approved records and is study support, not an official statement.
 
 Daily/weekly/monthly generation is exposed as an explicit operation and is not run automatically; this avoids silently creating unsupported editions when no approved source material exists. Publisher feed endpoints and terms can change; failed polls are recorded and retried next cycle.
+
+
+Stage 4 UI includes a saved-item revision queue, per-user state, edition archive, and exact source links carried through generated editions. Confirmed syllabus topic IDs are checked against the shared GS taxonomy before storage.

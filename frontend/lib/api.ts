@@ -171,3 +171,5 @@ export const getCurrentAffairsEditions=()=>request<{items:CurrentAffairsEdition[
 export const getCurrentAffairsEdition=(id:number)=>request<CurrentAffairsEdition>("/api/current-affairs/editions/"+id);
 export const updateCurrentAffairsState=(id:number,payload:{saved?:boolean;read?:boolean;revision_status?:string})=>request<any>("/api/current-affairs/items/"+id+"/state",{method:"POST",body:JSON.stringify(payload)});
 export const getCurrentAffairsJobs=()=>request<{items:any[]}>("/api/current-affairs/jobs");
+
+export const getCurrentAffairsRevision=()=>request<{items:{id:number;title:string;summary:string;canonical_url:string;source_name:string;is_saved:boolean;is_read:boolean;revision_status:string}[]}>("/api/current-affairs/revision");

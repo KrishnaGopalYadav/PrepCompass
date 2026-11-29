@@ -5,7 +5,7 @@ import {Check,ExternalLink,Newspaper,RefreshCw,ShieldCheck,X,Bookmark,BookOpen,F
 import AppShell from "@/components/AppShell";
 import {getCurrentUser,getCurrentAffairsSources,getCurrentAffairsItems,discoverCurrentAffairsSource,reviewCurrentAffairsItem,
  suggestCurrentAffairsMapping,confirmCurrentAffairsMapping,generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
- updateCurrentAffairsState,getCurrentAffairsEdition,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
+ updateCurrentAffairsState,getCurrentAffairsEdition,getCurrentAffairsRevision,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
 
 const EXAMS=[["upsc_cse","UPSC CSE"],["upsc_ifos","UPSC IFoS"],["uppsc_pcs","UPPCS PCS"],["uppsc_acf_rfo","UPPSC ACF/RFO"]];
 const TODAY="2026-11-29";
@@ -13,13 +13,13 @@ export default function CurrentAffairsPage(){
  const router=useRouter();
  const [user,setUser]=useState<User|null>(null),[sources,setSources]=useState<CurrentAffairsSource[]>([]);
  const [pending,setPending]=useState<CurrentAffairsItem[]>([]),[approved,setApproved]=useState<CurrentAffairsItem[]>([]);
- const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]);
+ const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]),[revision,setRevision]=useState<any[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [exam,setExam]=useState("upsc_cse"),[kind,setKind]=useState("daily"),[start,setStart]=useState(TODAY),[end,setEnd]=useState(TODAY);
  const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null),[mapping,setMapping]=useState<{id:number;exam_ids:string[];topic_ids:string[]}|null>(null);
  async function refresh(){
-  const [s,p,a,e,j]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review"),getCurrentAffairsItems("approved"),getCurrentAffairsEditions(),getCurrentAffairsJobs()]);
-  setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);
+  const [s,p,a,e,j,v]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review"),getCurrentAffairsItems("approved"),getCurrentAffairsEditions(),getCurrentAffairsJobs(),getCurrentAffairsRevision()]);
+  setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);setRevision(v.items);
  }
  useEffect(()=>{getCurrentUser().then(async u=>{setUser(u);try{await refresh()}catch(e){setError(e instanceof Error?e.message:"Unable to load current affairs.")}}).catch(()=>router.replace("/login"))},[router]);
  async function act(fn:()=>Promise<any>,message?:string){setBusy(true);setError("");setNotice("");try{const result=await fn();await refresh();if(message)setNotice(message);return result}catch(e){setError(e instanceof Error?e.message:"Operation failed.");return null}finally{setBusy(false)}}
@@ -61,6 +61,7 @@ export default function CurrentAffairsPage(){
    <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><div className="pc-kicker">SAVED · VERSION {activeEdition.version}</div><h2>{activeEdition.title}</h2><p className="pc-stat-note">{activeEdition.edition_type} · {activeEdition.exam_id} · {activeEdition.period_start} to {activeEdition.period_end} · {activeEdition.source_count} cited sources</p></div><button className="pc-secondary" onClick={()=>setActiveEdition(null)}>Close</button></div>
    <p style={{lineHeight:1.7}}>{activeEdition.content?.executive_summary||activeEdition.content?.summary}</p>
    {(activeEdition.content?.stories||[]).map((story:any,i:number)=><article key={i} style={{borderTop:"1px solid var(--pc-line)",padding:"14px 0"}}><h3>{story.headline}</h3><p>{story.why_it_matters}</p><p className="pc-stat-note">Exam relevance: {story.exam_relevance}</p><p className="pc-stat-note">Topic IDs: {(story.topic_ids||[]).join(", ")}</p><p className="pc-stat-note">Source record IDs: {(story.source_item_ids||[]).join(", ")}</p></article>)}
+   {(activeEdition.content?.sources||[]).length>0&&<div style={{marginTop:16}}><h3>Verified source links</h3>{activeEdition.content.sources.map((s:any)=><p key={s.item_id} className="pc-stat-note"><a className="pc-inline-link" href={s.url} target="_blank" rel="noreferrer">{s.publisher}: {s.title} <ExternalLink size={13}/></a></p>)}</div>}
    {["prelims_takeaways","mains_dimensions","revision_prompts"].map(k=><div key={k} style={{marginTop:12}}><h3>{k.replaceAll("_"," ")}</h3><ul>{(activeEdition.content?.[k]||[]).map((v:any,i:number)=><li key={i}>{typeof v==="string"?v:JSON.stringify(v)}</li>)}</ul></div>)}
   </section>}
   <div className="pc-grid" style={{gridTemplateColumns:"minmax(0,1.1fr) minmax(280px,.9fr)",alignItems:"start"}}>
@@ -78,6 +79,7 @@ export default function CurrentAffairsPage(){
    <div className="pc-settings-heading"><span className="pc-action-icon"><BookOpen size={19}/></span><div><h2>Approved current affairs</h2><p>Review mapping suggestions and mark useful items for revision.</p></div></div>
    {approved.length===0?<p className="pc-stat-note">Approved source records will appear here.</p>:approved.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.mapping_status||"unmapped"} · {(item.topic_ids||[]).join(", ")}</p><p>{item.summary}</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="pc-secondary" disabled={busy} onClick={()=>mapItem(item)}>Suggest mapping</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(item.id,{saved:true,revision_status:"review"}),"Saved for revision.")}><Bookmark size={13}/> Save for revision</button><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Source <ExternalLink size={13}/></a></div></article>)}
   </section>
+  <section className="pc-panel" style={{marginTop:16}}><div className="pc-settings-heading"><span className="pc-action-icon"><Bookmark size={19}/></span><div><h2>Revision queue</h2><p>Items saved for later review are stored per account.</p></div></div>{revision.length===0?<p className="pc-stat-note">Save approved items above to build your revision queue.</p>:revision.map((r:any)=><article key={r.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"10px 0"}}><b>{r.title}</b><p className="pc-stat-note">{r.source_name} · {r.revision_status}</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select className="pc-input" value={r.revision_status} onChange={async e=>{await act(()=>updateCurrentAffairsState(r.id,{revision_status:e.target.value}));}}><option value="new">New</option><option value="learning">Learning</option><option value="review">Review</option><option value="mastered">Mastered</option></select><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(r.id,{read:!r.is_read}))}>{r.is_read?"Mark unread":"Mark read"}</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(r.id,{saved:false}))}>Remove saved</button><a className="pc-inline-link" href={r.canonical_url} target="_blank" rel="noreferrer">Source <ExternalLink size={13}/></a></div></article>)}</section>
   <section className="pc-panel" style={{marginTop:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><FileText size={19}/></span><div><h2>Edition archive and automation history</h2><p>Saved, versioned editions and feed polling results.</p></div></div>
    <h3>Saved editions</h3>{editions.length===0?<p className="pc-stat-note">No editions generated yet.</p>:editions.map(e=><div key={e.id} style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderBottom:"1px solid var(--pc-line)"}}><div><b>{e.title}</b><p className="pc-stat-note">{e.edition_type} · {e.exam_id} · {e.period_start}–{e.period_end} · {e.source_count} sources</p></div><button className="pc-secondary" onClick={()=>openEdition(e.id)}>Open</button></div>)}

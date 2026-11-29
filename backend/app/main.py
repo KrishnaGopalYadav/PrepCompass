@@ -33,7 +33,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
-from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs)
+from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1461,6 +1461,7 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
         if not isinstance(content.get("executive_summary"),str) or not content["executive_summary"].strip():
             raise ValueError("Edition summary is missing.")
         source_ids=sorted(set(cited))
+        content["sources"]=[{"item_id":x["id"],"title":x["title"],"publisher":x["publisher"],"url":x["canonical_url"],"published_at":x["published_at"]} for x in items if x["id"] in source_ids]
         title=content.get("title") if isinstance(content.get("title"),str) else f"{payload.edition_type.title()} GS Brief"
         return save_edition(DATABASE_PATH,user["id"],payload.edition_type,payload.exam_id,start,end,title,content,source_ids,generated["provider"],generated["model"])
     except (AIProviderError,AIProviderNotConfigured) as exc:
@@ -1490,6 +1491,11 @@ def current_affairs_item_state(item_id:int,payload:CurrentAffairsStateInput,user
 @app.get("/api/current-affairs/jobs")
 def current_affairs_jobs(user=Depends(current_user)):
     return {"items":list_current_affairs_jobs(DATABASE_PATH)}
+
+
+@app.get("/api/current-affairs/revision")
+def current_affairs_revision(user=Depends(current_user)):
+    return {"items":list_user_revision_items(DATABASE_PATH,user["id"])}
 
 
 class KnowledgeAskInput(BaseModel):
