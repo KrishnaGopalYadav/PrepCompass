@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Activity,\n  BrainCircuit,
+  Activity,
+  BrainCircuit,
   BookOpen,
   CalendarDays,
   FileText,
