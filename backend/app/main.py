@@ -947,6 +947,8 @@ class QuestionEditInput(BaseModel):
     question_type: str = Field(default="mcq", pattern="^(mcq|written|assertion_reason|matching)$")
     topic_ids: list[str] = Field(default_factory=list, max_length=20)
     page_number: Optional[int] = Field(default=None, ge=1)
+    marks: Optional[float] = Field(default=None, ge=0, le=100)
+    negative_marks: Optional[float] = Field(default=None, ge=0, le=100)
 
 
 class MockCreateInput(BaseModel):
@@ -1121,10 +1123,10 @@ def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends
         if not row or row["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Question not found")
         connection.execute("""UPDATE pyq_questions SET question_text=?,options_json=?,question_type=?,
-            topic_ids_json=?,tagging_status=?,page_number=?,review_status='pending_review',reviewed_at=NULL
+            topic_ids_json=?,tagging_status=?,page_number=?,marks=?,negative_marks=?,review_status='pending_review',reviewed_at=NULL
             WHERE id=?""", (payload.question_text.strip(),_json.dumps(payload.options),payload.question_type,
                             _json.dumps(payload.topic_ids),"tagged" if payload.topic_ids else "untagged",
-                            payload.page_number,question_id))
+                            payload.page_number,payload.marks,payload.negative_marks,question_id))
     return {"id":question_id,"status":"saved","review_status":"pending_review"}
 
 
@@ -1181,7 +1183,7 @@ def get_assessment_attempt(test_id: int, attempt_id: int, user=Depends(current_u
             (attempt_id,test_id,user["id"],user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,q.question_type,
-            q.marks,q.negative_marks,r.response_json FROM mock_test_questions tq
+            tq.marks_snapshot AS marks,tq.negative_marks_snapshot AS negative_marks,r.response_json FROM mock_test_questions tq
             JOIN pyq_questions q ON q.id=tq.question_id LEFT JOIN mock_responses r
             ON r.question_id=q.id AND r.attempt_id=? WHERE tq.test_id=? ORDER BY tq.position""",
             (attempt_id,test_id)).fetchall()
