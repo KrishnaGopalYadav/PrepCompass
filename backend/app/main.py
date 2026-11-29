@@ -32,6 +32,7 @@ from app.stage2_engine import (
     add_question, create_mock,
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
+from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -163,6 +164,7 @@ seed_syllabus_catalog(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
+ensure_knowledge_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
