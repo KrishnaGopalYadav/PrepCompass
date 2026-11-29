@@ -941,6 +941,14 @@ class QuestionReviewInput(BaseModel):
     reviewer_note: str = Field(default="", max_length=1000)
 
 
+class QuestionEditInput(BaseModel):
+    question_text: str = Field(min_length=5, max_length=12000)
+    options: list[str] = Field(default_factory=list, max_length=12)
+    question_type: str = Field(default="mcq", pattern="^(mcq|written|assertion_reason|matching)$")
+    topic_ids: list[str] = Field(default_factory=list, max_length=20)
+    page_number: Optional[int] = Field(default=None, ge=1)
+
+
 class MockCreateInput(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     exam_id: str = Field(pattern="^(upsc_cse|upsc_ifos|uppsc_pcs|uppsc_acf_rfo)$")
@@ -1096,6 +1104,26 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
     return {"items": items, "count": len(items)}
 
 
+@app.patch("/api/resources/questions/{question_id}")
+def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends(current_user)):
+    try:
+        validate_topic_ids(payload.topic_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if payload.question_type != "mcq" and payload.options:
+        raise HTTPException(status_code=422, detail="Only MCQ questions can contain answer options")
+    with db_connection() as connection:
+        row = connection.execute("SELECT id FROM pyq_questions WHERE id=?", (question_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Question not found")
+        connection.execute("""UPDATE pyq_questions SET question_text=?,options_json=?,question_type=?,
+            topic_ids_json=?,tagging_status=?,page_number=?,review_status='pending_review',reviewed_at=NULL
+            WHERE id=?""", (payload.question_text.strip(),_json.dumps(payload.options),payload.question_type,
+                            _json.dumps(payload.topic_ids),"tagged" if payload.topic_ids else "untagged",
+                            payload.page_number,question_id))
+    return {"id":question_id,"status":"saved","review_status":"pending_review"}
+
+
 @app.patch("/api/resources/questions/{question_id}/review")
 def review_pyq_question(question_id: int, payload: QuestionReviewInput, user=Depends(current_user)):
     with db_connection() as connection:
@@ -1131,7 +1159,8 @@ def start_assessment_attempt(test_id: int, user=Depends(current_user)):
     with db_connection() as connection:
         test = connection.execute("SELECT * FROM mock_tests WHERE id=? AND user_id=?", (test_id,user["id"])).fetchone()
         if not test: raise HTTPException(status_code=404, detail="Assessment not found")
-        cur = connection.execute("INSERT INTO mock_attempts(test_id,user_id,started_at) VALUES(?,?,?)", (test_id,user["id"],_stage2_now()))
+        deadline = (utc_now() + timedelta(minutes=int(test["duration_minutes"]))).isoformat()
+        cur = connection.execute("INSERT INTO mock_attempts(test_id,user_id,started_at,deadline_at) VALUES(?,?,?,?)", (test_id,user["id"],_stage2_now(),deadline))
         attempt_id = cur.lastrowid
     return {"id": attempt_id, "status": "in_progress", "test_id": test_id}
 
@@ -1161,6 +1190,8 @@ def save_assessment_response(attempt_id: int, question_id: int, payload: MockRes
         attempt = connection.execute("SELECT id,status FROM mock_attempts WHERE id=? AND user_id=?", (attempt_id,user["id"])).fetchone()
         if not attempt: raise HTTPException(status_code=404, detail="Attempt not found")
         if attempt["status"] != "in_progress": raise HTTPException(status_code=409, detail="Attempt is already submitted")
+        if attempt["deadline_at"] and datetime.fromisoformat(attempt["deadline_at"]) <= utc_now():
+            raise HTTPException(status_code=409, detail="Assessment time has expired")
         allowed = connection.execute("""SELECT 1 FROM mock_test_questions tq JOIN mock_attempts a ON a.test_id=tq.test_id
             WHERE a.id=? AND tq.question_id=?""", (attempt_id,question_id)).fetchone()
         if not allowed: raise HTTPException(status_code=404, detail="Question is not part of this attempt")
