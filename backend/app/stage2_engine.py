@@ -82,11 +82,13 @@ def coverage_report(database_path: str, user_id: int):
         db.row_factory = sqlite3.Row
         exams = db.execute("SELECT exam_id, name FROM exam_catalog ORDER BY name").fetchall()
         docs = db.execute("""SELECT exam_id, stage, cycle_year, verification_status, COUNT(*) AS papers
-            FROM resource_documents GROUP BY exam_id, stage, cycle_year, verification_status
-            ORDER BY exam_id, cycle_year DESC, stage""").fetchall()
+            FROM resource_documents WHERE created_by_user_id IS NULL OR created_by_user_id=?
+            GROUP BY exam_id, stage, cycle_year, verification_status
+            ORDER BY exam_id, cycle_year DESC, stage""", (user_id,)).fetchall()
         questions = db.execute("""SELECT d.exam_id, d.stage, q.review_status, COUNT(*) AS count
             FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
-            GROUP BY d.exam_id, d.stage, q.review_status""").fetchall()
+            WHERE d.created_by_user_id IS NULL OR d.created_by_user_id=?
+            GROUP BY d.exam_id, d.stage, q.review_status""", (user_id,)).fetchall()
         tests = db.execute("SELECT COUNT(*) FROM mock_tests WHERE user_id=?", (user_id,)).fetchone()[0]
         attempts = db.execute("SELECT COUNT(*) FROM mock_attempts WHERE user_id=?", (user_id,)).fetchone()[0]
     return {"exams": [dict(x) for x in exams], "papers": [dict(x) for x in docs],
