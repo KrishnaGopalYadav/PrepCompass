@@ -181,3 +181,10 @@ See [AI Knowledge, RAG, Adaptive Learning and GS Content Engine](docs/AI_KNOWLED
 
 ## Privacy
 Do not commit real study records, database files, API keys or personal secrets. Local database files are ignored by Git.
+
+
+## Stage 3 — citation-backed study assistant
+
+PrepCompass now has a first-release knowledge index and study assistant foundation: curated syllabus nodes, human-approved PYQs (with rights-aware indexing), and permitted PDF text are indexed with source/page provenance. The authenticated /study-assistant workspace supports exam/stage-scoped retrieval and answers that must cite retrieved source chunk IDs. If free AI inference is unavailable or citations fail validation, it shows source extracts instead of an unsupported generated answer.
+
+See docs/STAGE_3_CITED_RAG_IMPLEMENTATION.md for the API, data safeguards and current limitations. This first version uses SQLite FTS5 lexical retrieval; vector embeddings, live current-affairs ingestion, and daily/weekly magazine generation remain future work.
