@@ -31,7 +31,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
-from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, MAX_PDF_BYTES)
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1307,6 +1307,15 @@ def list_answer_key_versions(document_id: int, user=Depends(current_user)):
         rows = connection.execute("""SELECT id,version_number,status,source_url,publisher,notes,created_at,created_by_user_id
             FROM answer_key_versions WHERE document_id=? ORDER BY version_number DESC""", (document_id,)).fetchall()
     return {"items": [dict(row) for row in rows]}
+
+
+@app.post("/api/resources/questions/suggest-topics")
+def suggest_pyq_topics(payload: dict, user=Depends(current_user)):
+    question_text = payload.get("question_text", "")
+    if not isinstance(question_text, str) or not 5 <= len(question_text) <= 12000:
+        raise HTTPException(status_code=422, detail="question_text must contain 5 to 12,000 characters")
+    return {"items":suggest_topic_ids(question_text), "method":"transparent_keyword_rules",
+            "notice":"Suggestions are hints only. Verify tags against the question and current syllabus before saving."}
 
 
 @app.get("/api/resources/topics")
