@@ -139,7 +139,12 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if old_ids:
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
         db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id=?", (user_id,))
-        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0}
+        # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
+        stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
+        if stale_ca:
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
+        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
@@ -200,6 +205,22 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                 paper_code=row["paper_code"], cycle_year=row["cycle_year"],
                 page_number=row["page_number"], section_locator=f"Page {row['page_number']}",
                 text_content=row["text_content"])
+
+
+        # Approved current-affairs source summaries become citable knowledge chunks.
+        try:
+            ca_rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,s.name source_name,s.publisher,s.trust_tier FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.review_status='approved'""").fetchall()
+        except sqlite3.OperationalError:
+            ca_rows=[]
+        for row in ca_rows:
+            exams=json.loads(row["exam_ids_json"] or "[]"); topics=json.loads(row["topic_ids_json"] or "[]")
+            for exam in exams:
+                body=f"{row['title']}\n{row['summary']}\nPublisher: {row['publisher']}\nPublished: {row['published_at'] or 'date unavailable'}"
+                counts["current_affairs"] += _add_chunks(db,owner_user_id=None,source_type="current_affairs",
+                    source_key=f"current-affairs:{row['id']}:{exam}",title=row["title"],
+                    source_label=f"{row['source_name']} · {row['trust_tier']} · approved current affairs",
+                    source_url=row["canonical_url"],exam_id=exam,stage=None,paper_code=None,cycle_year=None,
+                    topic_ids=topics,section_locator=f"Published {row['published_at'] or 'date unavailable'}",text_content=body)
 
         total = sum(counts.values())
         db.execute("""INSERT INTO knowledge_index_state(owner_user_id,indexed_at,chunk_count,source_counts_json)

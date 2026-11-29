@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Newspaper,
   Settings,
   Sparkles,
   Sun,
@@ -56,6 +57,7 @@ const preparationLinks: NavigationItem[] = [
 
 const insightLinks: NavigationItem[] = [
   { href: "/diagnostics", label: "AI diagnostics", icon: Sparkles },
+  { href: "/current-affairs", label: "Current affairs", icon: Newspaper },
 ];
 
 const accountLinks: NavigationItem[] = [

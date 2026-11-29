@@ -33,6 +33,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
+from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -165,6 +166,7 @@ ensure_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
+ensure_current_affairs_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -1356,6 +1358,156 @@ def list_resource_topics(user=Depends(current_user)):
     taxonomy = _json.loads(taxonomy_path.read_text(encoding="utf-8"))
     return {"items": taxonomy.get("domains", []), "status": taxonomy.get("status", "unverified_starter_taxonomy")}
 
+
+
+class CurrentAffairsReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(default="", max_length=1000)
+
+
+@app.get("/api/current-affairs/sources")
+def current_affairs_sources(user=Depends(current_user)):
+    return {"items": list_current_affairs_sources(DATABASE_PATH)}
+
+
+@app.post("/api/current-affairs/sources/{source_id}/discover")
+def current_affairs_discover(source_id: int, user=Depends(current_user)):
+    try:
+        return discover_current_affairs_source(DATABASE_PATH, source_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/current-affairs/items")
+def current_affairs_items(status: str = "pending_review", limit: int = 50,
+                          user=Depends(current_user)):
+    if status not in {"pending_review", "approved", "rejected", "all"}:
+        raise HTTPException(status_code=422, detail="Unsupported review status")
+    return {"items": list_current_affairs_items(DATABASE_PATH, status, limit)}
+
+
+@app.post("/api/current-affairs/items/{item_id}/review")
+def current_affairs_review(item_id: int, payload: CurrentAffairsReviewInput,
+                           user=Depends(current_user)):
+    try:
+        return review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class CurrentAffairsMappingInput(BaseModel):
+    exam_ids: list[str] = Field(min_length=1, max_length=4)
+    topic_ids: list[str] = Field(default_factory=list, max_length=30)
+
+
+class CurrentAffairsEditionInput(BaseModel):
+    edition_type: str = Field(pattern="^(daily|weekly|monthly)$")
+    exam_id: str = Field(pattern="^(upsc_cse|upsc_ifos|uppsc_pcs|uppsc_acf_rfo)$")
+    period_start: date
+    period_end: date
+
+
+class CurrentAffairsStateInput(BaseModel):
+    saved: Optional[bool] = None
+    read: Optional[bool] = None
+    revision_status: Optional[str] = Field(default=None, pattern="^(new|learning|review|mastered)$")
+
+
+@app.post("/api/current-affairs/items/{item_id}/suggest-mapping")
+def current_affairs_suggest_mapping(item_id: int, user=Depends(current_user)):
+    try: return suggest_current_affairs_mapping(DATABASE_PATH, item_id)
+    except LookupError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/current-affairs/items/{item_id}/confirm-mapping")
+def current_affairs_confirm_mapping(item_id: int, payload: CurrentAffairsMappingInput, user=Depends(current_user)):
+    try: return confirm_current_affairs_mapping(DATABASE_PATH,item_id,payload.exam_ids,validate_topic_ids(payload.topic_ids),user["id"])
+    except LookupError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
+    except ValueError as exc: raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/current-affairs/editions/generate")
+async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, user=Depends(current_user)):
+    start,end=payload.period_start.isoformat(),payload.period_end.isoformat()
+    if end<start or (payload.period_end-payload.period_start).days > 366:
+        raise HTTPException(status_code=422,detail="Date range must be ordered and no longer than 367 days.")
+    items=approved_items_for_period(DATABASE_PATH,start,end,payload.exam_id)
+    if not items:
+        raise HTTPException(status_code=409,detail="No approved current-affairs items mapped to this exam in the selected period.")
+    source_context=[{"item_id":x["id"],"title":x["title"],"summary":x["summary"],"publisher":x["publisher"],
+                     "source_url":x["canonical_url"],"published_at":x["published_at"],"topic_ids":x["topic_ids"]}
+                    for x in items]
+    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata and summaries. "
+      "Do not add facts from memory or outside sources. If evidence is thin, say so. "
+      "Return JSON with exactly: title (string), executive_summary (string), stories (array), "
+      "prelims_takeaways (array), mains_dimensions (array), revision_prompts (array), practice_questions (array). "
+      "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, and source_item_ids (integer array). "
+      "Every story and practice question must cite supplied item_id values. Each practice question contains question, four options, correct_option (integer 0-3), explanation and source_item_ids. Never invent IDs or URLs.")
+    try:
+        generated=await generate_json(instructions=instructions,input_data={"exam_id":payload.exam_id,"edition_type":payload.edition_type,
+            "period_start":start,"period_end":end,"approved_sources":source_context},max_output_tokens=5000)
+        content=generated["data"]
+        valid_ids={x["id"] for x in items}
+        stories=content.get("stories")
+        if not isinstance(stories,list) or not stories: raise ValueError("No grounded stories were generated.")
+        cited=[]
+        for story in stories:
+            ids=story.get("source_item_ids") if isinstance(story,dict) else None
+            if not isinstance(ids,list) or not ids or any(type(x) is not int or x not in valid_ids for x in ids):
+                raise ValueError("Edition citation validation failed.")
+            cited.extend(ids)
+        questions=content.get("practice_questions",[])
+        if not isinstance(questions,list) or len(questions)>20:
+            raise ValueError("Practice question list is invalid.")
+        for question in questions:
+            if (not isinstance(question,dict) or not isinstance(question.get("question"),str)
+                    or not isinstance(question.get("options"),list) or len(question["options"])!=4
+                    or type(question.get("correct_option")) is not int or question["correct_option"] not in range(4)
+                    or not isinstance(question.get("explanation"),str)
+                    or not isinstance(question.get("source_item_ids"),list) or not question["source_item_ids"]
+                    or any(type(x) is not int or x not in valid_ids for x in question["source_item_ids"])):
+                raise ValueError("Practice question citation or structure validation failed.")
+            cited.extend(question["source_item_ids"])
+        if not isinstance(content.get("executive_summary"),str) or not content["executive_summary"].strip():
+            raise ValueError("Edition summary is missing.")
+        source_ids=sorted(set(cited))
+        content["sources"]=[{"item_id":x["id"],"title":x["title"],"publisher":x["publisher"],"url":x["canonical_url"],"published_at":x["published_at"]} for x in items if x["id"] in source_ids]
+        title=content.get("title") if isinstance(content.get("title"),str) else f"{payload.edition_type.title()} GS Brief"
+        return save_edition(DATABASE_PATH,user["id"],payload.edition_type,payload.exam_id,start,end,title,content,source_ids,generated["provider"],generated["model"])
+    except (AIProviderError,AIProviderNotConfigured) as exc:
+        raise HTTPException(status_code=503,detail="No configured free/local AI provider is available. Configure Groq, Gemini free tier or local Ollama.") from exc
+    except (ValueError,TypeError,KeyError) as exc:
+        raise HTTPException(status_code=502,detail="The generated edition did not pass source/citation validation. Please retry.") from exc
+
+
+@app.get("/api/current-affairs/editions")
+def current_affairs_editions(user=Depends(current_user)):
+    return {"items":list_editions(DATABASE_PATH,user["id"])}
+
+
+@app.get("/api/current-affairs/editions/{edition_id}")
+def current_affairs_get_edition(edition_id:int,user=Depends(current_user)):
+    try: return get_edition(DATABASE_PATH,user["id"],edition_id)
+    except LookupError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
+
+
+@app.post("/api/current-affairs/items/{item_id}/state")
+def current_affairs_item_state(item_id:int,payload:CurrentAffairsStateInput,user=Depends(current_user)):
+    try: return set_item_state(DATABASE_PATH,user["id"],item_id,payload.saved,payload.read,payload.revision_status)
+    except LookupError as exc: raise HTTPException(status_code=404,detail=str(exc)) from exc
+    except ValueError as exc: raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.get("/api/current-affairs/jobs")
+def current_affairs_jobs(user=Depends(current_user)):
+    return {"items":list_current_affairs_jobs(DATABASE_PATH)}
+
+
+@app.get("/api/current-affairs/revision")
+def current_affairs_revision(user=Depends(current_user)):
+    return {"items":list_user_revision_items(DATABASE_PATH,user["id"])}
 
 
 class KnowledgeAskInput(BaseModel):

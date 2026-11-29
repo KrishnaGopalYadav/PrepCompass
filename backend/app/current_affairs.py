@@ -1,0 +1,217 @@
+"""Curated, rights-aware current-affairs feed discovery."""
+from __future__ import annotations
+import hashlib, html, json, re, sqlite3, xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import urlparse
+from typing import Callable
+import httpx
+
+MAX_FEED_BYTES=2_000_000
+MAX_ITEMS_PER_RUN=100
+SOURCES=[
+{"source_key":"pib_press_releases","name":"Press Information Bureau — Press Releases","publisher":"Press Information Bureau, Government of India","source_type":"government_press_release","base_url":"https://pib.gov.in/","feed_url":"https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3","allowed_host":"pib.gov.in","trust_tier":"primary_official","exam_ids":["upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"],"enabled":True},
+{"source_key":"upsc","name":"Union Public Service Commission","publisher":"Union Public Service Commission","source_type":"exam_authority","base_url":"https://upsc.gov.in/","feed_url":None,"allowed_host":"upsc.gov.in","trust_tier":"primary_official","exam_ids":["upsc_cse","upsc_ifos"],"enabled":False},
+{"source_key":"uppsc","name":"Uttar Pradesh Public Service Commission","publisher":"Uttar Pradesh Public Service Commission","source_type":"exam_authority","base_url":"https://uppsc.up.nic.in/","feed_url":None,"allowed_host":"uppsc.up.nic.in","trust_tier":"primary_official","exam_ids":["uppsc_pcs","uppsc_acf_rfo"],"enabled":False},
+{"source_key":"moefcc","name":"Ministry of Environment, Forest and Climate Change","publisher":"Government of India","source_type":"ministry","base_url":"https://moef.gov.in/","feed_url":None,"allowed_host":"moef.gov.in","trust_tier":"primary_official","exam_ids":["upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"],"enabled":False},
+{"source_key":"rbi","name":"Reserve Bank of India","publisher":"Reserve Bank of India","source_type":"regulator","base_url":"https://www.rbi.org.in/","feed_url":None,"allowed_host":"www.rbi.org.in","trust_tier":"primary_official","exam_ids":["upsc_cse","uppsc_pcs"],"enabled":False},
+{"source_key":"prs","name":"PRS Legislative Research","publisher":"PRS Legislative Research","source_type":"secondary_research","base_url":"https://prsindia.org/","feed_url":None,"allowed_host":"prsindia.org","trust_tier":"secondary_context","exam_ids":["upsc_cse","uppsc_pcs"],"enabled":False},
+    {"source_key":"pib_features","name":"PIB — Features","publisher":"Press Information Bureau, Government of India","source_type":"government_feature","base_url":"https://pib.gov.in/","feed_url":"https://pib.gov.in/RssMain.aspx?ModId=18&Lang=1&Regid=3","allowed_host":"pib.gov.in","trust_tier":"primary_official","exam_ids":["upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"],"enabled":True},
+    {"source_key":"rbi_press_releases","name":"RBI — Press Releases","publisher":"Reserve Bank of India","source_type":"central_bank_release","base_url":"https://www.rbi.org.in/Scripts/rss.aspx","feed_url":"https://rbi.org.in/pressreleases_rss.xml","allowed_host":"rbi.org.in","trust_tier":"primary_official","exam_ids":["upsc_cse","uppsc_pcs"],"enabled":True},
+    {"source_key":"rbi_notifications","name":"RBI — Notifications","publisher":"Reserve Bank of India","source_type":"regulatory_notification","base_url":"https://www.rbi.org.in/Scripts/rss.aspx","feed_url":"https://rbi.org.in/notifications_rss.xml","allowed_host":"rbi.org.in","trust_tier":"primary_official","exam_ids":["upsc_cse","uppsc_pcs"],"enabled":True},
+]
+class TextOnly(HTMLParser):
+ def __init__(self): super().__init__(); self.parts=[]
+ def handle_data(self,data): self.parts.append(data)
+def clean_text(value,limit=3000):
+ p=TextOnly(); p.feed(value or "")
+ return re.sub(r"\s+"," ",html.unescape(" ".join(p.parts))).strip()[:limit]
+def ensure_current_affairs_schema(path):
+ with sqlite3.connect(path) as db:
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_sources(id INTEGER PRIMARY KEY AUTOINCREMENT,source_key TEXT NOT NULL UNIQUE,name TEXT NOT NULL,publisher TEXT NOT NULL,source_type TEXT NOT NULL,base_url TEXT NOT NULL,feed_url TEXT,allowed_host TEXT NOT NULL,trust_tier TEXT NOT NULL,exam_ids_json TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,last_checked_at TEXT,last_success_at TEXT,last_error TEXT,created_at TEXT NOT NULL)""")
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_items(id INTEGER PRIMARY KEY AUTOINCREMENT,source_id INTEGER NOT NULL REFERENCES current_affairs_sources(id),external_id TEXT NOT NULL,canonical_url TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL DEFAULT '',published_at TEXT,discovered_at TEXT NOT NULL,content_hash TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK(review_status IN ('pending_review','approved','rejected')),reviewed_by_user_id INTEGER,reviewed_at TEXT,review_note TEXT NOT NULL DEFAULT '',UNIQUE(source_id,external_id))""")
+  db.execute("CREATE INDEX IF NOT EXISTS idx_current_affairs_review_date ON current_affairs_items(review_status,published_at DESC)")
+  cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_items)")}
+  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL"}.items():
+   if n not in cols: db.execute(f"ALTER TABLE current_affairs_items ADD COLUMN {n} {d}")
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_editions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,edition_type TEXT NOT NULL,exam_id TEXT NOT NULL,period_start TEXT NOT NULL,period_end TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,content_json TEXT NOT NULL,source_item_ids_json TEXT NOT NULL,provider TEXT,model TEXT,created_at TEXT NOT NULL,UNIQUE(user_id,edition_type,exam_id,period_start,period_end,version))""")
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_user_item_state(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,is_saved INTEGER NOT NULL DEFAULT 0,is_read INTEGER NOT NULL DEFAULT 0,revision_status TEXT NOT NULL DEFAULT 'new',updated_at TEXT NOT NULL,PRIMARY KEY(user_id,item_id))""")
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,job_type TEXT NOT NULL,status TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT,discovered_count INTEGER NOT NULL DEFAULT 0,new_item_count INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '')""")
+
+  now=datetime.now(timezone.utc).isoformat()
+  for s in SOURCES:
+   db.execute("""INSERT OR IGNORE INTO current_affairs_sources(source_key,name,publisher,source_type,base_url,feed_url,allowed_host,trust_tier,exam_ids_json,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(s["source_key"],s["name"],s["publisher"],s["source_type"],s["base_url"],s["feed_url"],s["allowed_host"],s["trust_tier"],json.dumps(s["exam_ids"]),int(s["enabled"]),now))
+  db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
+def _safe_url(url,host):
+ p=urlparse(url); return p.scheme=="https" and p.hostname==host and not p.username and not p.password
+def _fetch(url):
+ chunks=bytearray()
+ with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
+  with c.stream("GET",url) as r:
+   if r.is_redirect: raise ValueError("Feed redirects are not followed; verify and update the curated URL.")
+   r.raise_for_status()
+   length=r.headers.get("content-length")
+   if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+   for chunk in r.iter_bytes():
+    chunks.extend(chunk)
+    if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+ return bytes(chunks)
+def _value(node,*names):
+ for child in list(node):
+  tag=child.tag.rsplit("}",1)[-1].lower()
+  if tag in names:
+   href=child.attrib.get("href")
+   return (href or "".join(child.itertext())).strip()
+ return ""
+def parse_feed(payload,allowed_host):
+ if len(payload)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+ root=ET.fromstring(payload); nodes=[n for n in root.iter() if n.tag.rsplit("}",1)[-1].lower() in {"item","entry"}]
+ out=[]
+ for n in nodes[:MAX_ITEMS_PER_RUN]:
+  title=clean_text(_value(n,"title"),500); link=_value(n,"link"); parsed=urlparse(link)
+  if not title or parsed.scheme!="https" or parsed.hostname!=allowed_host: continue
+  summary=clean_text(_value(n,"description","summary","content"),3000)
+  published=_value(n,"pubdate","published","updated","date")
+  try: published=parsedate_to_datetime(published).astimezone(timezone.utc).isoformat()
+  except (TypeError,ValueError,OverflowError):
+   try: published=datetime.fromisoformat(published.replace("Z","+00:00")).isoformat()
+   except (TypeError,ValueError): published=None
+  identity=(_value(n,"guid","id") or link)[:1000]
+  digest=hashlib.sha256((title+"\n"+summary+"\n"+link).encode()).hexdigest()
+  out.append({"external_id":identity,"canonical_url":link,"title":title,"summary":summary,"published_at":published,"content_hash":digest})
+ return out
+def list_sources(path):
+ with sqlite3.connect(path) as db:
+  db.row_factory=sqlite3.Row; rows=db.execute("SELECT * FROM current_affairs_sources ORDER BY trust_tier,name").fetchall()
+ out=[]
+ for row in rows:
+  x=dict(row); x["exam_ids"]=json.loads(x.pop("exam_ids_json")); x["has_feed"]=bool(x["feed_url"]); x.pop("feed_url"); x.pop("allowed_host"); out.append(x)
+ return out
+def list_items(path,status="pending_review",limit=50):
+ with sqlite3.connect(path) as db:
+  db.row_factory=sqlite3.Row
+  rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.discovered_at,i.review_status,i.review_note,s.name source_name,s.publisher,s.trust_tier,s.exam_ids_json,i.exam_ids_json AS mapped_exam_ids_json,i.topic_ids_json,i.mapping_status,i.mapping_confidence FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE (?='all' OR i.review_status=?) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(status,status,max(1,min(limit,100)))).fetchall()
+ return [{**dict(r),"exam_ids":json.loads(r["mapped_exam_ids_json"] or r["exam_ids_json"]),"topic_ids":json.loads(r["topic_ids_json"] or "[]")} for r in rows]
+def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
+ now=datetime.now(timezone.utc).isoformat()
+ with sqlite3.connect(path) as db:
+  db.row_factory=sqlite3.Row; s=db.execute("SELECT * FROM current_affairs_sources WHERE id=?",(source_id,)).fetchone()
+  if not s: raise LookupError("Source not found.")
+  if not s["enabled"] or not s["feed_url"]: raise ValueError("This source is registered for reference only; feed ingestion is not enabled.")
+  if not _safe_url(s["feed_url"],s["allowed_host"]): raise ValueError("Configured feed URL failed the source host allowlist.")
+  try:
+   entries=parse_feed((fetcher or _fetch)(s["feed_url"]),s["allowed_host"]); inserted=0
+   for e in entries:
+    cur=db.execute("""INSERT OR IGNORE INTO current_affairs_items(source_id,external_id,canonical_url,title,summary,published_at,discovered_at,content_hash,exam_ids_json) VALUES(?,?,?,?,?,?,?,?,?)""",(source_id,e["external_id"],e["canonical_url"],e["title"],e["summary"],e["published_at"],now,e["content_hash"],s["exam_ids_json"]))
+    inserted+=cur.rowcount
+   db.execute("UPDATE current_affairs_sources SET last_checked_at=?,last_success_at=?,last_error=NULL WHERE id=?",(now,now,source_id))
+   return {"source_id":source_id,"discovered":len(entries),"new_items":inserted,"status":"completed"}
+  except Exception as exc:
+   db.execute("UPDATE current_affairs_sources SET last_checked_at=?,last_error=? WHERE id=?",(now,str(exc)[:500],source_id))
+   if isinstance(exc,(ValueError,LookupError)): raise
+   return {"source_id":source_id,"discovered":0,"new_items":0,"status":"failed","error":str(exc)[:300]}
+def review_item(path,item_id,user_id,decision,note=""):
+ if decision not in {"approved","rejected"}: raise ValueError("Decision must be approved or rejected.")
+ with sqlite3.connect(path) as db:
+  cur=db.execute("UPDATE current_affairs_items SET review_status=?,reviewed_by_user_id=?,reviewed_at=?,review_note=? WHERE id=?",(decision,user_id,datetime.now(timezone.utc).isoformat(),clean_text(note,1000),item_id))
+  if cur.rowcount!=1: raise LookupError("Current-affairs item not found.")
+  row=db.execute("SELECT id,title,review_status,reviewed_at FROM current_affairs_items WHERE id=?",(item_id,)).fetchone()
+ return {"id":row[0],"title":row[1],"review_status":row[2],"reviewed_at":row[3]}
+
+
+TOPIC_RULES = {
+"gs.environment":(["climate","biodiversity","wildlife","forest","pollution","wetland","species","conservation","emission","ecosystem"],["gs.environment.ecology","gs.environment.biodiversity","gs.environment.climate","gs.environment.pollution","gs.environment.forests","gs.environment.wildlife"]),
+"gs.economy":(["gdp","inflation","rbi","monetary","fiscal","budget","tax","bank","credit","employment","trade","export","economy"],["gs.economy.macro","gs.economy.public_finance","gs.economy.banking","gs.economy.employment","gs.economy.external_sector"]),
+"gs.polity_governance":(["constitution","parliament","bill","act","court","judiciary","federal","governance","election","commission"],["gs.polity_governance.constitution","gs.polity_governance.federalism","gs.polity_governance.parliament","gs.polity_governance.executive_judiciary","gs.polity_governance.governance"]),
+"gs.science_technology":(["space","satellite","artificial intelligence","biotechnology","quantum","semiconductor","digital","technology"],["gs.science_technology.space","gs.science_technology.biotechnology","gs.science_technology.digital","gs.science_technology.emerging"]),
+"gs.social_justice":(["health","education","nutrition","women","child","tribal","poverty","welfare"],["gs.social_justice.health","gs.social_justice.education","gs.social_justice.vulnerable_groups","gs.social_justice.welfare"]),
+"gs.international_relations":(["bilateral","united nations","g20","brics","international","treaty","summit","foreign"],["gs.international_relations.bilateral","gs.international_relations.multilateral","gs.international_relations.regional_groupings","gs.international_relations.global_governance"]),
+"gs.geography":(["river","monsoon","earthquake","geography","agriculture","irrigation","drought","cyclone"],["gs.geography.physical_geography","gs.geography.indian_geography","gs.geography.agriculture_geography","gs.geography.disaster_geography"]),
+"ifos.forestry":(["forest","silviculture","wildlife","tiger","elephant","biodiversity","afforestation","protected area"],["ifos.forestry.silviculture","ifos.forestry.forest_management","ifos.forestry.wildlife_biology","ifos.forestry.forest_protection"]),
+"up.state_specific":(["uttar pradesh","lucknow","prayagraj","varanasi","bundelkhand","up budget"],["up.state_specific.up_history","up.state_specific.up_geography","up.state_specific.up_agriculture","up.state_specific.up_industry","up.state_specific.up_schemes","up.state_specific.up_environment","up.state_specific.up_current"]),
+}
+
+def suggest_mapping(path,item_id):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
+        if not row: raise LookupError("Item not found.")
+        text=(row["title"]+" "+row["summary"]).lower()
+        domains=[]; topics=[]
+        for domain,(terms,ids) in TOPIC_RULES.items():
+            if any(term in text for term in terms): domains.append(domain); topics.extend(ids)
+        exams=json.loads(row["source_exam_ids"] or "[]")
+        if "up.state_specific" in domains: exams=["uppsc_pcs","uppsc_acf_rfo"]
+        if "ifos.forestry" in domains and "upsc_ifos" not in exams: exams.append("upsc_ifos")
+        confidence=min(.92,.48+.08*len(domains)) if domains else 0
+        db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status='suggested',mapping_confidence=? WHERE id=?",(json.dumps(list(dict.fromkeys(topics))),json.dumps(list(dict.fromkeys(exams))),confidence,item_id))
+    return {"item_id":item_id,"domains":domains,"topic_ids":list(dict.fromkeys(topics)),"exam_ids":list(dict.fromkeys(exams)),"confidence":confidence,"mapping_status":"suggested"}
+
+def confirm_mapping(path,item_id,exam_ids,topic_ids,user_id):
+    allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
+    if not exam_ids or any(x not in allowed for x in exam_ids) or len(topic_ids)>30: raise ValueError("Invalid exam or topic mapping.")
+    with sqlite3.connect(path) as db:
+        cur=db.execute("UPDATE current_affairs_items SET exam_ids_json=?,topic_ids_json=?,mapping_status='confirmed',mapping_confidence=1 WHERE id=?",(json.dumps(list(dict.fromkeys(exam_ids))),json.dumps(list(dict.fromkeys(topic_ids))),item_id))
+        if cur.rowcount!=1: raise LookupError("Item not found.")
+    return {"item_id":item_id,"exam_ids":exam_ids,"topic_ids":topic_ids,"mapping_status":"confirmed"}
+
+def approved_items_for_period(path,start,end,exam_id,limit=80):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,s.name source_name,s.publisher,s.trust_tier FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.review_status='approved' AND date(COALESCE(i.published_at,i.discovered_at)) BETWEEN date(?) AND date(?) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(start,end,max(1,min(limit,150)))).fetchall()
+    out=[]
+    for r in rows:
+        x=dict(r); x["exam_ids"]=json.loads(x.pop("exam_ids_json") or "[]"); x["topic_ids"]=json.loads(x.pop("topic_ids_json") or "[]")
+        if exam_id in x["exam_ids"]: out.append(x)
+    return out
+
+def save_edition(path,user_id,edition_type,exam_id,start,end,title,content,ids,provider,model):
+    if edition_type not in {"daily","weekly","monthly"}: raise ValueError("Invalid edition type.")
+    with sqlite3.connect(path) as db:
+        version=db.execute("SELECT COALESCE(MAX(version),0)+1 FROM current_affairs_editions WHERE user_id=? AND edition_type=? AND exam_id=? AND period_start=? AND period_end=?",(user_id,edition_type,exam_id,start,end)).fetchone()[0]
+        cur=db.execute("INSERT INTO current_affairs_editions(user_id,edition_type,exam_id,period_start,period_end,version,title,content_json,source_item_ids_json,provider,model,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(user_id,edition_type,exam_id,start,end,version,title,json.dumps(content,ensure_ascii=False),json.dumps(ids),provider,model,datetime.now(timezone.utc).isoformat()))
+    return {"id":cur.lastrowid,"edition_type":edition_type,"exam_id":exam_id,"period_start":start,"period_end":end,"version":version,"title":title,"content":content,"source_count":len(ids),"provider":provider,"model":model}
+
+def list_editions(path,user_id,limit=30):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        return [dict(r) for r in db.execute("SELECT id,edition_type,exam_id,period_start,period_end,version,title,created_at,provider,model,json_array_length(source_item_ids_json) source_count FROM current_affairs_editions WHERE user_id=? ORDER BY created_at DESC LIMIT ?",(user_id,max(1,min(limit,100)))).fetchall()]
+
+def get_edition(path,user_id,edition_id):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        row=db.execute("SELECT * FROM current_affairs_editions WHERE id=? AND user_id=?",(edition_id,user_id)).fetchone()
+    if not row: raise LookupError("Edition not found.")
+    x=dict(row); x["content"]=json.loads(x.pop("content_json")); x["source_item_ids"]=json.loads(x.pop("source_item_ids_json")); return x
+
+def set_item_state(path,user_id,item_id,saved=None,read=None,revision_status=None):
+    if revision_status is not None and revision_status not in {"new","learning","review","mastered"}: raise ValueError("Invalid revision status.")
+    with sqlite3.connect(path) as db:
+        if not db.execute("SELECT 1 FROM current_affairs_items WHERE id=? AND review_status='approved'",(item_id,)).fetchone(): raise LookupError("Approved item not found.")
+        db.execute("INSERT OR IGNORE INTO current_affairs_user_item_state(user_id,item_id,updated_at) VALUES(?,?,?)",(user_id,item_id,datetime.now(timezone.utc).isoformat()))
+        row=db.execute("SELECT is_saved,is_read,revision_status FROM current_affairs_user_item_state WHERE user_id=? AND item_id=?",(user_id,item_id)).fetchone()
+        vals=(int(saved) if saved is not None else row[0],int(read) if read is not None else row[1],revision_status or row[2],datetime.now(timezone.utc).isoformat(),user_id,item_id)
+        db.execute("UPDATE current_affairs_user_item_state SET is_saved=?,is_read=?,revision_status=?,updated_at=? WHERE user_id=? AND item_id=?",vals)
+    return {"item_id":item_id,"is_saved":bool(vals[0]),"is_read":bool(vals[1]),"revision_status":vals[2]}
+
+def list_jobs(path,limit=30):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        return [dict(r) for r in db.execute("SELECT * FROM current_affairs_jobs ORDER BY id DESC LIMIT ?",(max(1,min(limit,100)),)).fetchall()]
+
+def record_job(path,job_type,status,started,finished,discovered=0,new_items=0,error=""):
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO current_affairs_jobs(job_type,status,started_at,finished_at,discovered_count,new_item_count,error) VALUES(?,?,?,?,?,?,?)",(job_type,status,started,finished,discovered,new_items,error[:1000]))
+
+
+def list_user_revision_items(path,user_id,limit=100):
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,s.name source_name,
+            st.is_saved,st.is_read,st.revision_status,st.updated_at
+            FROM current_affairs_user_item_state st JOIN current_affairs_items i ON i.id=st.item_id
+            JOIN current_affairs_sources s ON s.id=i.source_id
+            WHERE st.user_id=? AND i.review_status='approved'
+            ORDER BY st.is_saved DESC,st.updated_at DESC LIMIT ?""",(user_id,max(1,min(limit,200)))).fetchall()
+    return [dict(row) for row in rows]
