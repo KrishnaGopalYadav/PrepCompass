@@ -145,3 +145,4 @@ def test_private_uploaded_document_is_not_visible_to_other_accounts(tmp_path, mo
     }).status_code == 201
     assert other.get("/api/resources/documents").json()["count"] == 0
     assert other.get(f"/api/resources/documents/{document_id}/questions").status_code == 404
+    assert other.get("/api/resources/coverage").json()["questions"] == []
