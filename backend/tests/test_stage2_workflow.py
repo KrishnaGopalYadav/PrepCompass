@@ -11,6 +11,7 @@ def setup_client(tmp_path, monkeypatch):
     main.initialise_database()
     main.ensure_resource_schema(main.DATABASE_PATH)
     main.ensure_stage2_schema(main.DATABASE_PATH)
+    main.ensure_document_pipeline_schema(main.DATABASE_PATH)
     client = TestClient(main.app)
     assert client.post("/api/auth/register", json={"email":"stage2@example.com","display_name":"Stage Two","password":"safe-password-123"}).status_code == 201
     return client
