@@ -1043,8 +1043,9 @@ def register_resource_document(payload: ResourceDocumentInput, user=Depends(curr
 @app.get("/api/resources/documents")
 def list_resource_documents(exam_id: Optional[str] = None, stage: Optional[str] = None, user=Depends(current_user)):
     query = """SELECT d.*, s.title AS source_title FROM resource_documents d
-               JOIN resource_sources s ON s.source_id=d.source_id WHERE 1=1"""
-    params = []
+               JOIN resource_sources s ON s.source_id=d.source_id
+               WHERE (d.created_by_user_id IS NULL OR d.created_by_user_id=?)"""
+    params = [user["id"]]
     if exam_id:
         if exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
             raise HTTPException(status_code=422, detail="Unsupported exam_id")
@@ -1342,7 +1343,7 @@ def get_assessment(test_id: int, user=Depends(current_user)):
         test = connection.execute("SELECT * FROM mock_tests WHERE id=? AND user_id=?", (test_id,user["id"])).fetchone()
         if not test:
             raise HTTPException(status_code=404, detail="Assessment not found")
-        attempts = connection.execute("""SELECT id,status,started_at,submitted_at,score,correct_count,incorrect_count,unanswered_count
+        attempts = connection.execute("""SELECT id,status,started_at,deadline_at,submitted_at,score,correct_count,incorrect_count,unanswered_count
             FROM mock_attempts WHERE test_id=? AND user_id=? ORDER BY id DESC""", (test_id,user["id"])).fetchall()
     return {"assessment":dict(test), "attempts":[dict(row) for row in attempts]}
 
