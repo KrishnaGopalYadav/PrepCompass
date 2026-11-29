@@ -134,7 +134,7 @@ export type Assessment = {id:number;title:string;exam_id:string;stage:string;mod
 export type AssessmentAttempt = {id:number;test_id:number;status:string;started_at:string;deadline_at:string|null;submitted_at?:string|null;score?:number|null;correct_count?:number|null;incorrect_count?:number|null;unanswered_count?:number|null};
 export type AssessmentQuestion = {id:number;question_number:string;question_text:string;options:string[];question_type:string;marks:number|null;negative_marks:number|null;response:Record<string,unknown>|null};
 export const getAssessments = () => request<{items:Assessment[];count:number}>("/api/assessments");
-export const createAssessment = (payload:{title:string;exam_id:string;stage:string;duration_minutes:number;question_limit:number;minimum_questions:number}) => request<{id:number;status:string;mode:string}>("/api/assessments",{method:"POST",body:JSON.stringify(payload)});
+export const createAssessment = (payload:{title:string;exam_id:string;stage:string;duration_minutes:number;question_limit:number;minimum_questions:number;paper_code?:string}) => request<{id:number;status:string;mode:string}>("/api/assessments",{method:"POST",body:JSON.stringify(payload)});
 export const getAssessment = (id:number) => request<{assessment:Assessment;attempts:AssessmentAttempt[]}>("/api/assessments/"+id);
 export const startAssessment = (id:number) => request<AssessmentAttempt>("/api/assessments/"+id+"/attempts",{method:"POST"});
 export const getAssessmentAttempt = (testId:number,attemptId:number) => request<{attempt:AssessmentAttempt;questions:AssessmentQuestion[]}>("/api/assessments/"+testId+"/attempts/"+attemptId);
