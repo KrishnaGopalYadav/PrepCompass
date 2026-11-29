@@ -95,3 +95,53 @@ def test_upload_size_limit_is_enforced(tmp_path, monkeypatch):
     response = client.post(f"/api/resources/documents/{document_id}/upload",
                            files={"file": ("large.pdf", b"%PDF-" + b"x" * (document_pipeline.MAX_PDF_BYTES + 1), "application/pdf")})
     assert response.status_code == 413
+
+
+def test_question_extractor_keeps_candidates_unverified():
+    text = """1. Which of the following statements about the Constitution is correct?
+(A) Option one
+(B) Option two
+(C) Option three
+(D) Option four
+2. Consider the following statement about governance and public accountability in India.
+(A) First choice
+(B) Second choice"""
+    items = document_pipeline._question_candidates(text)
+    assert len(items) == 2
+    assert items[0]["question_number"] == "1"
+    assert items[0]["question_type"] == "mcq"
+    assert len(items[0]["options"]) == 4
+    assert items[0]["confidence"] < 1
+
+
+def test_link_only_document_cannot_accept_pdf(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    response = client.post("/api/resources/documents", json={
+        "source_id": "upsc-pyq-current", "exam_id": "upsc_cse", "cycle_year": 2024,
+        "stage": "preliminary", "paper_code": "GS1", "title": "Link-only paper",
+        "language": "en", "document_url": "https://www.upsc.gov.in/link-only.pdf",
+        "publisher": "UPSC", "rights_status": "link_only"
+    })
+    document_id = response.json()["id"]
+    upload = client.post(f"/api/resources/documents/{document_id}/upload",
+                         files={"file": ("paper.pdf", empty_pdf(), "application/pdf")})
+    assert upload.status_code == 403
+
+
+def test_private_uploaded_document_is_not_visible_to_other_accounts(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    document_id = paper(client)
+    upload = client.post(f"/api/resources/documents/{document_id}/upload",
+                         files={"file": ("paper.pdf", empty_pdf(), "application/pdf")})
+    assert upload.status_code == 201
+    question = client.post(f"/api/resources/documents/{document_id}/questions", json={
+        "question_number": "1", "question_text": "A sufficiently long manually entered private question?",
+        "topic_ids": ["gs.polity_governance"]
+    })
+    assert question.status_code == 201
+    other = TestClient(main.app)
+    assert other.post("/api/auth/register", json={
+        "email": "other@example.com", "display_name": "Other", "password": "safe-password-456"
+    }).status_code == 201
+    assert other.get("/api/resources/documents").json()["count"] == 0
+    assert other.get(f"/api/resources/documents/{document_id}/questions").status_code == 404
