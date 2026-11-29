@@ -117,6 +117,21 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     assert search.json()["count"] > 0
     assert all(item["chunk_id"] and item["url"] for item in search.json()["items"])
 
+    async def valid_grounded_answer(**kwargs):
+        chunk_id = kwargs["input_data"]["sources"][0]["chunk_id"]
+        return {"data":{"answer":"The indexed syllabus identifies Fundamental Rights as a constitutional topic.",
+                        "citation_chunk_ids":[chunk_id],"insufficient_evidence":False},
+                "provider":"groq","model":"openai/gpt-oss-20b","response_id":"test"}
+    monkeypatch.setattr(main, "generate_json", valid_grounded_answer)
+    grounded = client.post("/api/knowledge/ask", json={
+        "question":"Explain Fundamental Rights in the Indian Constitution.",
+        "exam_id":"upsc_cse","stage":"preliminary"
+    })
+    assert grounded.status_code == 200
+    assert grounded.json()["answer_mode"] == "grounded_generation"
+    assert grounded.json()["provider"] == "groq"
+    assert grounded.json()["citations"]
+
     async def no_provider(**kwargs):
         raise main.AIProviderNotConfigured("No free provider configured")
 
