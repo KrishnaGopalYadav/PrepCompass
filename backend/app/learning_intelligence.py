@@ -280,7 +280,22 @@ def create_weekly_proposal(database_path: str, user_id: int, today: date | None 
                 'rationale':str(topic['unread_items'])+' of '+str(topic['approved_items'])+' approved current-affairs items in the last 30 days are not marked read.',
                 'instruction':'Read the approved source-linked items, connect each issue to the mapped syllabus topic, and write one Prelims fact plus one Mains dimension.'
             })
-    priorities={'targeted_practice':0,'revision_and_practice':1,'spaced_revision':2,'current_affairs_review':3}
+    # Timed-response analytics add pacing work only when real elapsed-time evidence exists.
+    try:
+        from app.assessment_intelligence import performance_analytics
+        timing=performance_analytics(database_path,user_id)
+        for topic in timing["topics"]:
+            if topic["attempts"]>=3 and topic["timed_responses"]>=3 and topic["average_seconds"] is not None and topic["average_seconds"]>=150 and topic["accuracy_percent"]<80:
+                key=(topic["exam_id"],topic["topic_id"])
+                candidates.setdefault(key,{
+                    "exam_id":topic["exam_id"],"topic_id":topic["topic_id"],"topic_label":topic["topic_label"],
+                    "task_type":"timed_practice","estimated_minutes":30,
+                    "rationale":f"Across {topic['timed_responses']} timed responses, average time was {topic['average_seconds']} seconds and accuracy was {topic['accuracy_percent']}%.",
+                    "instruction":"Practise a short timed set on this topic. First identify the question demand, set a time budget, answer, then review accuracy and pacing together."
+                })
+    except (ImportError,KeyError,sqlite3.Error):
+        pass
+    priorities={'targeted_practice':0,'revision_and_practice':1,'timed_practice':2,'spaced_revision':3,'current_affairs_review':4}
     items = sorted(candidates.values(),key=lambda x:(priorities.get(x['task_type'],4),x['topic_label']))[:7]
     if not items:
         with sqlite3.connect(database_path) as db:
