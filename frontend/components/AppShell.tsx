@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
+  BrainCircuit,
   BookOpen,
   CalendarDays,
   FileText,
@@ -58,6 +59,7 @@ const preparationLinks: NavigationItem[] = [
 const insightLinks: NavigationItem[] = [
   { href: "/diagnostics", label: "AI diagnostics", icon: Sparkles },
   { href: "/current-affairs", label: "Current affairs", icon: Newspaper },
+  { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
 ];
 
 const accountLinks: NavigationItem[] = [

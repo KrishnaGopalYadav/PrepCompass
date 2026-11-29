@@ -33,6 +33,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
+from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -167,6 +168,7 @@ ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
+ensure_learning_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -734,6 +736,64 @@ def planner_update_task(task_id: int, payload: TaskUpdatePayload, user=Depends(c
             (task_id, user["id"]),
         ).fetchone()
     return dict(row)
+
+
+class LearningRevisionInput(BaseModel):
+    exam_id: str = Field(min_length=2, max_length=40)
+    topic_id: str = Field(min_length=3, max_length=160)
+    quality: int = Field(ge=0, le=5)
+
+
+class LearningProposalDecision(BaseModel):
+    decision: str = Field(pattern="^(accept|reject)$")
+
+
+class LearningFocusTaskUpdate(BaseModel):
+    status: str = Field(pattern="^(planned|in_progress|completed|skipped)$")
+
+
+@app.get("/api/learning/overview")
+def learning_overview(user=Depends(current_user)):
+    return get_learning_overview(DATABASE_PATH,user["id"])
+
+
+@app.post("/api/learning/revisions")
+def learning_record_revision(payload: LearningRevisionInput,user=Depends(current_user)):
+    try:
+        with db_connection() as connection:
+            exam=connection.execute("SELECT 1 FROM exam_catalog WHERE exam_id=?",(payload.exam_id,)).fetchone()
+        if not exam:
+            raise HTTPException(status_code=422,detail="Unknown examination target")
+        topic_ids=validate_topic_ids([payload.topic_id])
+        return record_revision(DATABASE_PATH,user["id"],payload.exam_id,topic_ids[0],payload.quality)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404,detail=str(exc))
+
+
+@app.post("/api/learning/weekly-proposals",status_code=201)
+def learning_create_weekly_proposal(user=Depends(current_user)):
+    return create_weekly_proposal(DATABASE_PATH,user["id"])
+
+
+@app.post("/api/learning/weekly-proposals/{proposal_id}/decision")
+def learning_decide_weekly_proposal(proposal_id:int,payload:LearningProposalDecision,user=Depends(current_user)):
+    try:
+        return decide_weekly_proposal(DATABASE_PATH,user["id"],proposal_id,payload.decision)
+    except LookupError as exc:
+        raise HTTPException(status_code=404,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+
+
+@app.patch("/api/learning/focus-tasks/{task_id}")
+def learning_update_focus_task(task_id:int,payload:LearningFocusTaskUpdate,user=Depends(current_user)):
+    try:
+        return update_focus_task(DATABASE_PATH,user["id"],task_id,payload.status)
+    except LookupError as exc:
+        raise HTTPException(status_code=404,detail=str(exc))
+
 
 @app.get("/api/ai/status")
 async def ai_status(user=Depends(current_user)):
