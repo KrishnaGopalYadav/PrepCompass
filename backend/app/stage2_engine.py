@@ -56,6 +56,9 @@ def ensure_stage2_schema(database_path: str) -> None:
             is_correct INTEGER, marks_awarded REAL, updated_at TEXT NOT NULL,
             PRIMARY KEY(attempt_id, question_id)
         )""")
+        attempt_columns = {row[1] for row in db.execute("PRAGMA table_info(mock_attempts)")}
+        if "deadline_at" not in attempt_columns:
+            db.execute("ALTER TABLE mock_attempts ADD COLUMN deadline_at TEXT")
         db.execute("CREATE INDEX IF NOT EXISTS idx_docs_exam_cycle ON resource_documents(exam_id, cycle_year, stage)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_questions_review ON pyq_questions(review_status, document_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_attempt_user ON mock_attempts(user_id, started_at)")
