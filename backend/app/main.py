@@ -1057,6 +1057,10 @@ def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(c
     if payload.question_type != "mcq" and payload.answer is not None:
         raise HTTPException(status_code=422, detail="Automatic answer scoring is only supported for MCQ records")
     try:
+        validate_topic_ids(payload.topic_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
         question_id = add_question(DATABASE_PATH, document_id, {
             "question_number": payload.question_number, "question_text": payload.question_text,
             "options_json": _json.dumps(payload.options), "question_type": payload.question_type,
