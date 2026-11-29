@@ -12,7 +12,7 @@ from typing import Any
 from pypdf import PdfReader
 
 MAX_PDF_BYTES = 15 * 1024 * 1024
-STORAGE_ROOT = Path(__import__("os")..getenv("PREPCOMPASS_DOCUMENTS_PATH", "/app/data/documents"))
+STORAGE_ROOT = Path(__import__("os").getenv("PREPCOMPASS_DOCUMENTS_PATH", "/app/data/documents"))
 EXAM_IDS = {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
 STAGES = {"preliminary", "mains", "interview", "preliminary_and_mains"}
 
