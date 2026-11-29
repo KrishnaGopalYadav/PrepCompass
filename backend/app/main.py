@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from typing import Optional
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -160,7 +160,7 @@ ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
-ensure_stage2_schema(DATABASE_PATH)
+ensure_stage2_schema(DATABASE_PATH)\nensure_document_pipeline_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -1195,3 +1195,124 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
     return {"id":attempt_id,"status":"submitted","score":score,"correct_count":correct,
             "incorrect_count":incorrect,"unanswered_count":unanswered,
             "notice":"Only questions with official or corrected answer keys are scored; provisional or missing keys are counted as unanswered."}
+
+
+# Stage 2D: PDF acquisition, extraction, provenance and answer-key versions.
+class AnswerKeyInput(BaseModel):
+    status: str = Field(pattern="^(provisional|official|corrected)$")
+    source_url: str = Field(min_length=12, max_length=2000)
+    publisher: str = Field(min_length=2, max_length=160)
+    answers: dict = Field(min_length=1, max_length=500)
+    notes: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/resources/documents/{document_id}/upload", status_code=201)
+async def upload_resource_pdf(document_id: int, file: UploadFile = File(...), user=Depends(current_user)):
+    if file.content_type not in {"application/pdf", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Upload a PDF document")
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    if doc["created_by_user_id"] not in (None, user["id"]):
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    raw = await file.read(MAX_PDF_BYTES + 1)
+    if len(raw) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="PDF exceeds the 15 MB upload limit")
+    try:
+        result = ingest_pdf(DATABASE_PATH, document_id, user["id"], file.filename or "paper.pdf", raw)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"PDF could not be processed: {str(exc)[:240]}")
+    return result
+
+
+@app.get("/api/resources/documents/{document_id}/pages")
+def get_resource_document_pages(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]):
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    return {"items": document_pages(DATABASE_PATH, document_id)}
+
+
+@app.post("/api/resources/documents/{document_id}/answer-keys", status_code=201)
+def create_answer_key_version(document_id: int, payload: AnswerKeyInput, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT * FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Paper record not found")
+    parsed = _urlparse(payload.source_url)
+    source = None
+    with db_connection() as connection:
+        source = connection.execute("SELECT * FROM resource_sources WHERE source_id=?", (doc["source_id"],)).fetchone()
+    allowed = {_urlparse(source["canonical_url"]).hostname, _urlparse(source["landing_url"]).hostname} if source else set()
+    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+        raise HTTPException(status_code=422, detail="Answer-key URL must use HTTPS on the paper's registered source host")
+    try:
+        version_id = add_answer_key_version(DATABASE_PATH, document_id, user["id"], payload.status,
+                                            payload.source_url, payload.publisher, payload.answers, payload.notes)
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with db_connection() as connection:
+        version = connection.execute("SELECT version_number FROM answer_key_versions WHERE id=?", (version_id,)).fetchone()
+    return {"id": version_id, "version_number": version["version_number"], "status": payload.status}
+
+
+@app.get("/api/resources/documents/{document_id}/answer-keys")
+def list_answer_key_versions(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        if not connection.execute("SELECT 1 FROM resource_documents WHERE id=?", (document_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Paper record not found")
+        rows = connection.execute("""SELECT id,version_number,status,source_url,publisher,notes,created_at,created_by_user_id
+            FROM answer_key_versions WHERE document_id=? ORDER BY version_number DESC""", (document_id,)).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@app.get("/api/resources/topics")
+def list_resource_topics(user=Depends(current_user)):
+    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    if not taxonomy_path.exists():
+        raise HTTPException(status_code=503, detail="Topic taxonomy is not available")
+    taxonomy = _json.loads(taxonomy_path.read_text(encoding="utf-8"))
+    return {"items": taxonomy.get("domains", []), "status": taxonomy.get("status", "unverified_starter_taxonomy")}
+
+
+@app.get("/api/assessments/{test_id}")
+def get_assessment(test_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        test = connection.execute("SELECT * FROM mock_tests WHERE id=? AND user_id=?", (test_id,user["id"])).fetchone()
+        if not test:
+            raise HTTPException(status_code=404, detail="Assessment not found")
+        attempts = connection.execute("""SELECT id,status,started_at,submitted_at,score,correct_count,incorrect_count,unanswered_count
+            FROM mock_attempts WHERE test_id=? AND user_id=? ORDER BY id DESC""", (test_id,user["id"])).fetchall()
+    return {"assessment":dict(test), "attempts":[dict(row) for row in attempts]}
+
+
+@app.get("/api/assessments/attempts/{attempt_id}/result")
+def get_assessment_result(attempt_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        attempt = connection.execute("""SELECT a.*,t.title,t.exam_id,t.stage,t.duration_minutes,t.question_count
+            FROM mock_attempts a JOIN mock_tests t ON t.id=a.test_id
+            WHERE a.id=? AND a.user_id=? AND t.user_id=?""", (attempt_id,user["id"],user["id"])).fetchone()
+        if not attempt:
+            raise HTTPException(status_code=404, detail="Attempt not found")
+        if attempt["status"] != "submitted":
+            raise HTTPException(status_code=409, detail="Submit the assessment before viewing its result")
+        rows = connection.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,q.answer_json,
+            q.answer_status,q.topic_ids_json,r.response_json,r.is_correct,r.marks_awarded
+            FROM mock_test_questions tq JOIN pyq_questions q ON q.id=tq.question_id
+            LEFT JOIN mock_responses r ON r.question_id=q.id AND r.attempt_id=?
+            WHERE tq.test_id=? ORDER BY tq.position""", (attempt_id,attempt["test_id"])).fetchall()
+    questions=[]
+    for row in rows:
+        item=dict(row)
+        for source,target in (("options_json","options"),("answer_json","answer"),("topic_ids_json","topic_ids"),("response_json","response")):
+            value=item.pop(source)
+            item[target]=_json.loads(value) if value else None
+        questions.append(item)
+    return {"attempt":dict(attempt),"questions":questions,
+            "scoring_notice":"Questions without an official or corrected answer key are not scored."}
