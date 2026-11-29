@@ -20,7 +20,7 @@ A lightweight SM-2-inspired schedule is stored per user/exam/topic. Recall quali
 Approved current-affairs items from the previous 30 days are grouped by confirmed exam/topic mappings. Per-user read state is used to identify unread items. Weekly proposals can include a current-affairs review task; unapproved items are never included.
 
 ## Weekly adaptation
-The engine prioritises topics with at least three scored responses and a confidence-adjusted score below 75, then due revisions, then mapped unread current affairs. If there is not enough evidence, it proposes a clearly labelled evidence-building practice action instead. Proposals are saved per user and must be accepted or rejected. Acceptance creates separate adaptive focus tasks; it does not overwrite or supersede the rolling planner.
+The engine prioritises topics with at least three scored responses and a confidence-adjusted score below 75, then due revisions, then mapped unread current affairs. If there is not enough evidence, it proposes a clearly labelled evidence-building practice action instead. Proposals are saved per user and must be accepted or rejected. Acceptance creates separate adaptive focus tasks, distributed across the user's configured study days in the proposal week; it does not overwrite or supersede the rolling planner.
 
 ## API
 - GET /api/learning/overview
@@ -39,4 +39,4 @@ The Adaptive learning workspace provides topic mastery by exam, current-affairs 
 - Topic mastery quality depends on question review, answer-key quality, topic tagging and sample size.
 - Current-affairs coverage measures approved mapped items marked read, not verified comprehension.
 - Descriptive Mains answer evaluation, time-per-question analytics, topic-level PYQ frequency/trends, paper-specific weightage, and a daily calendar allocation of accepted focus tasks remain future work.
-- The weekly proposal is a separate focus layer and does not modify the user's existing rolling plan.
+- The weekly proposal is a separate dated focus layer and does not modify the user's existing rolling plan.

@@ -93,6 +93,7 @@ def ensure_learning_schema(database_path: str) -> None:
             topic_id TEXT NOT NULL,
             topic_label TEXT NOT NULL,
             task_type TEXT NOT NULL,
+            task_date TEXT,
             instruction TEXT NOT NULL,
             estimated_minutes INTEGER NOT NULL,
             rationale TEXT NOT NULL,
@@ -100,6 +101,9 @@ def ensure_learning_schema(database_path: str) -> None:
             completed_at TEXT,
             created_at TEXT NOT NULL
         )""")
+        focus_columns={row[1] for row in db.execute("PRAGMA table_info(learning_focus_tasks)")}
+        if "task_date" not in focus_columns:
+            db.execute("ALTER TABLE learning_focus_tasks ADD COLUMN task_date TEXT")
         db.execute("CREATE INDEX IF NOT EXISTS idx_learning_due ON learning_revision_schedule(user_id,due_date)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_learning_focus ON learning_focus_tasks(user_id,status,created_at)")
         db.commit()
@@ -341,11 +345,24 @@ def decide_weekly_proposal(database_path: str, user_id: int, proposal_id: int, d
         created=0
         if decision=="accept":
             items=json.loads(proposal["items_json"])
-            for item in items:
+            profile=db.execute("SELECT selected_days FROM planner_profiles WHERE user_id=?",(user_id,)).fetchone()
+            try:
+                selected_days=sorted(set(json.loads(profile["selected_days"]))) if profile else [0,1,2,3,4,5]
+            except (TypeError,ValueError):
+                selected_days=[0,1,2,3,4,5]
+            if not selected_days:
+                selected_days=[0,1,2,3,4,5]
+            start=date.fromisoformat(proposal["week_start"])
+            study_dates=[start+timedelta(days=offset) for offset in range(7)
+                         if (start+timedelta(days=offset)).weekday() in selected_days]
+            if not study_dates:
+                study_dates=[start]
+            for index,item in enumerate(items):
+                task_date=study_dates[index % len(study_dates)].isoformat()
                 db.execute("""INSERT INTO learning_focus_tasks
-                    (proposal_id,user_id,exam_id,topic_id,topic_label,task_type,instruction,estimated_minutes,rationale,created_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                    (proposal_id,user_id,item["exam_id"],item["topic_id"],item["topic_label"],item["task_type"],
+                    (proposal_id,user_id,exam_id,topic_id,topic_label,task_type,task_date,instruction,estimated_minutes,rationale,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (proposal_id,user_id,item["exam_id"],item["topic_id"],item["topic_label"],item["task_type"],task_date,
                      item["instruction"],item["estimated_minutes"],item["rationale"],now))
                 created+=1
         db.commit()

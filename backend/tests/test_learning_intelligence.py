@@ -123,6 +123,8 @@ def test_weekly_proposal_acceptance_and_focus_task_progress(tmp_path,monkeypatch
     updated=client.patch(f"/api/learning/focus-tasks/{task['id']}",json={"status":"completed"})
     assert updated.status_code==200,updated.text
     assert updated.json()["status"]=="completed"
+    assert task["task_date"]
+    assert data["week_start"]<=task["task_date"]<=data["week_end"]
     assert client.post(f"/api/learning/weekly-proposals/{data['id']}/decision",json={"decision":"accept"}).status_code==409
 
 
