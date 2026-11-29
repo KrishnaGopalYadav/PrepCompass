@@ -79,7 +79,7 @@ Backend tests cover PDF validation, page provenance, rights restrictions, questi
 For local verification, install test dependencies in a disposable Compose run:
 
 ```bash
-docker compose run --rm --no-deps api sh -c "python -m pip install -r requirements-dev.txt && python -m pytest -q"
+docker compose run --rm --no-deps -v "$PWD/backend:/workspace" -w /workspace api sh -c "python -m pip install pytest==8.3.4 && python -m pytest -q"
 ```
 
 Rebuild the local application after merging:
