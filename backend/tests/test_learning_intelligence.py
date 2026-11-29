@@ -73,6 +73,7 @@ def test_mastery_is_built_only_from_scored_approved_tagged_responses(tmp_path,mo
     assert overview.status_code==200,overview.text
     data=overview.json()
     topic=next(x for x in data["mastery"] if x["topic_id"]=="gs.polity_governance.constitution")
+    assert topic["exam_id"]=="upsc_cse"
     assert topic["attempts"]==5
     assert topic["correct_count"]==2
     assert topic["incorrect_count"]==3
@@ -85,7 +86,7 @@ def test_revision_schedule_quality_and_history(tmp_path,monkeypatch):
     client=setup_client(tmp_path,monkeypatch)
     create_scored_attempt(client,[True,True,True,True,True])
     response=client.post("/api/learning/revisions",json={
-        "topic_id":"gs.polity_governance.constitution","quality":2
+        "exam_id":"upsc_cse","topic_id":"gs.polity_governance.constitution","quality":2
     })
     assert response.status_code==200,response.text
     assert response.json()["interval_days"]==1
@@ -98,10 +99,10 @@ def test_revision_schedule_quality_and_history(tmp_path,monkeypatch):
         after=connection.execute("SELECT due_date FROM learning_revision_schedule WHERE user_id=1").fetchone()[0]
     assert before==after
     assert client.post("/api/learning/revisions",json={
-        "topic_id":"not.a.real.topic","quality":5
+        "exam_id":"upsc_cse","topic_id":"not.a.real.topic","quality":5
     }).status_code==422
     assert client.post("/api/learning/revisions",json={
-        "topic_id":"gs.polity_governance.constitution","quality":9
+        "exam_id":"upsc_cse","topic_id":"gs.polity_governance.constitution","quality":9
     }).status_code==422
 
 

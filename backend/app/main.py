@@ -739,6 +739,7 @@ def planner_update_task(task_id: int, payload: TaskUpdatePayload, user=Depends(c
 
 
 class LearningRevisionInput(BaseModel):
+    exam_id: str = Field(min_length=2, max_length=40)
     topic_id: str = Field(min_length=3, max_length=160)
     quality: int = Field(ge=0, le=5)
 
@@ -759,8 +760,12 @@ def learning_overview(user=Depends(current_user)):
 @app.post("/api/learning/revisions")
 def learning_record_revision(payload: LearningRevisionInput,user=Depends(current_user)):
     try:
+        with db_connection() as connection:
+            exam=connection.execute("SELECT 1 FROM exam_catalog WHERE exam_id=?",(payload.exam_id,)).fetchone()
+        if not exam:
+            raise HTTPException(status_code=422,detail="Unknown examination target")
         topic_ids=validate_topic_ids([payload.topic_id])
-        return record_revision(DATABASE_PATH,user["id"],topic_ids[0],payload.quality)
+        return record_revision(DATABASE_PATH,user["id"],payload.exam_id,topic_ids[0],payload.quality)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
     except LookupError as exc:

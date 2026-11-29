@@ -36,6 +36,7 @@ def ensure_learning_schema(database_path: str) -> None:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("""CREATE TABLE IF NOT EXISTS learning_topic_mastery (
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
             topic_id TEXT NOT NULL,
             topic_label TEXT NOT NULL,
             attempts INTEGER NOT NULL,
@@ -47,10 +48,11 @@ def ensure_learning_schema(database_path: str) -> None:
             mastery_level TEXT NOT NULL,
             last_attempt_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            PRIMARY KEY(user_id,topic_id)
+            PRIMARY KEY(user_id,exam_id,topic_id)
         )""")
         db.execute("""CREATE TABLE IF NOT EXISTS learning_revision_schedule (
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
             topic_id TEXT NOT NULL,
             interval_days INTEGER NOT NULL DEFAULT 1,
             ease_factor REAL NOT NULL DEFAULT 2.5,
@@ -60,11 +62,12 @@ def ensure_learning_schema(database_path: str) -> None:
             last_attempt_at TEXT,
             last_quality INTEGER,
             updated_at TEXT NOT NULL,
-            PRIMARY KEY(user_id,topic_id)
+            PRIMARY KEY(user_id,exam_id,topic_id)
         )""")
         db.execute("""CREATE TABLE IF NOT EXISTS learning_review_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
             topic_id TEXT NOT NULL,
             quality INTEGER NOT NULL,
             interval_days INTEGER NOT NULL,
@@ -86,6 +89,7 @@ def ensure_learning_schema(database_path: str) -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             proposal_id INTEGER NOT NULL REFERENCES learning_weekly_proposals(id) ON DELETE CASCADE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
             topic_id TEXT NOT NULL,
             topic_label TEXT NOT NULL,
             task_type TEXT NOT NULL,
@@ -106,9 +110,10 @@ def refresh_learning_state(database_path: str, user_id: int, today: date | None 
     labels = _topic_labels()
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute("""SELECT q.topic_ids_json,r.is_correct,a.submitted_at
+        rows = db.execute("""SELECT q.topic_ids_json,r.is_correct,a.submitted_at,t.exam_id
             FROM mock_responses r
             JOIN mock_attempts a ON a.id=r.attempt_id
+            JOIN mock_tests t ON t.id=a.test_id
             JOIN mock_test_questions tq ON tq.test_id=a.test_id AND tq.question_id=r.question_id
             JOIN pyq_questions q ON q.id=r.question_id
             WHERE a.user_id=? AND a.status='submitted' AND r.is_correct IN (0,1)
@@ -122,12 +127,13 @@ def refresh_learning_state(database_path: str, user_id: int, today: date | None 
             except (TypeError, ValueError):
                 continue
             for topic_id in set(x for x in topic_ids if isinstance(x, str) and x):
-                item = grouped.setdefault(topic_id, {"attempts": 0, "correct": 0, "last": ""})
+                key=(row["exam_id"],topic_id)
+                item = grouped.setdefault(key, {"attempts": 0, "correct": 0, "last": ""})
                 item["attempts"] += 1
                 item["correct"] += int(row["is_correct"] == 1)
                 item["last"] = max(item["last"], row["submitted_at"] or "")
         now = _now()
-        for topic_id, item in grouped.items():
+        for (exam_id,topic_id), item in grouped.items():
             attempts = item["attempts"]
             accuracy = item["correct"] / attempts * 100
             confidence = attempts / (attempts + 5)
@@ -137,36 +143,36 @@ def refresh_learning_state(database_path: str, user_id: int, today: date | None 
             )
             label = labels.get(topic_id, topic_id.replace(".", " · ").replace("_", " ").title())
             db.execute("""INSERT INTO learning_topic_mastery
-                (user_id,topic_id,topic_label,attempts,correct_count,incorrect_count,accuracy_percent,
+                (user_id,exam_id,topic_id,topic_label,attempts,correct_count,incorrect_count,accuracy_percent,
                  confidence,mastery_score,mastery_level,last_attempt_at,updated_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(user_id,topic_id) DO UPDATE SET topic_label=excluded.topic_label,
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(user_id,exam_id,topic_id) DO UPDATE SET topic_label=excluded.topic_label,
                 attempts=excluded.attempts,correct_count=excluded.correct_count,
                 incorrect_count=excluded.incorrect_count,accuracy_percent=excluded.accuracy_percent,
                 confidence=excluded.confidence,mastery_score=excluded.mastery_score,
                 mastery_level=excluded.mastery_level,last_attempt_at=excluded.last_attempt_at,
                 updated_at=excluded.updated_at""",
-                (user_id,topic_id,label,attempts,item["correct"],attempts-item["correct"],
+                (user_id,exam_id,topic_id,label,attempts,item["correct"],attempts-item["correct"],
                  round(accuracy,1),round(confidence,3),round(score,1),level,item["last"],now))
             schedule = db.execute("""SELECT last_attempt_at,last_reviewed_at FROM learning_revision_schedule
-                WHERE user_id=? AND topic_id=?""", (user_id,topic_id)).fetchone()
+                WHERE user_id=? AND exam_id=? AND topic_id=?""", (user_id,exam_id,topic_id)).fetchone()
             if not schedule:
                 interval = 1 if score < 60 else 3 if score < 75 else 7
                 db.execute("""INSERT INTO learning_revision_schedule
-                    (user_id,topic_id,interval_days,due_date,last_attempt_at,updated_at)
-                    VALUES(?,?,?,?,?,?)""",
-                    (user_id,topic_id,interval,(today+timedelta(days=interval)).isoformat(),item["last"],now))
+                    (user_id,exam_id,topic_id,interval_days,due_date,last_attempt_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?)""",
+                    (user_id,exam_id,topic_id,interval,(today+timedelta(days=interval)).isoformat(),item["last"],now))
             elif item["last"] > (schedule["last_attempt_at"] or "") and item["last"] > (schedule["last_reviewed_at"] or ""):
                 interval = 1 if score < 60 else 3 if score < 75 else 7
                 db.execute("""UPDATE learning_revision_schedule SET interval_days=?,due_date=?,
-                    last_attempt_at=?,updated_at=? WHERE user_id=? AND topic_id=?""",
-                    (interval,(today+timedelta(days=interval)).isoformat(),item["last"],now,user_id,topic_id))
+                    last_attempt_at=?,updated_at=? WHERE user_id=? AND exam_id=? AND topic_id=?""",
+                    (interval,(today+timedelta(days=interval)).isoformat(),item["last"],now,user_id,exam_id,topic_id))
         db.commit()
         mastery = [dict(x) for x in db.execute("""SELECT * FROM learning_topic_mastery
             WHERE user_id=? ORDER BY mastery_score ASC,attempts DESC,topic_label""",(user_id,)).fetchall()]
         schedule_rows = [dict(x) for x in db.execute("""SELECT s.*,m.topic_label,m.mastery_score,m.mastery_level,m.attempts
             FROM learning_revision_schedule s LEFT JOIN learning_topic_mastery m
-              ON m.user_id=s.user_id AND m.topic_id=s.topic_id
+              ON m.user_id=s.user_id AND m.exam_id=s.exam_id AND m.topic_id=s.topic_id
             WHERE s.user_id=? ORDER BY s.due_date,s.topic_id""",(user_id,)).fetchall()]
     due = [x for x in schedule_rows if x["due_date"] <= today.isoformat()]
     return {"mastery":mastery,"revision_schedule":schedule_rows,"due_revisions":due,
@@ -174,14 +180,14 @@ def refresh_learning_state(database_path: str, user_id: int, today: date | None 
                         "notice":"Mastery is an evidence-weighted estimate from submitted mocks with approved questions and official/corrected answer keys. It is not a measure of full syllabus mastery."}}
 
 
-def record_revision(database_path: str, user_id: int, topic_id: str, quality: int, today: date | None = None) -> dict:
+def record_revision(database_path: str, user_id: int, exam_id: str, topic_id: str, quality: int, today: date | None = None) -> dict:
     if not 0 <= quality <= 5:
         raise ValueError("Revision quality must be between 0 and 5.")
     today = today or date.today()
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
-        row = db.execute("""SELECT * FROM learning_revision_schedule WHERE user_id=? AND topic_id=?""",
-                         (user_id,topic_id)).fetchone()
+        row = db.execute("""SELECT * FROM learning_revision_schedule WHERE user_id=? AND exam_id=? AND topic_id=?""",
+                         (user_id,exam_id,topic_id)).fetchone()
         if not row:
             raise LookupError("This topic has no recorded assessment evidence yet. Complete a scored mock first.")
         repetitions = int(row["repetitions"])
@@ -197,12 +203,12 @@ def record_revision(database_path: str, user_id: int, topic_id: str, quality: in
         due = (today+timedelta(days=interval)).isoformat()
         now = _now()
         db.execute("""UPDATE learning_revision_schedule SET interval_days=?,ease_factor=?,repetitions=?,
-            due_date=?,last_reviewed_at=?,last_quality=?,updated_at=? WHERE user_id=? AND topic_id=?""",
-            (interval,round(ease,3),repetitions,due,now,quality,now,user_id,topic_id))
-        db.execute("""INSERT INTO learning_review_events(user_id,topic_id,quality,interval_days,due_date,created_at)
-            VALUES(?,?,?,?,?,?)""",(user_id,topic_id,quality,interval,due,now))
+            due_date=?,last_reviewed_at=?,last_quality=?,updated_at=? WHERE user_id=? AND exam_id=? AND topic_id=?""",
+            (interval,round(ease,3),repetitions,due,now,quality,now,user_id,exam_id,topic_id))
+        db.execute("""INSERT INTO learning_review_events(user_id,exam_id,topic_id,quality,interval_days,due_date,created_at)
+            VALUES(?,?,?,?,?,?,?)""",(user_id,exam_id,topic_id,quality,interval,due,now))
         db.commit()
-    return {"topic_id":topic_id,"quality":quality,"interval_days":interval,"repetitions":repetitions,
+    return {"exam_id":exam_id,"topic_id":topic_id,"quality":quality,"interval_days":interval,"repetitions":repetitions,
             "ease_factor":round(ease,3),"due_date":due}
 
 
@@ -212,24 +218,26 @@ def create_weekly_proposal(database_path: str, user_id: int, today: date | None 
     candidates = {}
     for topic in state["mastery"]:
         if topic["attempts"] >= 3 and topic["mastery_score"] < 75:
-            candidates[topic["topic_id"]] = {
-                "topic_id":topic["topic_id"],"topic_label":topic["topic_label"],
+            candidates[(topic["exam_id"],topic["topic_id"])] = {
+                "exam_id":topic["exam_id"],"topic_id":topic["topic_id"],"topic_label":topic["topic_label"],
                 "task_type":"targeted_practice" if topic["mastery_score"] < 60 else "revision_and_practice",
                 "estimated_minutes":45 if topic["mastery_score"] < 60 else 35,
                 "rationale":f"{topic['correct_count']} correct out of {topic['attempts']} scored attempts ({topic['accuracy_percent']}% raw accuracy; confidence {topic['confidence']}).",
                 "instruction":"Revisit the core concept, write a closed-book recall summary, then practise tagged questions and review explanations."
             }
     for topic in state["due_revisions"]:
-        candidates.setdefault(topic["topic_id"],{
-            "topic_id":topic["topic_id"],"topic_label":topic.get("topic_label") or topic["topic_id"],
+        candidates.setdefault((topic["exam_id"],topic["topic_id"]),{
+            "exam_id":topic["exam_id"],"topic_id":topic["topic_id"],"topic_label":topic.get("topic_label") or topic["topic_id"],
             "task_type":"spaced_revision","estimated_minutes":25,
             "rationale":f"Scheduled revision is due (interval {topic['interval_days']} days).",
             "instruction":"Revise from memory, check gaps against your notes, and record a 0–5 recall-quality rating."
         })
     items = sorted(candidates.values(),key=lambda x:(0 if x["task_type"]=="targeted_practice" else 1,x["topic_label"]))[:7]
     if not items:
+        with sqlite3.connect(database_path) as db:
+            target=db.execute("SELECT exam_id FROM candidate_exam_targets WHERE user_id=? ORDER BY priority,id LIMIT 1",(user_id,)).fetchone()
         items = [{
-            "topic_id":"general.study_method","topic_label":"Evidence-building practice",
+            "exam_id":target[0] if target else "general","topic_id":"general.study_method","topic_label":"Evidence-building practice",
             "task_type":"diagnostic_practice","estimated_minutes":30,
             "rationale":"There is not enough scored, topic-tagged mock evidence to identify a reliable weak area.",
             "instruction":"Complete a short mock built from approved, answer-key-verified questions with syllabus topic tags."
@@ -290,9 +298,9 @@ def decide_weekly_proposal(database_path: str, user_id: int, proposal_id: int, d
             items=json.loads(proposal["items_json"])
             for item in items:
                 db.execute("""INSERT INTO learning_focus_tasks
-                    (proposal_id,user_id,topic_id,topic_label,task_type,instruction,estimated_minutes,rationale,created_at)
-                    VALUES(?,?,?,?,?,?,?,?,?)""",
-                    (proposal_id,user_id,item["topic_id"],item["topic_label"],item["task_type"],
+                    (proposal_id,user_id,exam_id,topic_id,topic_label,task_type,instruction,estimated_minutes,rationale,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (proposal_id,user_id,item["exam_id"],item["topic_id"],item["topic_label"],item["task_type"],
                      item["instruction"],item["estimated_minutes"],item["rationale"],now))
                 created+=1
         db.commit()
