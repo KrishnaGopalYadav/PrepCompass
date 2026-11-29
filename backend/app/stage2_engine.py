@@ -62,6 +62,15 @@ def ensure_stage2_schema(database_path: str) -> None:
         test_columns = {row[1] for row in db.execute("PRAGMA table_info(mock_tests)")}
         if "paper_code" not in test_columns:
             db.execute("ALTER TABLE mock_tests ADD COLUMN paper_code TEXT")
+        test_question_columns = {row[1] for row in db.execute("PRAGMA table_info(mock_test_questions)")}
+        for name, declaration in {
+            "answer_json_snapshot": "TEXT NOT NULL DEFAULT 'null'",
+            "answer_status_snapshot": "TEXT NOT NULL DEFAULT 'not_available'",
+            "marks_snapshot": "REAL",
+            "negative_marks_snapshot": "REAL",
+        }.items():
+            if name not in test_question_columns:
+                db.execute(f"ALTER TABLE mock_test_questions ADD COLUMN {name} {declaration}")
         db.execute("CREATE INDEX IF NOT EXISTS idx_docs_exam_cycle ON resource_documents(exam_id, cycle_year, stage)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_questions_review ON pyq_questions(review_status, document_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_attempt_user ON mock_attempts(user_id, started_at)")
@@ -122,7 +131,7 @@ def add_question(database_path, document_id, values):
 
 def create_mock(database_path, user_id, values):
     with sqlite3.connect(database_path) as db:
-        questions = db.execute("""SELECT q.id FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
+        questions = db.execute("""SELECT q.id,q.answer_json,q.answer_status,q.marks,q.negative_marks FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
             WHERE q.review_status='approved' AND d.exam_id=? AND d.stage=?
               AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
               AND (? IS NULL OR d.paper_code=?)
@@ -135,7 +144,8 @@ def create_mock(database_path, user_id, values):
             (user_id, values["title"], values["exam_id"], values["stage"], "pyq",
              values["duration_minutes"], len(questions), now_utc(), values.get("paper_code")))
         test_id = cur.lastrowid
-        db.executemany("INSERT INTO mock_test_questions(test_id,question_id,position) VALUES(?,?,?)",
-                       [(test_id, q[0], i + 1) for i, q in enumerate(questions)])
+        db.executemany("""INSERT INTO mock_test_questions(test_id,question_id,position,answer_json_snapshot,
+            answer_status_snapshot,marks_snapshot,negative_marks_snapshot) VALUES(?,?,?,?,?,?,?)""",
+                       [(test_id,q[0],i+1,q[1] or "null",q[2],q[3],q[4]) for i,q in enumerate(questions)])
         db.commit()
         return test_id
