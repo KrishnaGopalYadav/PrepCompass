@@ -397,3 +397,23 @@ body,.pc-layout{background:var(--pc-paper);color:var(--pc-ink);transition:backgr
 .pc-disclosure{padding:12px 14px;background:#f6f8f6;border-radius:9px;margin-top:13px;color:#536e62;font-size:11px}
 .pc-disclosure p{color:#82918b;line-height:1.5;margin:6px 0 0}
 @media(max-width:760px){.pc-form-grid{grid-template-columns:1fr}.pc-assessment-layout{grid-template-columns:1fr}.pc-question-palette{position:static}.pc-question-palette>div{grid-template-columns:repeat(8,1fr)}.pc-assessment-toolbar{flex-wrap:wrap;gap:12px}.pc-assessment-progress{order:3;flex-basis:100%}.pc-question-panel{padding:17px}.pc-assessment-start{margin:20px auto;padding:26px 18px}}
+
+/* Dark-theme adaptation for Stage 2D / 2E surfaces */
+:root[data-theme="dark"] .pc-form input,:root[data-theme="dark"] .pc-form select,:root[data-theme="dark"] .pc-form textarea,
+:root[data-theme="dark"] .pc-option,:root[data-theme="dark"] .pc-question-palette>div button,
+:root[data-theme="dark"] .pc-key-details,:root[data-theme="dark"] .pc-disclosure{background:var(--pc-field);color:var(--pc-ink);border-color:var(--pc-line)}
+:root[data-theme="dark"] .pc-question-panel h2,:root[data-theme="dark"] .pc-question-palette h3,
+:root[data-theme="dark"] .pc-assessment-start h2,:root[data-theme="dark"] .pc-result-question>b{color:var(--pc-ink)}
+:root[data-theme="dark"] .pc-option.selected,:root[data-theme="dark"] .pc-question-palette>div button.answered{background:#203d36;border-color:#477c68;color:#d8f2e5}
+:root[data-theme="dark"] .pc-option>span{background:#263b3d;color:#b8d4c8}
+:root[data-theme="dark"] .pc-option.selected>span{background:#347f6d;color:#fff}
+:root[data-theme="dark"] .pc-count{background:#203a35;color:#a9d9c4}
+:root[data-theme="dark"] .pc-assessment-toolbar,:root[data-theme="dark"] .pc-question-panel,:root[data-theme="dark"] .pc-question-palette{background:var(--pc-surface);border-color:var(--pc-line)}
+:root[data-theme="dark"] .pc-assessment-toolbar strong{color:#a8ddc4}
+:root[data-theme="dark"] .pc-question-footer,:root[data-theme="dark"] .pc-result-question{border-color:var(--pc-line)}
+:root[data-theme="dark"] .pc-review-source,:root[data-theme="dark"] .pc-question-footer>span{color:var(--pc-muted)}
+.pc-key-details{border:1px solid var(--pc-line);border-radius:9px;padding:10px 12px;margin:10px 0 0;min-width:100%;color:var(--pc-text-soft);font-size:11px}
+.pc-key-details summary{cursor:pointer;font-weight:750;color:var(--pc-green)}
+.pc-key-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding-top:12px}
+.pc-key-form>button{align-self:end}
+@media(max-width:700px){.pc-key-form{grid-template-columns:1fr}}
