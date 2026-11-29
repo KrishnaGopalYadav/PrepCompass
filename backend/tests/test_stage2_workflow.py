@@ -78,6 +78,9 @@ def test_document_question_review_mock_attempt_and_coverage(tmp_path, monkeypatc
     assert submitted.json()["unanswered_count"] == 2
     assert submitted.json()["correct_count"] == 1
     assert submitted.json()["incorrect_count"] == 0
+    result = client.get(f"/api/assessments/attempts/{attempt_id}/result")
+    assert result.status_code == 200
+    assert result.json()["questions"][0]["answer"] == {"option":"A"}
     assert client.get("/api/resources/coverage").json()["papers"][0]["papers"] == 1
 
 
