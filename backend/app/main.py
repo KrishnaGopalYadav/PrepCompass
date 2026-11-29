@@ -14,7 +14,7 @@ from typing import Optional
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.planner_engine import ensure_planning_schema, generate_rolling_plan
@@ -31,7 +31,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
-from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES)
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1287,6 +1287,20 @@ def get_resource_document_pages(document_id: int, user=Depends(current_user)):
     if not doc or doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
     return {"items": document_pages(DATABASE_PATH, document_id)}
+
+
+@app.get("/api/resources/documents/{document_id}/file")
+def get_resource_document_file(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        doc = connection.execute("SELECT id,storage_path,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+    if not doc or doc["created_by_user_id"] not in (None, user["id"]) or not doc["storage_path"]:
+        raise HTTPException(status_code=404, detail="Uploaded PDF not found")
+    root = STORAGE_ROOT.resolve()
+    path = Path(doc["storage_path"]).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Uploaded PDF not found")
+    return FileResponse(path, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="prepcompass-paper-{document_id}.pdf"' })
 
 
 @app.post("/api/resources/documents/{document_id}/answer-keys", status_code=201)
