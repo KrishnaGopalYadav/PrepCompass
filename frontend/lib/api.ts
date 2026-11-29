@@ -162,3 +162,12 @@ export const getCurrentAffairsSources=()=>request<{items:CurrentAffairsSource[]}
 export const discoverCurrentAffairsSource=(id:number)=>request<{status:string;new_items:number;discovered:number}>("/api/current-affairs/sources/"+id+"/discover",{method:"POST"});
 export const getCurrentAffairsItems=(status="pending_review")=>request<{items:CurrentAffairsItem[]}>("/api/current-affairs/items?status="+status);
 export const reviewCurrentAffairsItem=(id:number,decision:"approved"|"rejected",note="")=>request<{id:number;title:string;review_status:string}>("/api/current-affairs/items/"+id+"/review",{method:"POST",body:JSON.stringify({decision,note})});
+
+export type CurrentAffairsEdition={id:number;edition_type:string;exam_id:string;period_start:string;period_end:string;version:number;title:string;created_at:string;provider:string|null;model:string|null;source_count:number;content?:any};
+export const suggestCurrentAffairsMapping=(id:number)=>request<any>("/api/current-affairs/items/"+id+"/suggest-mapping",{method:"POST"});
+export const confirmCurrentAffairsMapping=(id:number,exam_ids:string[],topic_ids:string[])=>request<any>("/api/current-affairs/items/"+id+"/confirm-mapping",{method:"POST",body:JSON.stringify({exam_ids,topic_ids})});
+export const generateCurrentAffairsEdition=(payload:{edition_type:string;exam_id:string;period_start:string;period_end:string})=>request<CurrentAffairsEdition>("/api/current-affairs/editions/generate",{method:"POST",body:JSON.stringify(payload)});
+export const getCurrentAffairsEditions=()=>request<{items:CurrentAffairsEdition[]}>("/api/current-affairs/editions");
+export const getCurrentAffairsEdition=(id:number)=>request<CurrentAffairsEdition>("/api/current-affairs/editions/"+id);
+export const updateCurrentAffairsState=(id:number,payload:{saved?:boolean;read?:boolean;revision_status?:string})=>request<any>("/api/current-affairs/items/"+id+"/state",{method:"POST",body:JSON.stringify(payload)});
+export const getCurrentAffairsJobs=()=>request<{items:any[]}>("/api/current-affairs/jobs");
