@@ -1095,7 +1095,7 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
             raise HTTPException(status_code=404, detail="Paper record not found")
         query = """SELECT id,document_id,question_number,question_text,options_json,question_type,marks,
                    negative_marks,answer_status,topic_ids_json,tagging_status,review_status,record_origin,
-                   reviewer_note,created_at,reviewed_at FROM pyq_questions WHERE document_id=?"""
+                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source FROM pyq_questions WHERE document_id=?"""
         params = [document_id]
         if review_status:
             if review_status not in {"pending_review", "approved", "rejected", "needs_changes"}:
