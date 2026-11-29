@@ -14,7 +14,7 @@ def test_parser_sanitises_and_rejects_external_host():
  assert len(items)==1 and items[0]["title"]=="Environment policy update"
  assert "<p>" not in items[0]["summary"] and items[0]["published_at"].startswith("2026-11-28")
 def test_ingestion_is_idempotent_and_review_gated(tmp_path):
- p=tmp_path/"ca.db"; setup(p); sid=list_sources(str(p))[0]["id"]
+ p=tmp_path/"ca.db"; setup(p); sid=next(x["id"] for x in list_sources(str(p)) if x["source_key"]=="pib_press_releases")
  assert ingest_source(str(p),sid,lambda _:RSS)["new_items"]==1
  assert ingest_source(str(p),sid,lambda _:RSS)["new_items"]==0
  pending=list_items(str(p)); assert len(pending)==1 and pending[0]["review_status"]=="pending_review"
