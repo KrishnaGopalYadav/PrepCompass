@@ -10,6 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from pypdf import PdfReader
+try:
+    import fitz
+    import pytesseract
+    from PIL import Image
+    import io
+    OCR_AVAILABLE = True
+except ImportError:
+    OCR_AVAILABLE = False
 
 MAX_PDF_BYTES = 15 * 1024 * 1024
 STORAGE_ROOT = Path(__import__("os").getenv("PREPCOMPASS_DOCUMENTS_PATH", "/app/data/documents"))
@@ -109,7 +117,16 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         pages = []
         for page_no, page in enumerate(reader.pages, start=1):
             extracted = (page.extract_text() or "").strip()
-            pages.append((page_no, extracted, "text" if extracted else "no_text"))
+            method = "text" if extracted else "no_text"
+            if not extracted and OCR_AVAILABLE:
+                pdf_doc = fitz.open(str(target))
+                pix = pdf_doc[page_no - 1].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                image = Image.open(io.BytesIO(pix.tobytes("png")))
+                extracted = pytesseract.image_to_string(image).strip()
+                pdf_doc.close()
+                if extracted:
+                    method = "ocr"
+            pages.append((page_no, extracted, method))
     except Exception:
         target.unlink(missing_ok=True)
         raise
@@ -149,7 +166,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         db.commit()
     return {"document_id":document_id,"sha256":digest,"page_count":len(pages),
             "questions_extracted":inserted,"extraction_status":"extracted" if candidates else ("needs_ocr" if pages and not any(p[1] for p in pages) else "no_questions_detected"),
-            "ocr_available":False,"notice":"Machine-extracted candidates are unverified and must be reviewed before use in PYQ mocks."}
+            "ocr_available":OCR_AVAILABLE,"notice":"Machine-extracted candidates are unverified and must be reviewed before use in PYQ mocks."}
 
 
 def document_pages(database_path: str, document_id: int) -> list[dict]:
