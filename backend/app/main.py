@@ -1226,7 +1226,7 @@ def submit_assessment_attempt(attempt_id: int, user=Depends(current_user)):
         for row in rows:
             response = _json.loads(row["response_json"]) if row["response_json"] else None
             answer = _json.loads(row["answer_json"]) if row["answer_json"] else None
-            is_correct = None; awarded = 0.0
+            is_correct = None; awarded = None
             if response is None:
                 unanswered += 1
             elif answer is None or row["answer_status"] not in {"official","corrected"}:
