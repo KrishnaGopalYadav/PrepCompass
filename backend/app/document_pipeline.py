@@ -76,6 +76,34 @@ def validate_topic_ids(topic_ids: list[str]) -> list[str]:
     return topic_ids
 
 
+
+def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
+    """Return transparent keyword-based taxonomy hints; never auto-assign or approve."""
+    text = re.sub(r"[^a-z0-9 ]", " ", question_text.lower())
+    rules = [
+        (["constitution", "fundamental rights", "directive principles", "article", "amendment"], "gs.polity_governance", "Polity and Governance"),
+        (["parliament", "lok sabha", "rajya sabha", "legislature", "bill"], "gs.polity_governance.parliament", "Parliament and state legislatures"),
+        (["federal", "centre state", "inter state"], "gs.polity_governance.federalism", "Federalism and Centre-State relations"),
+        (["budget", "fiscal deficit", "taxation", "gst", "public finance"], "gs.economy.public_finance", "Budget, taxation and public finance"),
+        (["repo rate", "monetary policy", "rbi", "inflation", "banking"], "gs.economy.banking", "Banking, monetary policy and financial inclusion"),
+        (["biodiversity", "national park", "wildlife", "species", "biosphere"], "gs.environment.biodiversity", "Biodiversity and protected areas"),
+        (["forest", "silviculture", "working plan", "forest management"], "ifos.forestry", "Forestry specialist"),
+        (["climate change", "greenhouse", "carbon", "cop ", "paris agreement"], "gs.environment.climate", "Climate change and international agreements"),
+        (["monsoon", "river", "plateau", "mountain", "latitude", "longitude"], "gs.geography", "Geography"),
+        (["freedom struggle", "independence", "mughal", "gupta", "harappa"], "gs.history_culture", "History and Culture"),
+        (["uttar pradesh", "up government", "up budget"], "up.state_specific", "Uttar Pradesh State Studies"),
+        (["ethics", "integrity", "probity", "emotional intelligence"], "gs.ethics", "Ethics, Integrity and Aptitude"),
+        (["geology", "mineral", "stratigraphy", "palaeontology"], "ifos.geology", "Geology specialist"),
+    ]
+    suggestions = []
+    for keywords, topic_id, label in rules:
+        hits = [word for word in keywords if word in text]
+        if hits:
+            suggestions.append({"topic_id": topic_id, "label": label, "matched_terms": hits,
+                                "confidence": round(min(0.9, 0.45 + 0.1 * len(hits)), 2)})
+    return sorted(suggestions, key=lambda x: x["confidence"], reverse=True)[:limit]
+
+
 def _question_candidates(text: str) -> list[dict[str, Any]]:
     # Deliberately conservative: numbered blocks only; all output is unverified.
     matches = list(re.finditer(r"(?m)^\s*(\d{1,3})[.)]\s+", text))
