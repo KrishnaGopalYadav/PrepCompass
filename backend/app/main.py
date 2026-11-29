@@ -159,7 +159,8 @@ initialise_database()
 ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
-ensure_resource_schema(DATABASE_PATH)\nensure_stage2_schema(DATABASE_PATH)
+ensure_resource_schema(DATABASE_PATH)
+ensure_stage2_schema(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
