@@ -1,0 +1,118 @@
+import sqlite3
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import main
+from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index, retrieve_knowledge
+
+
+def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
+    path = str(tmp_path / "knowledge.db")
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE users(id INTEGER PRIMARY KEY);
+            INSERT INTO users(id) VALUES(1),(2);
+            CREATE TABLE syllabus_sources(
+                source_id TEXT PRIMARY KEY, title TEXT, issuing_body TEXT,
+                document_url TEXT, cycle_year INTEGER, verification_status TEXT
+            );
+            CREATE TABLE syllabus_nodes(
+                node_id TEXT PRIMARY KEY, exam_id TEXT, stage TEXT, paper_code TEXT,
+                title TEXT, description TEXT, source_locator TEXT, source_id TEXT,
+                sort_order INTEGER
+            );
+            CREATE TABLE resource_documents(
+                id INTEGER PRIMARY KEY, title TEXT, document_url TEXT, publisher TEXT,
+                exam_id TEXT, stage TEXT, paper_code TEXT, cycle_year INTEGER,
+                created_by_user_id INTEGER, rights_status TEXT
+            );
+            CREATE TABLE pyq_questions(
+                id INTEGER PRIMARY KEY, question_number TEXT, question_text TEXT,
+                options_json TEXT, topic_ids_json TEXT, page_number INTEGER,
+                document_id INTEGER, review_status TEXT
+            );
+            CREATE TABLE document_pages(
+                document_id INTEGER, page_number INTEGER, text_content TEXT, text_hash TEXT
+            );
+            INSERT INTO syllabus_sources VALUES(
+                'official','UPSC CSE syllabus','UPSC','https://upsc.gov.in/syllabus',2026,'official'
+            );
+            INSERT INTO syllabus_nodes VALUES(
+                'polity','upsc_cse','preliminary','GS-I','Fundamental Rights',
+                'Fundamental Rights and constitutional provisions of India.',
+                'GS-I syllabus section','official',1
+            );
+            INSERT INTO resource_documents VALUES(
+                10,'Private notes','https://example.invalid/notes','User upload',
+                'upsc_cse','mains','GS-II',2026,1,'user_provided'
+            );
+            INSERT INTO document_pages VALUES(
+                10,1,'The Constitution protects equality before law and fundamental rights.',
+                'private-page-hash'
+            );
+        """)
+    ensure_knowledge_schema(path)
+    first = rebuild_knowledge_index(path, 1)
+    second = rebuild_knowledge_index(path, 1)
+    assert first["chunk_count"] == second["chunk_count"]
+    assert second["source_counts"]["syllabus"] == 1
+    assert second["source_counts"]["document_pages"] == 1
+    owner_one = retrieve_knowledge(path, 1, "Fundamental Rights Constitution")
+    owner_two = retrieve_knowledge(path, 2, "Fundamental Rights Constitution")
+    assert any(item["source_type"] == "document_page" for item in owner_one)
+    assert not any(item["source_type"] == "document_page" for item in owner_two)
+    with sqlite3.connect(path) as db:
+        global_count = db.execute(
+            "SELECT COUNT(*) FROM knowledge_chunks WHERE owner_user_id IS NULL"
+        ).fetchone()[0]
+    rebuild_knowledge_index(path, 2)
+    with sqlite3.connect(path) as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM knowledge_chunks WHERE owner_user_id IS NULL"
+        ).fetchone()[0] == global_count
+
+
+def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATABASE_PATH", str(tmp_path / "api-knowledge.db"))
+    main.initialise_database()
+    main.ensure_planning_schema(main.DATABASE_PATH)
+    main.ensure_syllabus_schema(main.DATABASE_PATH)
+    main.seed_syllabus_catalog(main.DATABASE_PATH)
+    main.ensure_resource_schema(main.DATABASE_PATH)
+    main.ensure_stage2_schema(main.DATABASE_PATH)
+    main.ensure_document_pipeline_schema(main.DATABASE_PATH)
+    ensure_knowledge_schema(main.DATABASE_PATH)
+    client = TestClient(main.app)
+    assert client.post("/api/knowledge/index").status_code == 401
+    registered = client.post("/api/auth/register", json={
+        "email":"rag@example.com","display_name":"RAG Test","password":"safe-password-123"
+    })
+    assert registered.status_code == 201
+    indexed = client.post("/api/knowledge/index")
+    assert indexed.status_code == 200
+    assert indexed.json()["chunk_count"] > 0
+    search = client.post("/api/knowledge/search", json={
+        "question":"Fundamental Rights Constitution India",
+        "exam_id":"upsc_cse","stage":"preliminary"
+    })
+    assert search.status_code == 200
+    assert search.json()["count"] > 0
+    assert all(item["chunk_id"] and item["url"] for item in search.json()["items"])
+
+    async def no_provider(**kwargs):
+        raise main.AIProviderNotConfigured("No free provider configured")
+
+    monkeypatch.setattr(main, "generate_json", no_provider)
+    asked = client.post("/api/knowledge/ask", json={
+        "question":"Explain Fundamental Rights in the Indian Constitution.",
+        "exam_id":"upsc_cse","stage":"preliminary"
+    })
+    assert asked.status_code == 200
+    payload = asked.json()
+    assert payload["status"] == "retrieval_only"
+    assert payload["answer_mode"] == "source_extracts"
+    assert payload["citations"]
+    assert "no unsupported answer" in payload["answer"]
