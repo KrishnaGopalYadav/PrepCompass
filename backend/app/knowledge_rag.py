@@ -130,11 +130,11 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         old_ids = [row[0] for row in db.execute(
-            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?",
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id=?",
             (user_id,)).fetchall()]
         if old_ids:
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
-        db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?", (user_id,))
+        db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id=?", (user_id,))
         counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
