@@ -956,6 +956,7 @@ class MockCreateInput(BaseModel):
     duration_minutes: int = Field(ge=5, le=600)
     question_limit: int = Field(default=50, ge=1, le=200)
     minimum_questions: int = Field(default=1, ge=1, le=200)
+    paper_code: Optional[str] = Field(default=None, max_length=80)
 
 
 class MockResponseInput(BaseModel):
