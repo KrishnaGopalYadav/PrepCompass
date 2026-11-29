@@ -7,6 +7,9 @@ import {
   Activity,
   BookOpen,
   CalendarDays,
+  FileText,
+  ClipboardCheck,
+  GraduationCap,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +49,9 @@ const preparationLinks: NavigationItem[] = [
   { href: "/planner", label: "Exam planner", icon: CalendarDays },
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
+  { href: "/resources", label: "PYQ documents", icon: FileText },
+  { href: "/pyq-review", label: "Question review", icon: ClipboardCheck },
+  { href: "/assessments", label: "Mock assessments", icon: GraduationCap },
 ];
 
 const insightLinks: NavigationItem[] = [
