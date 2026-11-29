@@ -141,3 +141,5 @@ export const getAssessmentAttempt = (testId:number,attemptId:number) => request<
 export const saveAssessmentResponse = (attemptId:number,questionId:number,response:Record<string,unknown>|null) => request<{status:string}>("/api/assessments/attempts/"+attemptId+"/responses/"+questionId,{method:"PUT",body:JSON.stringify({response})});
 export const submitAssessment = (attemptId:number) => request<{id:number;status:string;score:number;correct_count:number;incorrect_count:number;unanswered_count:number;notice:string}>("/api/assessments/attempts/"+attemptId+"/submit",{method:"POST"});
 export const getAssessmentResult = (attemptId:number) => request<{attempt:AssessmentAttempt;questions:(AssessmentQuestion & {answer:Record<string,unknown>|null;answer_status:string;is_correct:number|null;marks_awarded:number|null})[];scoring_notice:string}>("/api/assessments/attempts/"+attemptId+"/result");
+
+export const suggestPyqTopics = (question_text:string) => request<{items:{topic_id:string;label:string;matched_terms:string[];confidence:number}[];method:string;notice:string}>("/api/resources/questions/suggest-topics",{method:"POST",body:JSON.stringify({question_text})});
