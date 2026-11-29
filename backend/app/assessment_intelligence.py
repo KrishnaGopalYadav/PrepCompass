@@ -72,7 +72,7 @@ def performance_analytics(database_path: str,user_id: int,exam_id: str|None=None
             JOIN pyq_questions q ON q.id=r.question_id WHERE {where} AND r.is_correct IS NOT NULL""",params).fetchall()
     topics=defaultdict(lambda:{"attempts":0,"correct":0,"seconds":[]})
     difficulty=defaultdict(lambda:{"attempts":0,"correct":0,"seconds":[]})
-    qtypes=defaultdict(lambda:{"attempts":0,"correct":0})
+    qtypes=defaultdict(lambda:{"attempts":0,"correct":0,"seconds":[]})
     for r in rows:
         try: ids=set(json.loads(r["topic_ids_json"] or "[]"))
         except (TypeError,ValueError): ids=set()
