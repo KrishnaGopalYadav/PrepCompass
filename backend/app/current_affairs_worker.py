@@ -21,6 +21,7 @@ def run_once():
  record_job(DB,"feed_poll",status,start,datetime.now(timezone.utc).isoformat(),total,new,";".join(errors))
  print(f"Current affairs poll {status}: {total} entries, {new} new",flush=True)
 if __name__=="__main__":
+ Path(DB).parent.mkdir(parents=True,exist_ok=True)
  ensure_current_affairs_schema(DB); signal.signal(signal.SIGTERM,stop); signal.signal(signal.SIGINT,stop)
  while running:
   run_once(); deadline=time.monotonic()+INTERVAL

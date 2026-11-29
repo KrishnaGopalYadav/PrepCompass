@@ -45,11 +45,17 @@ def ensure_current_affairs_schema(path):
 def _safe_url(url,host):
  p=urlparse(url); return p.scheme=="https" and p.hostname==host and not p.username and not p.password
 def _fetch(url):
+ chunks=bytearray()
  with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
-  r=c.get(url); r.raise_for_status()
-  if r.is_redirect: raise ValueError("Feed redirects are not followed; verify and update the curated URL.")
-  if len(r.content)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
-  return r.content
+  with c.stream("GET",url) as r:
+   if r.is_redirect: raise ValueError("Feed redirects are not followed; verify and update the curated URL.")
+   r.raise_for_status()
+   length=r.headers.get("content-length")
+   if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+   for chunk in r.iter_bytes():
+    chunks.extend(chunk)
+    if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+ return bytes(chunks)
 def _value(node,*names):
  for child in list(node):
   tag=child.tag.rsplit("}",1)[-1].lower()
