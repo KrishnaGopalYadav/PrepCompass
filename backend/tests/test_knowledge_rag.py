@@ -131,3 +131,16 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     assert payload["answer_mode"] == "source_extracts"
     assert payload["citations"]
     assert "no unsupported answer" in payload["answer"]
+
+    async def invented_citation(**kwargs):
+        return {"data":{"answer":"Unsupported answer","citation_chunk_ids":[999999],"insufficient_evidence":False},
+                "provider":"ollama","model":"test-model","response_id":"test"}
+    monkeypatch.setattr(main, "generate_json", invented_citation)
+    rejected = client.post("/api/knowledge/ask", json={
+        "question":"Explain Fundamental Rights in the Indian Constitution.",
+        "exam_id":"upsc_cse","stage":"preliminary"
+    })
+    assert rejected.status_code == 200
+    assert rejected.json()["answer_mode"] == "source_extracts"
+    assert rejected.json()["answer"] != "Unsupported answer"
+    assert all(item["chunk_id"] != 999999 for item in rejected.json()["citations"])
