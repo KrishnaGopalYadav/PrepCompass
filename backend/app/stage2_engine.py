@@ -59,6 +59,9 @@ def ensure_stage2_schema(database_path: str) -> None:
         attempt_columns = {row[1] for row in db.execute("PRAGMA table_info(mock_attempts)")}
         if "deadline_at" not in attempt_columns:
             db.execute("ALTER TABLE mock_attempts ADD COLUMN deadline_at TEXT")
+        test_columns = {row[1] for row in db.execute("PRAGMA table_info(mock_tests)")}
+        if "paper_code" not in test_columns:
+            db.execute("ALTER TABLE mock_tests ADD COLUMN paper_code TEXT")
         db.execute("CREATE INDEX IF NOT EXISTS idx_docs_exam_cycle ON resource_documents(exam_id, cycle_year, stage)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_questions_review ON pyq_questions(review_status, document_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_attempt_user ON mock_attempts(user_id, started_at)")
@@ -122,14 +125,15 @@ def create_mock(database_path, user_id, values):
         questions = db.execute("""SELECT q.id FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
             WHERE q.review_status='approved' AND d.exam_id=? AND d.stage=?
               AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
+              AND (? IS NULL OR d.paper_code=?)
             ORDER BY d.cycle_year DESC, q.id LIMIT ?""",
-            (values["exam_id"], values["stage"], user_id, values["question_limit"])).fetchall()
+            (values["exam_id"], values["stage"], user_id, values.get("paper_code"), values.get("paper_code"), values["question_limit"])).fetchall()
         if len(questions) < values["minimum_questions"]:
             raise ValueError("Not enough reviewed questions for the requested test")
         cur = db.execute("""INSERT INTO mock_tests(user_id,title,exam_id,stage,mode,status,duration_minutes,
-            question_count,created_at) VALUES(?,?,?,?,?,'published',?,?,?)""",
+            question_count,created_at,paper_code) VALUES(?,?,?,?,?,'published',?,?,?,?)""",
             (user_id, values["title"], values["exam_id"], values["stage"], "pyq",
-             values["duration_minutes"], len(questions), now_utc()))
+             values["duration_minutes"], len(questions), now_utc(), values.get("paper_code")))
         test_id = cur.lastrowid
         db.executemany("INSERT INTO mock_test_questions(test_id,question_id,position) VALUES(?,?,?)",
                        [(test_id, q[0], i + 1) for i, q in enumerate(questions)])
