@@ -39,6 +39,7 @@ from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
+from app.archive_backfill import archive_coverage_report
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1596,6 +1597,19 @@ def current_affairs_item_state(item_id:int,payload:CurrentAffairsStateInput,user
 @app.get("/api/current-affairs/jobs")
 def current_affairs_jobs(user=Depends(current_user)):
     return {"items":list_current_affairs_jobs(DATABASE_PATH)}
+
+
+@app.get("/api/current-affairs/archive-coverage")
+def current_affairs_archive_coverage(start_date: Optional[date] = None,
+                                     end_date: Optional[date] = None,
+                                     user=Depends(current_user)):
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(status_code=422, detail="Provide both start_date and end_date, or neither.")
+    end = end_date or date.today()
+    start = start_date or (end - timedelta(days=365))
+    if start > end or (end - start).days > 1100:
+        raise HTTPException(status_code=422, detail="Archive coverage range must be ordered and no longer than 1101 days.")
+    return archive_coverage_report(DATABASE_PATH, start, end)
 
 
 @app.get("/api/current-affairs/revision")
