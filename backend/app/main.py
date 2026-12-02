@@ -323,8 +323,12 @@ class StudySessionCreate(BaseModel):
 
 
 @app.get("/api/exams/references")
-def get_exam_reference_catalog(user=Depends(current_user)):
-    return exam_reference_report(DATABASE_PATH)
+def get_exam_reference_catalog(start_year: Optional[int] = None, end_year: Optional[int] = None,
+                               user=Depends(current_user)):
+    try:
+        return exam_reference_report(DATABASE_PATH, start_year, end_year)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/health")
