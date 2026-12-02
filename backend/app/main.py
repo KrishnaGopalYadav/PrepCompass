@@ -33,6 +33,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
+from app.semantic_rag import index_semantic_embeddings, semantic_status
 from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
 from app.exam_content import ensure_exam_content_schema, exam_reference_report
@@ -1606,6 +1607,10 @@ class KnowledgeAskInput(BaseModel):
     topic_ids: list[str] = Field(default_factory=list, max_length=20)
     limit: int = Field(default=6, ge=1, le=10)
 
+class KnowledgeSemanticIndexInput(BaseModel):
+    batch_size: int = Field(default=32, ge=1, le=128)
+
+
 
 
 # Stage 6: evidence-based PYQ trends, timed performance and Mains feedback.
@@ -1705,6 +1710,21 @@ def knowledge_index(user=Depends(current_user)):
     except sqlite3.OperationalError as exc:
         raise HTTPException(status_code=503, detail="Search index is unavailable. Check that SQLite FTS5 is enabled.") from exc
 
+@app.get("/api/knowledge/semantic-status")
+def knowledge_semantic_status(user=Depends(current_user)):
+    return semantic_status(DATABASE_PATH, user["id"])
+
+
+@app.post("/api/knowledge/semantic-index")
+def knowledge_semantic_index(payload: KnowledgeSemanticIndexInput, user=Depends(current_user)):
+    if not index_status(DATABASE_PATH, user["id"])["indexed"]:
+        raise HTTPException(status_code=409, detail="Build the lexical knowledge index before semantic indexing.")
+    try:
+        return index_semantic_embeddings(DATABASE_PATH, user["id"], batch_size=payload.batch_size)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Local Ollama embeddings are unavailable. Start Ollama and pull the configured embedding model.") from exc
+
+
 
 @app.post("/api/knowledge/search")
 def knowledge_search(payload: KnowledgeAskInput, user=Depends(current_user)):
@@ -1714,9 +1734,11 @@ def knowledge_search(payload: KnowledgeAskInput, user=Depends(current_user)):
     results = retrieve_knowledge(DATABASE_PATH, user["id"], payload.question,
                                  exam_id=payload.exam_id, stage=payload.stage,
                                  topic_ids=payload.topic_ids, limit=payload.limit)
+    semantic = semantic_status(DATABASE_PATH, user["id"])
     return {"items": citation_payload(results), "count": len(results),
-            "retrieval": "sqlite_fts5_lexical",
-            "notice": "Search results include curated syllabus records, human-approved PYQs and permitted document text. Review the source and locator before relying on an excerpt."}
+            "retrieval": "hybrid_lexical_semantic" if semantic["enabled"] else "sqlite_fts5_lexical",
+            "semantic_coverage": semantic["coverage_percent"],
+            "notice": "Search results use lexical retrieval and, when locally indexed, semantic similarity. Review the source and locator before relying on an excerpt."}
 
 
 @app.post("/api/knowledge/ask")
