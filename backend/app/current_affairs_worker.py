@@ -38,7 +38,11 @@ EDITION_SCHEDULER_ENABLED = os.getenv("CURRENT_AFFAIRS_EDITION_SCHEDULER_ENABLED
 }
 EDITION_RUN_HOUR = max(0, min(23, int(os.getenv("CURRENT_AFFAIRS_EDITION_RUN_HOUR", "6"))))
 EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SECONDS", "1800")))
-LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
+try:
+    LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
+except Exception:
+    # Minimal container images may omit the IANA timezone database.
+    LOCAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
 running = True
 
 
