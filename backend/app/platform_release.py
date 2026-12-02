@@ -24,4 +24,3 @@ def release_metadata():
             "windows": "signed_desktop_release",
         },
     }
-}
