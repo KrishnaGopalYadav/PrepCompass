@@ -1,6 +1,7 @@
 """Stage 6: PYQ trends, timed performance and formative Mains feedback."""
 from __future__ import annotations
-import json, sqlite3
+import json
+from app import db as sqlite3
 from collections import defaultdict
 from datetime import datetime
 

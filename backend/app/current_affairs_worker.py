@@ -3,7 +3,7 @@ import os,signal,time
 from datetime import datetime,timezone
 from pathlib import Path
 from app.current_affairs import ensure_current_affairs_schema,list_sources,ingest_source,record_job
-DB=os.getenv("DATABASE_PATH",str(Path(__file__).resolve().parents[1]/"data"/"prepcompass.db"))
+DB=os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH",str(Path(__file__).resolve().parents[1]/"data"/"prepcompass.db"))
 INTERVAL=max(900,int(os.getenv("CURRENT_AFFAIRS_POLL_SECONDS","21600")))
 running=True
 def stop(*_):

@@ -1,7 +1,7 @@
 """Objective study analytics and diagnostic-history persistence."""
 
 import json
-import sqlite3
+from app import db as sqlite3
 from datetime import date, timedelta
 
 

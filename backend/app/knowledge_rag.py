@@ -7,7 +7,7 @@ deferred: this first RAG milestone is rebuildable and works without paid service
 import hashlib
 import json
 import re
-import sqlite3
+from app import db as sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -74,9 +74,13 @@ def ensure_knowledge_schema(database_path: str) -> None:
             status TEXT NOT NULL,
             created_at TEXT NOT NULL
         )""")
-        db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
-            title, text_content, tokenize='unicode61 remove_diacritics 2'
-        )""")
+        if not getattr(db, "is_postgres", False):
+            db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+                title, text_content, tokenize='unicode61 remove_diacritics 2'
+            )""")
+        else:
+            db.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_search_gin ON knowledge_chunks
+                USING GIN (to_tsvector('simple', coalesce(title,' ') || ' ' || coalesce(text_content,' ')))""")
         db.commit()
 
 
@@ -119,7 +123,7 @@ def _add_chunks(db: sqlite3.Connection, *, owner_user_id: int | None, source_typ
             (owner_user_id, source_type, f"{source_key}:{index}", title, source_label,
              source_url, exam_id, stage, paper_code, cycle_year,
              json.dumps(topic_ids or []), page_number, section_locator, part, digest, utc_now()))
-        if cur.rowcount:
+        if cur.rowcount and not getattr(db, "is_postgres", False):
             chunk_id = cur.lastrowid
             db.execute("INSERT INTO knowledge_chunks_fts(rowid,title,text_content) VALUES(?,?,?)",
                        (chunk_id, title, part))
@@ -136,12 +140,12 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         old_ids = [row[0] for row in db.execute(
             "SELECT id FROM knowledge_chunks WHERE owner_user_id=?",
             (user_id,)).fetchall()]
-        if old_ids:
+        if old_ids and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
         db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id=?", (user_id,))
         # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
         stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
-        if stale_ca:
+        if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
         counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0}
@@ -263,10 +267,21 @@ def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id:
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
         try:
-            rows = db.execute(f"""SELECT k.*,bm25(knowledge_chunks_fts,2.0,1.0) AS rank
-                FROM knowledge_chunks_fts f JOIN knowledge_chunks k ON k.id=f.rowid
-                WHERE knowledge_chunks_fts MATCH ? AND {where}
-                ORDER BY rank LIMIT 60""", params).fetchall()
+            if getattr(db, "is_postgres", False):
+                pg_where = " AND ".join(clauses)
+                pg_params = [user_id]
+                if exam_id: pg_params.append(exam_id)
+                if stage: pg_params.append(stage)
+                pg_params.extend([query, query])
+                rows = db.execute(f"""SELECT k.*,ts_rank(to_tsvector('simple',coalesce(k.title,' ')||' '||coalesce(k.text_content,' ')),plainto_tsquery('simple',?)) AS rank
+                    FROM knowledge_chunks k WHERE {pg_where}
+                    AND to_tsvector('simple',coalesce(k.title,' ')||' '||coalesce(k.text_content,' ')) @@ plainto_tsquery('simple',?)
+                    ORDER BY rank DESC LIMIT 60""", pg_params).fetchall()
+            else:
+                rows = db.execute(f"""SELECT k.*,bm25(knowledge_chunks_fts,2.0,1.0) AS rank
+                    FROM knowledge_chunks_fts f JOIN knowledge_chunks k ON k.id=f.rowid
+                    WHERE knowledge_chunks_fts MATCH ? AND {where}
+                    ORDER BY rank LIMIT 60""", params).fetchall()
         except sqlite3.OperationalError:
             return []
     query_set = set(terms)

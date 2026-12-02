@@ -3,7 +3,7 @@
 Only syllabus headings represented in the cited examination documents are seeded here.
 The catalogue is cycle-specific; a past-cycle source is never silently promoted to 2028.
 """
-import sqlite3
+from app import db as sqlite3
 from datetime import datetime, timezone
 
 SOURCES = [

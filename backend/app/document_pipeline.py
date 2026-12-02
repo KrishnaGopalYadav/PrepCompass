@@ -5,7 +5,7 @@ Extraction is intentionally heuristic: every candidate remains pending human rev
 import hashlib
 import json
 import re
-import sqlite3
+from app import db as sqlite3
 from pathlib import Path
 from typing import Any
 
