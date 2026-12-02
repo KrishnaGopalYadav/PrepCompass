@@ -5,7 +5,7 @@ import {Check,ExternalLink,Newspaper,RefreshCw,ShieldCheck,X,Bookmark,BookOpen,F
 import AppShell from "@/components/AppShell";
 import {getCurrentUser,getCurrentAffairsSources,getCurrentAffairsItems,discoverCurrentAffairsSource,reviewCurrentAffairsItem,
  suggestCurrentAffairsMapping,confirmCurrentAffairsMapping,generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
- updateCurrentAffairsState,getCurrentAffairsEdition,getCurrentAffairsRevision,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
+ updateCurrentAffairsState,getCurrentAffairsEdition,getCurrentAffairsRevision,getCurrentAffairsArchiveCoverage,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
 
 const EXAMS=[["upsc_cse","UPSC CSE"],["upsc_ifos","UPSC IFoS"],["uppsc_pcs","UPPCS PCS"],["uppsc_acf_rfo","UPPSC ACF/RFO"]];
 function localDateString(value=new Date()){const y=value.getFullYear(),m=String(value.getMonth()+1).padStart(2,"0"),d=String(value.getDate()).padStart(2,"0");return [y,m,d].join("-")}
@@ -15,13 +15,13 @@ export default function CurrentAffairsPage(){
  const [user,setUser]=useState<User|null>(null),[sources,setSources]=useState<CurrentAffairsSource[]>([]);
  const [filterStart,setFilterStart]=useState(""),[filterEnd,setFilterEnd]=useState(""),[filterExam,setFilterExam]=useState("");
  const [pending,setPending]=useState<CurrentAffairsItem[]>([]),[approved,setApproved]=useState<CurrentAffairsItem[]>([]);
- const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]),[revision,setRevision]=useState<any[]>([]);
+ const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]),[revision,setRevision]=useState<any[]>([]),[archiveCoverage,setArchiveCoverage]=useState<any[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [exam,setExam]=useState("upsc_cse"),[kind,setKind]=useState("daily"),[start,setStart]=useState(today),[end,setEnd]=useState(today);
  const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null),[mapping,setMapping]=useState<{id:number;exam_ids:string[];topic_ids:string[]}|null>(null);
  async function refresh(filters:{start_date?:string;end_date?:string;exam_id?:string}={start_date:filterStart,end_date:filterEnd,exam_id:filterExam}){
-  const [s,p,a,e,j,v]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review",300,filters),getCurrentAffairsItems("approved",500,filters),getCurrentAffairsEditions(),getCurrentAffairsJobs(),getCurrentAffairsRevision()]);
-  setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);setRevision(v.items);
+  const [s,p,a,e,j,v,c]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review",300,filters),getCurrentAffairsItems("approved",500,filters),getCurrentAffairsEditions(),getCurrentAffairsJobs(),getCurrentAffairsRevision(),getCurrentAffairsArchiveCoverage()]);
+  setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);setRevision(v.items);setArchiveCoverage(c.sources||[]);
  }
  useEffect(()=>{getCurrentUser().then(async u=>{setUser(u);try{await refresh()}catch(e){setError(e instanceof Error?e.message:"Unable to load current affairs.")}}).catch(()=>router.replace("/login"))},[router]);
  async function act(fn:()=>Promise<any>,message?:string){setBusy(true);setError("");setNotice("");try{const result=await fn();await refresh();if(message)setNotice(message);return result}catch(e){setError(e instanceof Error?e.message:"Operation failed.");return null}finally{setBusy(false)}}
@@ -94,6 +94,16 @@ export default function CurrentAffairsPage(){
    <div className="pc-settings-heading"><span className="pc-action-icon"><FileText size={19}/></span><div><h2>Edition archive and automation history</h2><p>Saved, versioned editions and feed polling results.</p></div></div>
    <h3>Saved editions</h3>{editions.length===0?<p className="pc-stat-note">No editions generated yet.</p>:editions.map(e=><div key={e.id} style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderBottom:"1px solid var(--pc-line)"}}><div><b>{e.title}</b><p className="pc-stat-note">{e.edition_type} · {e.exam_id} · {e.period_start}–{e.period_end} · {e.source_count} sources</p></div><button className="pc-secondary" onClick={()=>openEdition(e.id)}>Open</button></div>)}
    <h3 style={{marginTop:18}}>Recent feed jobs</h3>{jobs.slice(0,8).map(j=><p className="pc-stat-note" key={j.id}>{j.started_at} · {j.status} · {j.new_item_count} new · {j.error||"No errors"}</p>)}
+   <h3 style={{marginTop:22}}>Historical archive coverage</h3>
+   <p className="pc-stat-note">Rolling 12-month source checks. “Checked empty” means no dated links were found; it does not prove that the publisher had no releases. All discoveries remain pending editorial review.</p>
+   {archiveCoverage.length===0?<p className="pc-stat-note">No archive coverage has been recorded yet. The worker records this after its first scheduled archive scan.</p>:archiveCoverage.map((source:any)=><article key={source.source_key} style={{borderTop:"1px solid var(--pc-line)",padding:"12px 0"}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}><b>{source.name}</b><span className="pc-status-pill">{source.months_checked}/{source.months_expected} months checked · {source.records_found_months} with records</span></div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(105px,1fr))",gap:6,marginTop:10}}>
+     {(source.months||[]).map((month:any)=><div key={month.month_key} title={month.error||month.status} style={{border:"1px solid var(--pc-line)",borderRadius:8,padding:"7px",fontSize:12}}>
+      <b>{month.month_key}</b><div style={{color:"var(--pc-muted)",marginTop:3}}>{month.status==="records_found"?month.discovered_count+" found":month.status==="checked_empty"?"Checked · empty":month.status==="failed"?"Failed":"Not checked"}</div>
+     </div>)}
+    </div>
+   </article>)}
   </section>
   {error&&<div className="pc-alert" style={{marginTop:16}}>{error}</div>}{notice&&<div className="pc-alert" style={{marginTop:16}}>{notice}</div>}
  </AppShell>
