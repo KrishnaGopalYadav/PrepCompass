@@ -115,7 +115,7 @@ def list_sources(database_path: str, source_type: str | None = None, exam_query:
             query += " AND source_type=?"
             params.append(source_type)
         if exam_query:
-            query += " AND (exam_scope LIKE ? OR exam_scope LIKE '%GS%')"
+            query += " AND (exam_scope LIKE ? OR exam_scope LIKE '%%GS%%')"
             scope_aliases = {"upsc_cse": "CSE", "upsc_ifos": "IFoS", "uppsc_pcs": "PCS", "uppsc_acf_rfo": "ACF/RFO"}
             params.append(f"%{scope_aliases.get(exam_query, exam_query)}%")
         query += " ORDER BY authority_level, source_type, title"
