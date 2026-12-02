@@ -56,6 +56,17 @@ def ensure_exam_content_schema(path):
              (exam_id,2026,"prelims","GS-I","Civil Services (Preliminary) Examination 2026 — General Studies Paper I","https://upsc.gov.in/uploads/2026/07/QP_CSP_2026_GENERAL_STUDIES_PAPER-I_25052026.pdf","official_archive_link","Official UPSC PDF; the IFoS preliminary stage is common with CSE."),
              (exam_id,2026,"prelims","GS-II","Civil Services (Preliminary) Examination 2026 — General Studies Paper II","https://upsc.gov.in/uploads/2026/07/QP_CSP_2026_GENERAL_STUDIES_PAPER-II_25052026.pdf","official_archive_link","Official UPSC PDF; common preliminary paper for CSE and IFoS.")
             ])
+        # Direct UPSC PDFs for the 2025 CSE Mains GS and Essay papers.
+        cse_2025_mains=[
+         ("GS-I","Civil Services (Main) Examination 2025 — General Studies Paper I","https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-i-1-1.pdf"),
+         ("GS-II","Civil Services (Main) Examination 2025 — General Studies Paper II","https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-ii-1-1.pdf"),
+         ("GS-III","Civil Services (Main) Examination 2025 — General Studies Paper III","https://upsc.gov.in/uploads/2026/07/general-studies-paper-iii-9.pdf"),
+         ("GS-IV","Civil Services (Main) Examination 2025 — General Studies Paper IV","https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-iv-9.pdf"),
+         ("Essay","Civil Services (Main) Examination 2025 — Essay","https://www.upsc.gov.in/uploads/2026/07/essay-9.pdf"),
+        ]
+        for code,title,url in cse_2025_mains:
+            paper_rows.append(("upsc_cse",2025,"mains",code,title,url,"official_archive_link",
+                               "Direct official UPSC PDF; paper title and document code checked against the published paper."))
         # UPPSC 2025 PCS papers are exact View/Download targets from its official archive.
         uppsc_links=[
          ("GS-I","https://uppsc.pariksha.nic.in/Open_PDF.aspx?I4PnQ0tBagl6lUEN3gefMeEOcXX5fXRQ="),
@@ -93,6 +104,11 @@ def ensure_exam_content_schema(path):
                 db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
                     (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status,notes)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(exam_id,2026,"prelims",code,title,200,120,code=="GS-II","one-third of marks assigned to the question",url,"official_paper_verified","IFoS uses the common Civil Services Preliminary screening examination."))
+        for code,title,url in cse_2025_mains:
+            db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
+                (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,source_url,verification_status,notes)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",("upsc_cse",2025,"mains",code,title,250,180,False,url,
+                "official_paper_verified","Official UPSC 2025 Civil Services Main paper; three-hour, 250-mark paper."))
         for code,url in uppsc_links:
             stage="mains" if code.startswith("GS-") else "prelims"
             db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
