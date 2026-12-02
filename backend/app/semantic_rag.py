@@ -51,8 +51,8 @@ def index_semantic_embeddings(path,user_id,batch_size=32,embedder=None):
         db.row_factory=sqlite3.Row
         rows=db.execute("""SELECT k.id,k.title,k.text_content FROM knowledge_chunks k
             LEFT JOIN knowledge_embeddings e ON e.chunk_id=k.id
-            WHERE (k.owner_user_id IS NULL OR k.owner_user_id=?) AND e.chunk_id IS NULL
-            ORDER BY k.id LIMIT 5000""",(user_id,)).fetchall()
+            WHERE (k.owner_user_id IS NULL OR k.owner_user_id=?) AND (e.chunk_id IS NULL OR e.model<>?)
+            ORDER BY k.id LIMIT 5000""",(user_id,model)).fetchall()
     count=0
     for offset in range(0,len(rows),batch_size):
         batch=rows[offset:offset+batch_size]
@@ -67,7 +67,7 @@ def index_semantic_embeddings(path,user_id,batch_size=32,embedder=None):
     with sqlite3.connect(path) as db:
         total=db.execute("SELECT COUNT(*) FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?",(user_id,)).fetchone()[0]
         done=db.execute("""SELECT COUNT(*) FROM knowledge_embeddings e JOIN knowledge_chunks k ON k.id=e.chunk_id
-            WHERE k.owner_user_id IS NULL OR k.owner_user_id=?""",(user_id,)).fetchone()[0]
+            WHERE (k.owner_user_id IS NULL OR k.owner_user_id=?) AND e.model=?""",(user_id,model)).fetchone()[0]
     return {"embedded_now":count,"semantic_embedded_chunks":done,"accessible_chunks":total,
             "remaining":max(0,total-done),"model":model}
 
@@ -80,7 +80,7 @@ def semantic_retrieve(path,user_id,query,exam_id=None,stage=None,limit=20,embedd
         if stage: clauses.append("k.stage=?"); params.append(stage)
         where=" AND ".join(clauses)
         rows=db.execute(f"""SELECT k.*,e.embedding_json FROM knowledge_embeddings e
-            JOIN knowledge_chunks k ON k.id=e.chunk_id WHERE {where}""",params).fetchall()
+            JOIN knowledge_chunks k ON k.id=e.chunk_id WHERE e.model=? AND {where}""",[os.getenv("OLLAMA_EMBEDDING_MODEL","nomic-embed-text")]+params).fetchall()
     if not rows: return []
     embed=embedder or ollama_embed
     query_vector=_validate(embed([query]),1)[0]
@@ -108,7 +108,7 @@ def semantic_status(path,user_id):
     with sqlite3.connect(path) as db:
         total=db.execute("SELECT COUNT(*) FROM knowledge_chunks WHERE owner_user_id IS NULL OR owner_user_id=?",(user_id,)).fetchone()[0]
         done=db.execute("""SELECT COUNT(*) FROM knowledge_embeddings e JOIN knowledge_chunks k ON k.id=e.chunk_id
-            WHERE k.owner_user_id IS NULL OR k.owner_user_id=?""",(user_id,)).fetchone()[0]
+            WHERE (k.owner_user_id IS NULL OR k.owner_user_id=?) AND e.model=?""",(user_id,os.getenv("OLLAMA_EMBEDDING_MODEL","nomic-embed-text"))).fetchone()[0]
     return {"enabled":done>0,"semantic_embedded_chunks":done,"accessible_chunks":total,
             "coverage_percent":round(done*100/total,1) if total else 0,
             "model":os.getenv("OLLAMA_EMBEDDING_MODEL","nomic-embed-text")}
