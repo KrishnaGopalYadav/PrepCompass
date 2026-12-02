@@ -20,7 +20,7 @@ def test_report_distinguishes_unregistered_from_verified_cycles(tmp_path):
     assert next(x for x in cse["cycles"] if x["cycle_year"]==2026)["verified_papers"] == 2
     cse_2025 = next(x for x in cse["cycles"] if x["cycle_year"]==2025)
     assert cse_2025["status"] == "verified"
-    assert cse_2025["registered_papers"] == 5
+    assert cse_2025["registered_papers"] == 6
     assert cse_2025["verified_papers"] == 5
     assert next(x for x in cse["cycles"] if x["cycle_year"]==2024)["status"] == "not_registered"
     acf=next(x for x in report["paper_coverage"] if x["exam_id"]=="uppsc_acf_rfo")
