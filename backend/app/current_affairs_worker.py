@@ -5,12 +5,14 @@ safe to restart: both ingestion paths are idempotent and record job outcomes.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
@@ -19,6 +21,7 @@ from app.current_affairs import (
     ingest_source,
     list_sources,
     record_job,
+    approved_items_for_period,
 )
 
 DATABASE = os.getenv("DATABASE_URL") or os.getenv(
@@ -30,6 +33,16 @@ ARCHIVE_MONTHS = max(1, min(36, int(os.getenv("CURRENT_AFFAIRS_ARCHIVE_MONTHS", 
 ARCHIVE_ENABLED = os.getenv("CURRENT_AFFAIRS_ARCHIVE_BACKFILL_ENABLED", "true").lower() in {
     "1", "true", "yes", "on"
 }
+EDITION_SCHEDULER_ENABLED = os.getenv("CURRENT_AFFAIRS_EDITION_SCHEDULER_ENABLED", "true").lower() in {
+    "1", "true", "yes", "on"
+}
+EDITION_RUN_HOUR = max(0, min(23, int(os.getenv("CURRENT_AFFAIRS_EDITION_RUN_HOUR", "6"))))
+EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SECONDS", "1800")))
+try:
+    LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
+except Exception:
+    # Minimal container images may omit the IANA timezone database.
+    LOCAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
 running = True
 
 
@@ -47,7 +60,7 @@ def archive_window(today: date, months: int = ARCHIVE_MONTHS) -> tuple[date, dat
     next_month_index = year * 12 + month_zero + 1
     next_year, next_month_zero = divmod(next_month_index, 12)
     first_next_month = date(next_year, next_month_zero + 1, 1)
-    last_day = (first_next_month - __import__("datetime").timedelta(days=1)).day
+    last_day = (first_next_month - timedelta(days=1)).day
     start = date(year, month, min(today.day, last_day))
     return start, today
 
@@ -120,6 +133,100 @@ def run_archive_poll(
                 "discovered": 0, "inserted": 0, "sources": [], "error": type(exc).__name__}
 
 
+def scheduled_edition_periods(today: date) -> list[tuple[str, date, date]]:
+    """Return recent daily catch-up days plus the latest completed week/month."""
+    periods = []
+    for offset in range(1, 4):
+        day = today - timedelta(days=offset)
+        periods.append(("daily", day, day))
+    this_monday = today - timedelta(days=today.weekday())
+    last_sunday = this_monday - timedelta(days=1)
+    last_monday = last_sunday - timedelta(days=6)
+    periods.append(("weekly", last_monday, last_sunday))
+    first_this_month = today.replace(day=1)
+    last_month_end = first_this_month - timedelta(days=1)
+    periods.append(("monthly", last_month_end.replace(day=1), last_month_end))
+    return periods
+
+
+def _default_generate_edition(user_id: int, exam_id: str, edition_type: str,
+                              period_start: date, period_end: date):
+    async def _generate():
+        # Reuse the same citation validation and persistence path as user-triggered editions.
+        from app.main import CurrentAffairsEditionInput, current_affairs_generate_edition
+        payload = CurrentAffairsEditionInput(
+            edition_type=edition_type, exam_id=exam_id,
+            period_start=period_start, period_end=period_end,
+        )
+        return await current_affairs_generate_edition(payload, {"id": user_id})
+    return asyncio.run(_generate())
+
+
+def run_scheduled_editions(
+    database_path: str = DATABASE,
+    now: datetime | None = None,
+    generate_fn: Callable | None = None,
+    approved_items_fn: Callable | None = None,
+    record_fn: Callable | None = None,
+) -> dict:
+    """Generate source-grounded daily/weekly/monthly editions for each user's target exams.
+
+    Repeated runs are safe: existing user/exam/type/period editions are skipped. Missing
+    approved sources are skipped; provider or validation failures are recorded and retried
+    on the next scheduler interval.
+    """
+    local_now = now or datetime.now(LOCAL_TIMEZONE)
+    if local_now.tzinfo is None:
+        local_now = local_now.replace(tzinfo=LOCAL_TIMEZONE)
+    started = datetime.now(timezone.utc).isoformat()
+    generate = generate_fn or _default_generate_edition
+    has_items = approved_items_fn or approved_items_for_period
+    save_job = record_fn or record_job
+    try:
+        with sqlite3.connect(database_path) as db:
+            targets = db.execute(
+                "SELECT user_id,exam_id FROM candidate_exam_targets ORDER BY user_id,priority,exam_id"
+            ).fetchall()
+    except Exception as exc:
+        save_job(database_path, "scheduled_editions", "failed", started,
+                 datetime.now(timezone.utc).isoformat(), 0, 0, type(exc).__name__ + ": " + str(exc)[:250])
+        return {"status": "failed", "attempted": 0, "generated": 0, "skipped": 0, "errors": [type(exc).__name__]}
+
+    attempted = generated = skipped = 0
+    errors = []
+    periods = scheduled_edition_periods(local_now.date())
+    for target in targets:
+        user_id, exam_id = int(target[0]), str(target[1])
+        for edition_type, period_start, period_end in periods:
+            with sqlite3.connect(database_path) as db:
+                existing = db.execute("""SELECT 1 FROM current_affairs_editions
+                    WHERE user_id=? AND exam_id=? AND edition_type=? AND period_start=? AND period_end=? LIMIT 1""",
+                    (user_id, exam_id, edition_type, period_start.isoformat(), period_end.isoformat())).fetchone()
+            if existing:
+                skipped += 1
+                continue
+            try:
+                sources = has_items(database_path, period_start.isoformat(), period_end.isoformat(), exam_id)
+                if not sources:
+                    skipped += 1
+                    continue
+                attempted += 1
+                generate(user_id, exam_id, edition_type, period_start, period_end)
+                generated += 1
+            except Exception as exc:
+                errors.append(f"user={user_id} exam={exam_id} type={edition_type} {type(exc).__name__}: {str(exc)[:180]}")
+    status = "completed_with_warnings" if errors else "completed"
+    # Avoid filling the job history with repeated no-source checks; actual attempts
+    # and provider/validation failures are persisted.
+    if attempted or errors:
+        save_job(database_path, "scheduled_editions", status, started,
+                 datetime.now(timezone.utc).isoformat(), attempted, generated, "; ".join(errors)[:1500])
+    result = {"status": status, "attempted": attempted, "generated": generated,
+              "skipped": skipped, "errors": errors}
+    print(f"Scheduled GS editions {status}: {generated} generated, {skipped} skipped, {len(errors)} errors", flush=True)
+    return result
+
+
 def main():
     global DATABASE
     if not DATABASE.startswith(("postgres://", "postgresql://")):
@@ -131,6 +238,7 @@ def main():
     run_feed_poll()
     next_archive = 0.0
     next_feed = time.monotonic() + FEED_INTERVAL
+    next_editions = 0.0
     while running:
         now = time.monotonic()
         if ARCHIVE_ENABLED and now >= next_archive:
@@ -144,6 +252,10 @@ def main():
         if now >= next_feed:
             run_feed_poll()
             next_feed = time.monotonic() + FEED_INTERVAL
+        local_now = datetime.now(LOCAL_TIMEZONE)
+        if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
+            run_scheduled_editions(DATABASE, local_now)
+            next_editions = time.monotonic() + EDITION_RETRY_SECONDS
         time.sleep(5)
 
 
