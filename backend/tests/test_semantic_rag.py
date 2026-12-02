@@ -33,7 +33,7 @@ def test_semantic_index_and_retrieval_are_account_scoped(tmp_path):
     _db(path)
 
     def fake_embedder(texts):
-        return [[1.0, 0.0] if ("rights" in text.lower() or "liberties" in text.lower()) else [0.0, 1.0]
+        return [[1.0, 0.0] if ("rights" in text.lower() or "liberties" in text.lower() or "freedoms" in text.lower()) else [0.0, 1.0]
                 for text in texts]
 
     indexed = index_semantic_embeddings(path, 1, embedder=fake_embedder)
