@@ -33,7 +33,7 @@ def parse_date(text):
 
 class ArchiveLinks(HTMLParser):
     def __init__(self,base):
-        super().__init__(); self.base=base; self.rows=[]; self.current=[]; self.anchor=None
+        super().__init__(); self.base=base; self.rows=[]; self.current=None; self.anchor=None
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         if tag.lower() in ("tr","li","article"): self.current=[]
@@ -42,7 +42,7 @@ class ArchiveLinks(HTMLParser):
         t=clean_text(data,1000)
         if not t:return
         if self.anchor is not None:self.anchor[1]+=(" "+t)
-        if self.current:self.current.append(t)
+        if self.current is not None:self.current.append(t)
     def handle_endtag(self,tag):
         if tag.lower()=="a" and self.anchor:
             href,title=self.anchor; self.anchor=None
