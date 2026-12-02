@@ -254,7 +254,7 @@ def _query_terms(query: str) -> list[str]:
 
 def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id: str | None = None,
                        stage: str | None = None, topic_ids: list[str] | None = None,
-                       limit: int = 6) -> list[dict[str, Any]]:
+                       limit: int = 6, embedder=None) -> list[dict[str, Any]]:
     terms = _query_terms(query)
     if not terms:
         return []
@@ -309,7 +309,7 @@ def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id:
     # Merge optional local semantic results with lexical FTS results. If Ollama is
     # unavailable, preserve the lexical result rather than failing the assistant.
     try:
-        semantic = semantic_retrieve(database_path, user_id, query, exam_id, stage, limit=20)
+        semantic = semantic_retrieve(database_path, user_id, query, exam_id, stage, limit=20, embedder=embedder)
     except Exception:
         semantic = []
     by_id = {int(item["id"]): item for item in results}
@@ -334,4 +334,5 @@ def citation_payload(chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         "cycle_year": item["cycle_year"], "page_number": item["page_number"],
         "locator": item["section_locator"], "excerpt": item["text_content"][:700],
         "relevance": item["relevance"],
+        "retrieval_method": item.get("retrieval_method", "lexical"),
     } for item in chunks]
