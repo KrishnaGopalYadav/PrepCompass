@@ -102,6 +102,7 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     ensure_knowledge_schema(main.DATABASE_PATH)
     client = TestClient(main.app)
     assert client.post("/api/knowledge/index").status_code == 401
+    assert client.post("/api/knowledge/semantic-index", json={}).status_code == 401
     registered = client.post("/api/auth/register", json={
         "email":"rag@example.com","display_name":"RAG Test","password":"safe-password-123"
     })
@@ -109,6 +110,15 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     indexed = client.post("/api/knowledge/index")
     assert indexed.status_code == 200
     assert indexed.json()["chunk_count"] > 0
+
+    monkeypatch.setattr(main, "index_semantic_embeddings", lambda path, user_id, batch_size=32: {
+        "embedded_now": 1, "semantic_embedded_chunks": 1, "accessible_chunks": 1,
+        "remaining": 0, "model": "test-embedding"
+    })
+    semantic = client.post("/api/knowledge/semantic-index", json={"batch_size": 8})
+    assert semantic.status_code == 200
+    assert semantic.json()["model"] == "test-embedding"
+    assert client.get("/api/knowledge/semantic-status").status_code == 200
     search = client.post("/api/knowledge/search", json={
         "question":"Fundamental Rights Constitution India",
         "exam_id":"upsc_cse","stage":"preliminary"
