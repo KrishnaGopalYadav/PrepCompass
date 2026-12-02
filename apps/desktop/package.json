@@ -1,0 +1,21 @@
+{
+  "name": "prepcompass-desktop",
+  "private": true,
+  "version": "0.3.0",
+  "description": "PrepCompass macOS and Windows desktop shell",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.8.0",
+    "@tauri-apps/plugin-process": "^2.3.0",
+    "@tauri-apps/plugin-updater": "^2.9.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.0",
+    "typescript": "^5.7.2"
+  }
+}
