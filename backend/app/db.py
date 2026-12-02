@@ -56,7 +56,7 @@ class PgConnection:
         if m:
             return ("SELECT (ordinal_position-1) AS cid,column_name AS name,data_type AS type,"
                     "CASE WHEN is_nullable='NO' THEN 1 ELSE 0 END AS is_not_null,column_default AS dflt_value,"
-                    "CASE WHEN column_default LIKE 'nextval%' THEN 1 ELSE 0 END AS pk "
+                    "CASE WHEN column_default LIKE 'nextval%%' THEN 1 ELSE 0 END AS pk "
                     "FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s "
                     "ORDER BY ordinal_position",(m.group(1).strip('" '),))
         sql=re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT","BIGSERIAL PRIMARY KEY",sql,flags=re.I)

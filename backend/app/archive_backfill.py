@@ -89,7 +89,7 @@ def backfill(path,start,end,source_keys=None,fetcher=None):
             with sqlite3.connect(path) as db:
                 for item in links:
                     months.add(item["published_at"][:7])
-                    digest=hashlib.sha256((item["title"]+"\\n"+item["url"]).encode()).hexdigest()
+                    digest=hashlib.sha256((item["title"]+"\n"+item["url"]).encode()).hexdigest()
                     if db.execute("SELECT id FROM current_affairs_items WHERE canonical_url=? OR content_hash=? LIMIT 1",(item["url"],digest)).fetchone():
                         continue
                     cur=db.execute("""INSERT OR IGNORE INTO current_affairs_items

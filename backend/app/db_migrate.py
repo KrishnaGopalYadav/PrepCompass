@@ -45,7 +45,7 @@ def migrate(source_path: str,target_url: str):
                             [tuple(row[column] for column in cols) for row in rows])
             copied[table]=len(rows)
         serials=dst.execute("""SELECT table_name,column_name FROM information_schema.columns
-            WHERE table_schema=current_schema() AND column_default LIKE 'nextval%'""").fetchall()
+            WHERE table_schema=current_schema() AND column_default LIKE 'nextval%%'""").fetchall()
         for row in serials:
             table,column=row[0],row[1]
             dst.execute("SELECT setval(pg_get_serial_sequence(%s,%s),GREATEST(COALESCE((SELECT MAX("+column+") FROM "+table+"),1),1),(SELECT COUNT(*)>0 FROM "+table+"))",(table,column))
