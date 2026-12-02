@@ -163,6 +163,10 @@ export type KnowledgeStatus = {indexed:boolean;indexed_at:string|null;chunk_coun
 export type KnowledgeCitation = {chunk_id:number;source_type:string;title:string;source:string;url:string;exam_id:string|null;stage:string|null;paper_code:string|null;cycle_year:number|null;page_number:number|null;locator:string;excerpt:string;relevance:number};
 export type KnowledgeAskResult = {status:string;answer:string;answer_mode:string;citations:KnowledgeCitation[];provider:string|null;model:string|null;retrieval?:string;notice?:string};
 export const getKnowledgeStatus = () => request<KnowledgeStatus>("/api/knowledge/status");
+export type KnowledgeSemanticStatus = {enabled:boolean;semantic_embedded_chunks:number;accessible_chunks:number;coverage_percent:number;model:string};
+export const getKnowledgeSemanticStatus = () => request<KnowledgeSemanticStatus>("/api/knowledge/semantic-status");
+export const buildKnowledgeSemanticIndex = (batch_size=32) => request<{embedded_now:number;semantic_embedded_chunks:number;accessible_chunks:number;remaining:number;model:string}>("/api/knowledge/semantic-index",{method:"POST",body:JSON.stringify({batch_size})});
+
 export const rebuildKnowledgeIndex = () => request<{indexed_at:string;chunk_count:number;source_counts:Record<string,number>}>("/api/knowledge/index",{method:"POST"});
 export const askKnowledge = (payload:{question:string;exam_id?:string;stage?:string;limit?:number}) => request<KnowledgeAskResult>("/api/knowledge/ask",{method:"POST",body:JSON.stringify(payload)});
 export const searchKnowledge = (payload:{question:string;exam_id?:string;stage?:string;limit?:number}) => request<{items:KnowledgeCitation[];count:number;notice:string}>("/api/knowledge/search",{method:"POST",body:JSON.stringify(payload)});
