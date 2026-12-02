@@ -73,7 +73,59 @@ def _fetch_archive(url):
     response.raise_for_status()
     return response.content
 
+def _expected_months(start, end):
+    months=[]
+    cursor=date(start.year,start.month,1)
+    while cursor<=end:
+        months.append(cursor.strftime("%Y-%m"))
+        cursor=date(cursor.year+1,1,1) if cursor.month==12 else date(cursor.year,cursor.month+1,1)
+    return months
+
+
+def ensure_archive_coverage_schema(path):
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_archive_coverage(
+            source_key TEXT NOT NULL,
+            month_key TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('records_found','checked_empty','failed')),
+            discovered_count INTEGER NOT NULL DEFAULT 0,
+            inserted_count INTEGER NOT NULL DEFAULT 0,
+            checked_at TEXT NOT NULL,
+            error TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(source_key,month_key)
+        )""")
+
+
+def archive_coverage_report(path, start, end):
+    ensure_archive_coverage_schema(path)
+    expected=_expected_months(start,end)
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        sources=db.execute("SELECT source_key,name,archive_url FROM current_affairs_sources WHERE archive_url IS NOT NULL AND archive_url<>'' ORDER BY name").fetchall()
+        rows=db.execute("""SELECT source_key,month_key,status,discovered_count,inserted_count,checked_at,error
+            FROM current_affairs_archive_coverage WHERE month_key BETWEEN ? AND ? ORDER BY source_key,month_key""",
+            (expected[0],expected[-1])).fetchall()
+    by_source={}
+    for row in rows:
+        by_source.setdefault(row["source_key"],{})[row["month_key"]]=dict(row)
+    result=[]
+    for source in sources:
+        months=[]
+        for month in expected:
+            row=by_source.get(source["source_key"],{}).get(month)
+            months.append(row or {"source_key":source["source_key"],"month_key":month,"status":"not_checked",
+                                  "discovered_count":0,"inserted_count":0,"checked_at":None,"error":""})
+        checked=sum(x["status"] in {"records_found","checked_empty"} for x in months)
+        result.append({"source_key":source["source_key"],"name":source["name"],"archive_url":source["archive_url"],
+                       "months":months,"months_checked":checked,"months_expected":len(expected),
+                       "records_found_months":sum(x["status"]=="records_found" for x in months),
+                       "failed_months":sum(x["status"]=="failed" for x in months)})
+    return {"period_start":start.isoformat(),"period_end":end.isoformat(),"expected_months":expected,"sources":result,
+            "notice":"A checked-empty month means the configured archive returned no dated links for that month; it is not proof that the publisher had no releases."}
+
+
 def backfill(path,start,end,source_keys=None,fetcher=None):
+    ensure_archive_coverage_schema(path)
     fetcher=fetcher or (lambda u:_fetch_archive(u))
     with sqlite3.connect(path) as db:
         db.row_factory=sqlite3.Row
@@ -86,7 +138,10 @@ def backfill(path,start,end,source_keys=None,fetcher=None):
             payload=fetcher(source["archive_url"])
             if hasattr(payload,"content"): payload=payload.content
             links=parse_archive_html(payload,source["archive_url"],(source["archive_allowed_host"] or source["allowed_host"]),start,end)
-            inserted=0; months=set(); new_ids=[]
+            inserted=0; months=set(); new_ids=[]; discovered_by_month={}; inserted_by_month={}
+            for item in links:
+                month=item["published_at"][:7]
+                discovered_by_month[month]=discovered_by_month.get(month,0)+1
             with sqlite3.connect(path) as db:
                 for item in links:
                     months.add(item["published_at"][:7])
@@ -98,17 +153,37 @@ def backfill(path,start,end,source_keys=None,fetcher=None):
                         VALUES(?,?,?,?,?,?,?,?,?)""",(source["id"],item["url"],item["url"],item["title"],item["summary"],
                         item["published_at"],datetime.now(timezone.utc).isoformat(),digest,source["exam_ids_json"]))
                     inserted+=cur.rowcount
+                    if cur.rowcount==1:
+                        inserted_by_month[item["published_at"][:7]]=inserted_by_month.get(item["published_at"][:7],0)+1
                     if cur.rowcount==1 and cur.lastrowid: new_ids.append(cur.lastrowid)
             for item_id in new_ids:
                 try: suggest_mapping(path,item_id)
                 except (LookupError,ValueError): pass
+            checked_at=datetime.now(timezone.utc).isoformat()
+            with sqlite3.connect(path) as db:
+                for month in _expected_months(start,end):
+                    count=discovered_by_month.get(month,0)
+                    db.execute("""INSERT INTO current_affairs_archive_coverage
+                        (source_key,month_key,status,discovered_count,inserted_count,checked_at,error)
+                        VALUES(?,?,?,?,?,?, '')
+                        ON CONFLICT(source_key,month_key) DO UPDATE SET
+                        status=excluded.status,discovered_count=excluded.discovered_count,
+                        inserted_count=excluded.inserted_count,checked_at=excluded.checked_at,error=''""",
+                        (source["source_key"],month,"records_found" if count else "checked_empty",count,
+                         inserted_by_month.get(month,0),checked_at))
             report.append({"source":source["source_key"],"archive_url":source["archive_url"],"discovered":len(links),"inserted":inserted,"months_seen":sorted(months),"status":"completed"})
         except Exception as exc:
+            checked_at=datetime.now(timezone.utc).isoformat()
+            with sqlite3.connect(path) as db:
+                for month in _expected_months(start,end):
+                    db.execute("""INSERT INTO current_affairs_archive_coverage
+                        (source_key,month_key,status,discovered_count,inserted_count,checked_at,error)
+                        VALUES(?,?,'failed',0,0,?,?)
+                        ON CONFLICT(source_key,month_key) DO UPDATE SET status='failed',
+                        discovered_count=0,inserted_count=0,checked_at=excluded.checked_at,error=excluded.error""",
+                        (source["source_key"],month,checked_at,str(exc)[:300]))
             report.append({"source":source["source_key"],"archive_url":source["archive_url"],"status":"failed","error":str(exc)[:300]})
-    expected=[]; cursor=date(start.year,start.month,1)
-    while cursor<=end:
-        expected.append(cursor.strftime("%Y-%m"))
-        cursor=date(cursor.year+1,1,1) if cursor.month==12 else date(cursor.year,cursor.month+1,1)
+    expected=_expected_months(start,end)
     for row in report:
         row["missing_months"]=[m for m in expected if m not in row.get("months_seen",[])]
         row["coverage_complete"]=not row["missing_months"] and row["status"]=="completed"
