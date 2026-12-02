@@ -6,7 +6,8 @@ import { BookOpen, BrainCircuit, FileSearch, RefreshCw, Send, ShieldCheck, Spark
 import AppShell from "@/components/AppShell";
 import {
   askKnowledge, getCurrentUser, getKnowledgeStatus, rebuildKnowledgeIndex,
-  type KnowledgeAskResult, type KnowledgeStatus, type User,
+  getKnowledgeSemanticStatus, buildKnowledgeSemanticIndex,
+  type KnowledgeAskResult, type KnowledgeStatus, type KnowledgeSemanticStatus, type User,
 } from "@/lib/api";
 
 const exams = [
@@ -27,17 +28,21 @@ export default function StudyAssistantPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [index, setIndex] = useState<KnowledgeStatus | null>(null);
+  const [semantic, setSemantic] = useState<KnowledgeSemanticStatus | null>(null);
   const [question, setQuestion] = useState("");
   const [exam, setExam] = useState("");
   const [stage, setStage] = useState("");
   const [result, setResult] = useState<KnowledgeAskResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [indexing, setIndexing] = useState(false);
+  const [semanticIndexing, setSemanticIndexing] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   async function refreshStatus() {
-    const status = await getKnowledgeStatus();
+    const [status, semanticStatus] = await Promise.all([getKnowledgeStatus(), getKnowledgeSemanticStatus()]);
     setIndex(status);
+    setSemantic(semanticStatus);
   }
 
   useEffect(() => {
@@ -56,6 +61,19 @@ export default function StudyAssistantPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Knowledge indexing failed.");
     } finally { setIndexing(false); }
+  }
+
+  async function buildSemanticIndex() {
+    setSemanticIndexing(true); setError(""); setNotice("");
+    try {
+      const result = await buildKnowledgeSemanticIndex(32);
+      await refreshStatus();
+      setNotice(result.remaining > 0
+        ? `Indexed ${result.embedded_now} chunks. ${result.remaining} remain; run again to continue.`
+        : `Semantic index complete: ${result.semantic_embedded_chunks} chunks using ${result.model}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Local semantic indexing failed. Check Ollama and the embedding model.");
+    } finally { setSemanticIndexing(false); }
   }
 
   async function ask() {
@@ -134,10 +152,24 @@ export default function StudyAssistantPage() {
             {indexing ? "Building index…" : "Build / refresh index"}
           </button>
           <p className="pc-stat-note" style={{ marginTop: 10 }}>Refresh after approving PYQs or adding permitted PDFs. Private uploads remain visible only to their owner.</p>
+          <div style={{ borderTop: "1px solid var(--pc-line)", marginTop: 16, paddingTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center" }}>
+              <b>Local semantic index</b><span className="pc-status-pill">{semantic?.coverage_percent ?? 0}%</span>
+            </div>
+            <div className="pc-stat-note" style={{ margin: "6px 0 10px" }}>
+              {semantic?.semantic_embedded_chunks ?? 0} / {semantic?.accessible_chunks ?? index?.chunk_count ?? 0} chunks · {semantic?.model || "nomic-embed-text"}
+            </div>
+            <button type="button" className="pc-secondary" disabled={!index?.indexed || semanticIndexing} onClick={buildSemanticIndex} style={{ width: "100%", justifyContent: "center" }}>
+              {semanticIndexing ? <RefreshCw size={15} className="pc-spin" /> : <BrainCircuit size={15} />}
+              {semanticIndexing ? "Embedding locally…" : semantic?.enabled ? "Continue / refresh semantic index" : "Build local semantic index"}
+            </button>
+            <p className="pc-stat-note" style={{ marginTop: 8 }}>Optional. Requires local Ollama and `ollama pull nomic-embed-text`. Lexical search remains available if Ollama is offline.</p>
+          </div>
         </section>
       </div>
 
       {error && <div className="pc-alert" style={{ marginTop: 16 }}>{error}</div>}
+      {notice && <div className="pc-alert" style={{ marginTop: 16 }}>{notice}</div>}
 
       {result && <section className="pc-panel" style={{ marginTop: 18 }}>
         <div className="pc-settings-heading">
