@@ -54,13 +54,14 @@ class ArchiveLinks(HTMLParser):
 
 def parse_archive_html(payload,base_url,allowed_host,start,end):
     parser=ArchiveLinks(base_url); parser.feed(payload.decode("utf-8","ignore"))
+    allowed_hosts={host.strip().lower() for host in (allowed_host or "").split(",") if host.strip()}
     out=[]
     for row in parser.rows:
         published=parse_date(row)
         if not published or published<start or published>end: continue
         for token in re.findall(r"LINK:(https?://[^| ]+)\|(.+?)(?= LINK:|$)",row):
             url,title=token; parsed=urlparse(url)
-            if parsed.scheme!="https" or parsed.hostname!=allowed_host: continue
+            if parsed.scheme!="https" or (parsed.hostname or "").lower() not in allowed_hosts: continue
             title=clean_text(title,500)
             if not title: continue
             out.append({"url":url,"title":title,"published_at":published.isoformat(),
