@@ -182,6 +182,7 @@ export const getCurrentAffairsEditions=()=>request<{items:CurrentAffairsEdition[
 export const getCurrentAffairsEdition=(id:number)=>request<CurrentAffairsEdition>("/api/current-affairs/editions/"+id);
 export const updateCurrentAffairsState=(id:number,payload:{saved?:boolean;read?:boolean;revision_status?:string})=>request<any>("/api/current-affairs/items/"+id+"/state",{method:"POST",body:JSON.stringify(payload)});
 export const getCurrentAffairsJobs=()=>request<{items:any[]}>("/api/current-affairs/jobs");
+export const getCurrentAffairsArchiveCoverage=()=>request<{period_start:string;period_end:string;sources:{source_key:string;name:string;months_checked:number;months_expected:number;records_found_months:number;failed_months:number;months:{month_key:string;status:string;discovered_count:number;inserted_count:number;checked_at:string|null;error:string}[]}[];notice:string}>("/api/current-affairs/archive-coverage");
 
 export const getCurrentAffairsRevision=()=>request<{items:{id:number;title:string;summary:string;canonical_url:string;source_name:string;is_saved:boolean;is_read:boolean;revision_status:string}[]}>("/api/current-affairs/revision");
 
