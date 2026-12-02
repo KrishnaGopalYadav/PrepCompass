@@ -56,6 +56,27 @@ def ensure_exam_content_schema(path):
              (exam_id,2026,"prelims","GS-I","Civil Services (Preliminary) Examination 2026 — General Studies Paper I","https://upsc.gov.in/uploads/2026/07/QP_CSP_2026_GENERAL_STUDIES_PAPER-I_25052026.pdf","official_archive_link","Official UPSC PDF; the IFoS preliminary stage is common with CSE."),
              (exam_id,2026,"prelims","GS-II","Civil Services (Preliminary) Examination 2026 — General Studies Paper II","https://upsc.gov.in/uploads/2026/07/QP_CSP_2026_GENERAL_STUDIES_PAPER-II_25052026.pdf","official_archive_link","Official UPSC PDF; common preliminary paper for CSE and IFoS.")
             ])
+        # UPSC 2025 official PDFs discovered in the Commission's question-paper archive.
+        # The 2025 Civil Services preliminary paper is also the common IFoS screening paper.
+        upsc_2025 = [
+            ("upsc_cse", 2025, "prelims", "GS-I",
+             "Civil Services (Preliminary) Examination 2025 — General Studies Paper I",
+             "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf",
+             "official_archive_link", "Direct official UPSC PDF; 100 MCQs, 200 marks, two hours."),
+            ("upsc_ifos", 2025, "prelims", "GS-I",
+             "Civil Services (Preliminary) Examination 2025 — General Studies Paper I",
+             "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf",
+             "official_archive_link", "Common Civil Services preliminary screening paper for IFoS."),
+            ("upsc_cse", 2025, "mains", "GS-I",
+             "Civil Services (Main) Examination 2025 — General Studies Paper I",
+             "https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-i-1-1.pdf",
+             "official_archive_link", "Direct official UPSC PDF; three hours, 250 marks."),
+            ("upsc_cse", 2025, "mains", "GS-II",
+             "Civil Services (Main) Examination 2025 — General Studies Paper II",
+             "https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-ii-1-1.pdf",
+             "official_archive_link", "Direct official UPSC PDF; three hours, 250 marks."),
+        ]
+        paper_rows.extend(upsc_2025)
         # UPPSC 2025 PCS papers are exact View/Download targets from its official archive.
         uppsc_links=[
          ("GS-I","https://uppsc.pariksha.nic.in/Open_PDF.aspx?I4PnQ0tBagl6lUEN3gefMeEOcXX5fXRQ="),
@@ -93,6 +114,17 @@ def ensure_exam_content_schema(path):
                 db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
                     (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status,notes)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(exam_id,2026,"prelims",code,title,200,120,code=="GS-II","one-third of marks assigned to the question",url,"official_paper_verified","IFoS uses the common Civil Services Preliminary screening examination."))
+        upsc_2025_structures = [
+            ("upsc_cse", "prelims", "GS-I", "Civil Services (Preliminary) 2025 — General Studies Paper I", 200, 120, False, "one-third of marks assigned to the question", "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf", "Official UPSC question paper; common screening paper for IFoS."),
+            ("upsc_ifos", "prelims", "GS-I", "Civil Services (Preliminary) 2025 — General Studies Paper I", 200, 120, False, "one-third of marks assigned to the question", "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf", "Common Civil Services preliminary screening paper for IFoS."),
+            ("upsc_cse", "mains", "GS-I", "Civil Services (Main) 2025 — General Studies Paper I", 250, 180, False, None, "https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-i-1-1.pdf", "Official UPSC PDF; conventional descriptive paper."),
+            ("upsc_cse", "mains", "GS-II", "Civil Services (Main) 2025 — General Studies Paper II", 250, 180, False, None, "https://www.upsc.gov.in/uploads/2026/07/general-studies-paper-ii-1-1.pdf", "Official UPSC PDF; conventional descriptive paper."),
+        ]
+        for exam_id, stage, code, title, marks, duration, qualifying, negative, url, note in upsc_2025_structures:
+            db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
+                (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status,notes)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (exam_id,2025,stage,code,title,marks,duration,qualifying,negative,url,"official_paper_verified",note))
         for code,url in uppsc_links:
             stage="mains" if code.startswith("GS-") else "prelims"
             db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
