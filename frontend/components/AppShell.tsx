@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { logoutAccount } from "@/lib/api";
 import { useTheme } from "@/components/ThemeProvider";
+import PlatformUpdates from "@/components/PlatformUpdates";
 
 type Props = {
   children: React.ReactNode;
@@ -349,11 +350,12 @@ export default function AppShell({ children, userName, title }: Props) {
               {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
               <span>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
             </button>
-            <span className="pc-local-status"><i /> LOCAL WORKSPACE</span>
+            <span className="pc-local-status"><i /> CONNECTED WORKSPACE</span>
             <span className="pc-top-avatar" aria-label={userName}>{initials}</span>
           </div>
         </header>
 
+        <PlatformUpdates />
         <main className="pc-page-content">{children}</main>
       </div>
     </div>

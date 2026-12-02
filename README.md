@@ -188,3 +188,16 @@ Do not commit real study records, database files, API keys or personal secrets. 
 PrepCompass now has a first-release knowledge index and study assistant foundation: curated syllabus nodes, human-approved PYQs (with rights-aware indexing), and permitted PDF text are indexed with source/page provenance. The authenticated /study-assistant workspace supports exam/stage-scoped retrieval and answers that must cite retrieved source chunk IDs. If free AI inference is unavailable or citations fail validation, it shows source extracts instead of an unsupported generated answer.
 
 See docs/STAGE_3_CITED_RAG_IMPLEMENTATION.md for the API, data safeguards and current limitations. This first version uses SQLite FTS5 lexical retrieval; vector embeddings, live current-affairs ingestion, and daily/weekly magazine generation remain future work.
+
+
+## Cross-platform launch and releases
+
+PrepCompass is being prepared for a single connected product across the website, Android, iPhone, iPad, macOS and Windows. The website remains the shared application; Capacitor provides Android/iOS/iPadOS shells and Tauri provides macOS/Windows shells. All clients use the same FastAPI service and PostgreSQL account data.
+
+- PWA manifest and service-worker update prompt are available in the web client.
+- `GET /api/platform/release` exposes app version, minimum supported version and release channel.
+- Version-tagged GitHub releases publish immutable web/API container images to GHCR.
+- Android and iOS/iPadOS native binaries are store-managed (Google Play and App Store/TestFlight).
+- macOS and Windows packages use signed Tauri updater artifacts.
+
+See [Cross-platform launch and update architecture](docs/CROSS_PLATFORM_LAUNCH_AND_RELEASES.md) and [Release operations runbook](docs/RELEASE_OPERATIONS_RUNBOOK.md). Native store credentials, signing identities, production hosting and a public domain are deployment prerequisites and are not included in source control.

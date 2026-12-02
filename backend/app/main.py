@@ -37,6 +37,7 @@ from app.learning_intelligence import (ensure_learning_schema, get_learning_over
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
 from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
+from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -178,15 +179,18 @@ apply_schema_migrations(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
-    description="Local-first study planning, account and progress API",
-    version="0.2.0",
+    description="Connected study planning, account and progress API",
+    version=os.getenv("APP_VERSION", "0.3.0"),
 )
+ALLOWED_ORIGINS = {origin.strip().rstrip("/") for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()}
+ALLOWED_ORIGINS.update({FRONTEND_URL, "http://127.0.0.1:3011"})
+app.include_router(platform_release_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_URL, "http://127.0.0.1:3011"],
+    allow_origins=sorted(ALLOWED_ORIGINS),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-Client-Platform", "X-App-Version", "X-Request-ID"],
 )
 
 
@@ -194,7 +198,7 @@ app.add_middleware(
 async def validate_browser_origin(request: Request, call_next):
     origin = request.headers.get("origin")
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin:
-        allowed = {FRONTEND_URL, "http://127.0.0.1:3011"}
+        allowed = ALLOWED_ORIGINS
         if origin.rstrip("/") not in allowed:
             return Response(status_code=403, content="Untrusted request origin")
     return await call_next(request)
