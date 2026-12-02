@@ -11,6 +11,7 @@ from app import db as sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from app.semantic_rag import ensure_semantic_schema, semantic_retrieve
 
 WORD_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._'-]{1,}")
 STOP_WORDS = {
@@ -82,6 +83,7 @@ def ensure_knowledge_schema(database_path: str) -> None:
             db.execute("""CREATE INDEX IF NOT EXISTS idx_knowledge_search_gin ON knowledge_chunks
                 USING GIN (to_tsvector('simple', coalesce(title,' ') || ' ' || coalesce(text_content,' ')))""")
         db.commit()
+    ensure_semantic_schema(database_path)
 
 
 def _split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
@@ -304,6 +306,22 @@ def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id:
         item["topic_ids"] = topic_list
         item["relevance"] = round(score, 3)
         results.append(item)
+    # Merge optional local semantic results with lexical FTS results. If Ollama is
+    # unavailable, preserve the lexical result rather than failing the assistant.
+    try:
+        semantic = semantic_retrieve(database_path, user_id, query, exam_id, stage, limit=20)
+    except Exception:
+        semantic = []
+    by_id = {int(item["id"]): item for item in results}
+    for item in semantic:
+        chunk_id = int(item["id"])
+        if chunk_id in by_id:
+            lexical = by_id[chunk_id]
+            lexical["relevance"] = round(0.55 * lexical["relevance"] + 0.45 * item["relevance"], 3)
+            lexical["retrieval_method"] = "hybrid"
+        else:
+            by_id[chunk_id] = item
+    results = list(by_id.values())
     results.sort(key=lambda item: (item["relevance"], item["indexed_at"]), reverse=True)
     return results[:max(1, min(limit, 10))]
 
