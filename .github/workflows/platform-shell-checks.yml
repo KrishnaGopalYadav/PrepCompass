@@ -70,7 +70,7 @@ jobs:
           npx cap add ios
           npx cap sync ios
           cd ios
-          xcodebuild -project App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   desktop-shell:
     strategy:
