@@ -112,6 +112,18 @@ export type OptionalSubjectResponse = {
 };
 export const getOptionalSubjects = (examId: string) =>
   request<OptionalSubjectResponse>(`/api/syllabus/optional-subjects?exam_id=${encodeURIComponent(examId)}`);
+export type ExamPaperCoverageReport = {
+  paper_coverage: {
+    exam_id:string;exam_name:string;cycle_expectation:string;start_year:number;end_year:number;
+    registered_cycles:number;registered_papers:number;verified_papers:number;answer_keys_available:number;not_registered_cycles:number;
+    cycles:{cycle_year:number;expected_cycle:boolean;registered_papers:number;verified_papers:number;answer_keys_available:number;status:string;
+      papers:{stage:string;paper_code:string;title:string;verification_status:string;answer_key_status:string;answer_key_available:boolean}[]}[];
+  }[];
+  notice:string;
+};
+export const getExamReferenceCatalog = (startYear= new Date().getFullYear()-4, endYear=new Date().getFullYear()) =>
+  request<ExamPaperCoverageReport>(`/api/exams/references?start_year=${startYear}&end_year=${endYear}`);
+
 export const saveOptionalSubjects = (examId: string, subjects: string[]) =>
   request<{ status: string; exam_id: string; subjects: string[] }>("/api/syllabus/optional-subjects", {
     method: "PUT", body: JSON.stringify({ exam_id: examId, subjects }),
