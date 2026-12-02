@@ -216,8 +216,11 @@ def run_scheduled_editions(
             except Exception as exc:
                 errors.append(f"user={user_id} exam={exam_id} type={edition_type} {type(exc).__name__}: {str(exc)[:180]}")
     status = "completed_with_warnings" if errors else "completed"
-    save_job(database_path, "scheduled_editions", status, started,
-             datetime.now(timezone.utc).isoformat(), attempted, generated, "; ".join(errors)[:1500])
+    # Avoid filling the job history with repeated no-source checks; actual attempts
+    # and provider/validation failures are persisted.
+    if attempted or errors:
+        save_job(database_path, "scheduled_editions", status, started,
+                 datetime.now(timezone.utc).isoformat(), attempted, generated, "; ".join(errors)[:1500])
     result = {"status": status, "attempted": attempted, "generated": generated,
               "skipped": skipped, "errors": errors}
     print(f"Scheduled GS editions {status}: {generated} generated, {skipped} skipped, {len(errors)} errors", flush=True)
