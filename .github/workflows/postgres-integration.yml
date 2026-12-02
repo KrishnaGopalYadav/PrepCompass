@@ -39,6 +39,31 @@ jobs:
       - name: Initialise the application schema on PostgreSQL
         working-directory: backend
         run: python -c "from app.main import app; print('PostgreSQL application schema initialised')"
+      - name: Verify SQLite-to-PostgreSQL data migration
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import os, sqlite3, tempfile
+          from pathlib import Path
+          from app import db
+          from app.db_migrate import migrate
+
+          with tempfile.TemporaryDirectory() as folder:
+              source = Path(folder) / "legacy.sqlite"
+              with sqlite3.connect(source) as legacy:
+                  legacy.execute("CREATE TABLE migration_probe(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+                  legacy.executemany("INSERT INTO migration_probe(name) VALUES(?)", [("first",), ("second",)])
+              with db.connect(os.environ["DATABASE_URL"]) as target:
+                  target.execute("DROP TABLE IF EXISTS migration_probe")
+                  target.execute("CREATE TABLE migration_probe(id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)")
+              report = migrate(str(source), os.environ["DATABASE_URL"])
+              assert report["tables"]["migration_probe"]["source_rows"] == 2
+              with db.connect(os.environ["DATABASE_URL"]) as target:
+                  rows = target.execute("SELECT id,name FROM migration_probe ORDER BY id").fetchall()
+                  assert [(row[0], row[1]) for row in rows] == [(1, "first"), (2, "second")]
+                  target.execute("DROP TABLE migration_probe")
+              print("SQLite-to-PostgreSQL import and row validation passed")
+          PY
       - name: Run backend suite with PostgreSQL runtime
         working-directory: backend
         run: python -m pytest -q
