@@ -4,7 +4,7 @@ import hmac
 import json
 import os
 import secrets
-import sqlite3
+from app import db as sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -35,9 +35,11 @@ from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, 
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
 from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
+from app.exam_content import ensure_exam_content_schema, exam_reference_report
+from app.schema_migrations import apply_schema_migrations
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
 
-DATABASE_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
+DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8011").rstrip("/")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
@@ -171,6 +173,8 @@ ensure_knowledge_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
 ensure_learning_schema(DATABASE_PATH)
 ensure_assessment_intelligence_schema(DATABASE_PATH)
+ensure_exam_content_schema(DATABASE_PATH)
+apply_schema_migrations(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -310,6 +314,11 @@ class StudySessionCreate(BaseModel):
     duration_minutes: int = Field(gt=0, le=1440)
     studied_on: date = Field(default_factory=date.today)
     notes: str = Field(default="", max_length=2000)
+
+
+@app.get("/api/exams/references")
+def get_exam_reference_catalog(user=Depends(current_user)):
+    return exam_reference_report(DATABASE_PATH)
 
 
 @app.get("/api/health")
@@ -1458,10 +1467,14 @@ def current_affairs_discover(source_id: int, user=Depends(current_user)):
 
 @app.get("/api/current-affairs/items")
 def current_affairs_items(status: str = "pending_review", limit: int = 50,
-                          user=Depends(current_user)):
+                          start_date: Optional[date] = None, end_date: Optional[date] = None,
+                          exam_id: Optional[str] = None, user=Depends(current_user)):
     if status not in {"pending_review", "approved", "rejected", "all"}:
         raise HTTPException(status_code=422, detail="Unsupported review status")
-    return {"items": list_current_affairs_items(DATABASE_PATH, status, limit)}
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    return {"items": list_current_affairs_items(DATABASE_PATH, status, limit,
+        start_date.isoformat() if start_date else None, end_date.isoformat() if end_date else None, exam_id)}
 
 
 @app.post("/api/current-affairs/items/{item_id}/review")

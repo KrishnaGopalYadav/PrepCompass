@@ -4,7 +4,7 @@ The starter topic list is deliberately labelled provisional. It is a planning sc
 not a claim that it is a complete or notification-verified syllabus for any exam.
 """
 import json
-import sqlite3
+from app import db as sqlite3
 from datetime import date, timedelta
 
 STARTER_TOPICS = [

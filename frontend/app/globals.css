@@ -427,3 +427,36 @@ body,.pc-layout{background:var(--pc-paper);color:var(--pc-ink);transition:backgr
 .pc-spin{animation:pc-spin 1s linear infinite}
 @keyframes pc-spin{to{transform:rotate(360deg)}}
 @media(max-width:760px){.pc-grid[style*="1.4fr"]{grid-template-columns:minmax(0,1fr)!important}}
+
+
+/* Stage 7 — contextual help and consistent data surfaces. */
+[data-tooltip]{position:relative}
+[data-tooltip]::after{
+ content:attr(data-tooltip);position:absolute;left:50%;bottom:calc(100% + 9px);
+ transform:translate(-50%,4px);opacity:0;visibility:hidden;pointer-events:none;
+ z-index:10000;width:max-content;max-width:260px;white-space:normal;
+ padding:8px 10px;border:1px solid var(--pc-line);border-radius:8px;
+ background:var(--pc-ink);color:var(--pc-surface);font:600 11px/1.45 'DM Sans',sans-serif;
+ letter-spacing:0;box-shadow:0 8px 24px rgba(0,0,0,.18);transition:opacity .12s ease,transform .12s ease,visibility .12s ease;
+}
+[data-tooltip]:hover::after,[data-tooltip]:focus-visible::after{
+ opacity:1;visibility:visible;transform:translate(-50%,0);
+}
+.pc-filter-row{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr)) auto;gap:12px;align-items:end;padding:12px 0 16px}
+.pc-field-label{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:700;color:var(--pc-text-soft)}
+.pc-filter-row .pc-input{width:100%;margin-top:6px}
+.pc-filter-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pc-filter-actions button{min-height:38px}
+.pc-review-source{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 0;color:var(--pc-muted);font-size:11px}
+.pc-panel table{width:100%;border-collapse:collapse;font-size:12px}
+.pc-panel th{background:var(--pc-surface-soft);color:var(--pc-text-soft);font-size:10px;text-transform:uppercase;letter-spacing:.06em;text-align:left}
+.pc-panel th,.pc-panel td{padding:11px 12px;border-bottom:1px solid var(--pc-line);vertical-align:top}
+.pc-panel tbody tr:hover{background:var(--pc-surface-soft)}
+.pc-panel input:focus-visible,.pc-panel select:focus-visible,.pc-panel textarea:focus-visible,
+.pc-panel button:focus-visible,.pc-topbar button:focus-visible,.pc-sidebar button:focus-visible{
+ outline:3px solid color-mix(in srgb,var(--pc-green) 40%,transparent);outline-offset:2px
+}
+.pc-alert{border:1px solid var(--pc-line);border-radius:10px;padding:12px 14px;background:var(--pc-surface-soft);color:var(--pc-text-soft);font-size:12px;line-height:1.55}
+.pc-empty{min-height:120px;display:grid;place-content:center;text-align:center;padding:22px}
+@media(max-width:900px){.pc-filter-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pc-filter-row{grid-template-columns:1fr}.pc-panel th,.pc-panel td{padding:9px 8px}}

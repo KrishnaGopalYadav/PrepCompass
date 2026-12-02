@@ -6,7 +6,7 @@ mastery. Study time and planner completion are reported separately.
 from __future__ import annotations
 
 import json
-import sqlite3
+from app import db as sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 

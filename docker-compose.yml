@@ -1,4 +1,22 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: prepcompass-db
+    environment:
+      POSTGRES_DB: prepcompass
+      POSTGRES_USER: prepcompass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prepcompass_local_dev}
+    ports:
+      - "5433:5432"
+    volumes:
+      - prepcompass-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prepcompass -d prepcompass"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   api:
     build:
       context: ./backend
@@ -7,6 +25,7 @@ services:
       - path: ./backend/.env
         required: false
     environment:
+      DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
       DATABASE_PATH: /app/data/prepcompass.db
       FRONTEND_URL: http://localhost:3011
       BACKEND_URL: http://localhost:8011
@@ -14,6 +33,9 @@ services:
       - "8011:8000"
     volumes:
       - ./backend/data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -37,11 +59,16 @@ services:
       - path: ./backend/.env
         required: false
     environment:
+      DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
       DATABASE_PATH: /app/data/prepcompass.db
       CURRENT_AFFAIRS_POLL_SECONDS: 21600
     command: ["python", "-m", "app.current_affairs_worker"]
     volumes:
       - ./backend/data:/app/data
     depends_on:
-      - api
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  prepcompass-postgres-data:

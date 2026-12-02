@@ -3,7 +3,7 @@
 This module stores discovery metadata and source links only. It deliberately does not
 mirror copyrighted books, coaching PDFs, or complete third-party question banks.
 """
-import sqlite3
+from app import db as sqlite3
 from datetime import datetime, timezone
 
 SOURCES = [

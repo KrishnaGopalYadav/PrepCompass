@@ -114,6 +114,44 @@ export default function AppShell({ children, userName, title }: Props) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
+  // Add a consistent hover/focus explanation to all interactive controls.
+  useEffect(() => {
+    const decorate = (root: ParentNode) => {
+      root.querySelectorAll<HTMLElement>("button, [role='button'], a.pc-nav-link").forEach(element => {
+        if (element.dataset.tooltip) return;
+        const svg = element.querySelector("svg");
+        const iconClass = svg ? Array.from(svg.classList).find(name => name.startsWith("lucide-") && name !== "lucide") : undefined;
+        const iconHelp: Record<string, string> = {
+          "lucide-menu":"open the navigation menu","lucide-x":"close this panel",
+          "lucide-chevron-down":"expand or collapse this section","lucide-chevron-right":"open this section",
+          "lucide-search":"search this content","lucide-plus":"add a new item",
+          "lucide-pencil":"edit this item","lucide-trash":"delete this item",
+          "lucide-refresh-cw":"refresh the displayed data","lucide-calendar":"open the date selector",
+          "lucide-more-horizontal":"show more actions","lucide-external-link":"open the linked source",
+          "lucide-sun":"switch to light theme","lucide-moon":"switch to dark theme"
+        };
+        const label = element.getAttribute("aria-label")
+          || element.getAttribute("title")
+          || element.getAttribute("data-help")
+          || element.textContent?.replace(/\s+/g, " ").trim()
+          || svg?.getAttribute("aria-label")
+          || (iconClass ? iconHelp[iconClass] || iconClass.replace("lucide-", "").replace(/-/g, " ") + " action" : "perform this action");
+        const detail = "Click to " + label.charAt(0).toLowerCase() + label.slice(1).replace(/[.!?]+$/, "") + ".";
+        element.dataset.tooltip = detail;
+        if (!element.getAttribute("title")) element.setAttribute("title", detail);
+        if (!element.getAttribute("aria-label") && !element.textContent?.trim()) element.setAttribute("aria-label", label);
+      });
+    };
+    decorate(document);
+    const observer = new MutationObserver(records => {
+      records.forEach(record => record.addedNodes.forEach(node => {
+        if (node instanceof HTMLElement) decorate(node);
+      }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pathname]);
+
   async function signOut() {
     setSigningOut(true);
     try {

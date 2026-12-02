@@ -1,5 +1,5 @@
 """Provenance-aware acquisition, PYQ review and mock assessment services."""
-import sqlite3
+from app import db as sqlite3
 from datetime import datetime, timezone
 
 
@@ -139,7 +139,7 @@ def create_mock(database_path, user_id, values):
         questions = db.execute("""SELECT q.id,q.answer_json,q.answer_status,q.marks,q.negative_marks FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
             WHERE q.review_status='approved' AND d.exam_id=? AND d.stage=?
               AND (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
-              AND (? IS NULL OR d.paper_code=?)
+              AND (CAST(? AS TEXT) IS NULL OR d.paper_code=?)
             ORDER BY d.cycle_year DESC, q.id LIMIT ?""",
             (values["exam_id"], values["stage"], user_id, values.get("paper_code"), values.get("paper_code"), values["question_limit"])).fetchall()
         if len(questions) < values["minimum_questions"]:

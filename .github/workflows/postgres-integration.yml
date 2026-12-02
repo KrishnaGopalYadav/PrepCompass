@@ -1,0 +1,44 @@
+name: PostgreSQL integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: prepcompass_test
+          POSTGRES_USER: prepcompass
+          POSTGRES_PASSWORD: prepcompass_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U prepcompass -d prepcompass_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://prepcompass:prepcompass_test@localhost:5432/prepcompass_test
+      DATABASE_PATH: /tmp/prepcompass-legacy.sqlite
+      FRONTEND_URL: http://localhost:3011
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install runtime and test dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Initialise the application schema on PostgreSQL
+        working-directory: backend
+        run: python -c "from app.main import app; print('PostgreSQL application schema initialised')"
+      - name: Run backend suite with PostgreSQL runtime
+        working-directory: backend
+        run: python -m pytest -q
