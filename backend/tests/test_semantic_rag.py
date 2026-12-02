@@ -22,6 +22,9 @@ def _db(path):
              'hash1','2026-12-02'),
             (2,2,'document_page','p2','Private notes','Private','', 'upsc_cse','mains','GS-II',
              2026,'[]',1,'page 1','Private material about civil liberties','hash2','2026-12-02')""")
+        db.execute("CREATE VIRTUAL TABLE knowledge_chunks_fts USING fts5(title,text_content)")
+        db.execute("""INSERT INTO knowledge_chunks_fts(rowid,title,text_content)
+            SELECT id,title,text_content FROM knowledge_chunks""")
     ensure_semantic_schema(path)
 
 
@@ -45,6 +48,12 @@ def test_semantic_index_and_retrieval_are_account_scoped(tmp_path):
     assert [row["id"] for row in owner_two] == [1]
     assert owner_one[0]["retrieval_method"] == "semantic"
     assert semantic_status(path, 1)["coverage_percent"] == 100.0
+
+    from app.knowledge_rag import retrieve_knowledge
+    hybrid = retrieve_knowledge(path, 1, "personal freedoms", exam_id="upsc_cse",
+                                stage="preliminary", embedder=fake_embedder)
+    assert [row["id"] for row in hybrid] == [1]
+    assert hybrid[0]["retrieval_method"] == "semantic"
 
 
 def test_semantic_index_is_idempotent(tmp_path):
