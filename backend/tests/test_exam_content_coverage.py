@@ -29,6 +29,6 @@ def test_report_rejects_unbounded_or_reversed_coverage_window(tmp_path):
     path=tmp_path/"coverage.db"
     _database(path)
     with pytest.raises(ValueError):
-        exam_reference_report(str(path),2020,2026)
+        exam_reference_report(str(path),2010,2026)
     with pytest.raises(ValueError):
         exam_reference_report(str(path),2026,2022)
