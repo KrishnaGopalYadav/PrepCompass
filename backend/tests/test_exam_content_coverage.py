@@ -36,3 +36,27 @@ def test_report_rejects_unbounded_or_reversed_coverage_window(tmp_path):
         exam_reference_report(str(path),2010,2026)
     with pytest.raises(ValueError):
         exam_reference_report(str(path),2026,2022)
+
+
+def test_2025_upsc_prelims_official_paper_is_registered_for_cse_and_ifos(tmp_path):
+    path = tmp_path / "coverage_2025_prelims.db"
+    _database(path)
+    report = exam_reference_report(str(path), 2025, 2025)
+    papers = {(p["exam_id"], p["stage"], p["paper_code"]): p for p in report["paper_records"] if p["cycle_year"] == 2025}
+    for exam_id in ("upsc_cse", "upsc_ifos"):
+        paper = papers[(exam_id, "prelims", "GS-I")]
+        assert paper["verification_status"] == "official_archive_link"
+        assert "QP-CSP-25-GENERAL-STUDIES-PAPER-I" in paper["document_url"]
+    structures = {(p["exam_id"], p["stage"], p["paper_code"]): p for p in report["exam_structure"] if p["cycle_year"] == 2025}
+    assert structures[("upsc_cse", "prelims", "GS-I")]["marks"] == 200
+    assert structures[("upsc_ifos", "prelims", "GS-I")]["duration_minutes"] == 120
+
+
+def test_2025_upsc_prelims_catalogue_seeding_is_idempotent(tmp_path):
+    path = tmp_path / "coverage_2025_prelims_idempotent.db"
+    _database(path)
+    ensure_exam_content_schema(str(path))
+    ensure_exam_content_schema(str(path))
+    with sqlite3.connect(path) as db:
+        count = db.execute("SELECT COUNT(*) FROM exam_paper_references WHERE cycle_year=2025 AND stage='prelims' AND paper_code='GS-I' AND exam_id IN ('upsc_cse','upsc_ifos')").fetchone()[0]
+    assert count == 2
