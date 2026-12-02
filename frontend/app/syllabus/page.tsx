@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, FileCheck2, Filter, Info, Loader2, Save, ShieldCheck } from "lucide-react";
-import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
+import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getExamReferenceCatalog, ExamPaperCoverageReport, OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
 
 const exams = [
   { id: "upsc_cse", label: "UPSC CSE" },
@@ -20,6 +20,8 @@ export default function SyllabusPage() {
   const [examId, setExamId] = useState("upsc_cse");
   const [stage, setStage] = useState("all");
   const [items, setItems] = useState<SyllabusNode[]>([]);
+  const [paperCoverage, setPaperCoverage] = useState<ExamPaperCoverageReport["paper_coverage"]>([]);
+  const [coverageNotice, setCoverageNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [optional, setOptional] = useState<OptionalSubjectResponse | null>(null);
@@ -36,12 +38,15 @@ export default function SyllabusPage() {
   const load = useCallback(async () => {
     setCatalogLoading(true); setError(""); setSuccess("");
     try {
-      const [catalog, overview] = await Promise.all([
+      const [catalog, overview, references] = await Promise.all([
         getSyllabusCatalog({ exam_id: examId, stage: stage === "all" ? undefined : stage }),
         getPlannerOverview(),
+        getExamReferenceCatalog(),
       ]);
       setItems(catalog.items);
       setNotice(catalog.notice);
+      setPaperCoverage(references.paper_coverage || []);
+      setCoverageNotice(references.notice || "");
       const target = overview.exam_targets.some(t => t.exam_id === examId);
       setIsTarget(target);
       if ((examId === "upsc_ifos" || examId === "uppsc_acf_rfo") && target) {
@@ -104,6 +109,33 @@ export default function SyllabusPage() {
       </div>
 
       <div className="syllabus-alert"><AlertTriangle size={18}/><div><b>Historical source baseline — not yet a complete 2028 syllabus</b><p>{notice}</p></div></div>
+      {(() => {
+        const coverage = paperCoverage.find(item => item.exam_id === examId);
+        if (!coverage) return null;
+        return <section className="pc-panel" style={{ margin: "16px 0" }}>
+          <div className="pc-settings-heading"><span className="pc-action-icon"><FileCheck2 size={18}/></span><div>
+            <h2>Previous-paper and answer-key coverage</h2>
+            <p>Local repository coverage for {coverage.start_year}–{coverage.end_year}; unregistered means not yet catalogued here, not unavailable from the commission.</p>
+          </div></div>
+          <div className="pc-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", marginBottom: 12 }}>
+            <div className="pc-stat-card"><span>Registered papers</span><strong>{coverage.registered_papers}</strong></div>
+            <div className="pc-stat-card"><span>Verified papers</span><strong>{coverage.verified_papers}</strong></div>
+            <div className="pc-stat-card"><span>Answer keys</span><strong>{coverage.answer_keys_available}</strong></div>
+            <div className="pc-stat-card"><span>Unregistered cycles</span><strong>{coverage.not_registered_cycles}</strong></div>
+          </div>
+          <div style={{ display: "grid", gap: 8 }}>
+            {coverage.cycles.map(cycle => <article key={cycle.cycle_year} style={{ borderTop: "1px solid var(--pc-line)", padding: "10px 0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <b>{cycle.cycle_year} cycle</b><span className="pc-status-pill">{cycle.status.replaceAll("_"," ")}</span>
+              </div>
+              <p className="pc-stat-note">{cycle.registered_papers} registered · {cycle.verified_papers} verified · {cycle.answer_keys_available} answer keys</p>
+              {cycle.papers.map(paper => <p key={paper.stage + paper.paper_code} className="pc-stat-note">{paper.stage} · {paper.paper_code} — {paper.verification_status.replaceAll("_"," ")} · {paper.answer_key_available ? "Answer key linked" : "No answer key linked"}</p>)}
+            </article>)}
+          </div>
+          <p className="pc-stat-note" style={{ marginTop: 10 }}>{coverageNotice}</p>
+          {coverage.cycle_expectation === "event_driven" && <p className="pc-stat-note">This recruitment is tracked by known recruitment cycles; annual cycles are not assumed.</p>}
+        </section>;
+      })()}
       {error && <div className="planner-error" role="alert">{error}</div>}
       {success && <div className="daily-plan-notice">{success}</div>}
 
