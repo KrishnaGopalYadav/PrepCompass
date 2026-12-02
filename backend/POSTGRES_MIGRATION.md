@@ -108,7 +108,8 @@ Registered primary sources:
 - PIB Archives: `https://archive.pib.gov.in/archive2/erelease.aspx`
 - RBI Press Releases archive: `https://www.rbi.org.in/scripts/FS_PressRelease.aspx`
 - MoEFCC News and Highlights archive: `https://moef.gov.in/news-and-highlights-archive`
-- Uttar Pradesh Information & Public Relations Department — Cabinet Decisions: `https://information.up.gov.in/en/hi_cabinet-decision-new.aspx`
+- Uttar Pradesh Information & Public Relations Department — Cabinet Decisions: `https://www.information.up.gov.in/hi_cabinet-decision-new.aspx`
+- Uttar Pradesh Information & Public Relations Department — Press Releases: `https://www.information.up.gov.in/cm_press_release_details.aspx`
 
 The report lists discovered/inserted records and month gaps per source. An empty month is not proof that no releases existed; it is a gap requiring archive verification. Some archive pages may require source-specific pagination or a manual review pass. Do not label the twelve-month archive complete until every source's monthly coverage has been checked.
 

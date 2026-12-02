@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: prepcompass
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prepcompass_local_dev}
     ports:
-      - "127.0.0.1:5433:5432"
+      - "5433:5432"
     volumes:
       - prepcompass-postgres-data:/var/lib/postgresql/data
     healthcheck:
