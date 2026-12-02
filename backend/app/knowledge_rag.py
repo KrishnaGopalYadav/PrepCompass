@@ -1,8 +1,8 @@
-"""Local-first, citation-preserving knowledge indexing and lexical retrieval.
+"""Local-first, citation-preserving hybrid knowledge indexing and retrieval.
 
 Only curated syllabus records, approved PYQs and permitted PDF page text are indexed.
-Private uploads are indexed only for their owner. The vector store is deliberately
-deferred: this first RAG milestone is rebuildable and works without paid services.
+Private uploads are indexed only for their owner. Lexical search works independently;
+optional semantic vectors are generated locally with Ollama.
 """
 import hashlib
 import json
