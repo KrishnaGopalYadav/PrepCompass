@@ -23,14 +23,66 @@ jobs:
           npm install
           npm run typecheck
 
+  mobile-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: android
+          - os: macos-latest
+            platform: ios
+    runs-on: ${{ matrix.os }}
+    env:
+      # Non-production local URL used only to generate and compile the native shells.
+      PREPCOMPASS_APP_URL: http://localhost:3011
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Set up Java
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Android SDK
+        if: matrix.platform == 'android'
+        uses: android-actions/setup-android@v3
+      - name: Install Capacitor dependencies
+        working-directory: apps/mobile
+        run: npm install
+      - name: Generate and sync Android project
+        if: matrix.platform == 'android'
+        working-directory: apps/mobile
+        run: |
+          npx cap add android
+          npx cap sync android
+          cd android
+          ./gradlew assembleDebug
+      - name: Generate and sync iOS project
+        if: matrix.platform == 'ios'
+        working-directory: apps/mobile
+        run: |
+          npx cap add ios
+          npx cap sync ios
+          cd ios
+          xcodebuild -project App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+
   desktop-shell:
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Tauri Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             build-essential curl file libssl-dev             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev             librsvg2-dev patchelf
+          sudo apt-get install -y --no-install-recommends build-essential curl file libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
