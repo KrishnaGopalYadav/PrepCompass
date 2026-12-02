@@ -75,6 +75,9 @@ def ensure_stage2_schema(database_path: str) -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_questions_review ON pyq_questions(review_status, document_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_attempt_user ON mock_attempts(user_id, started_at)")
         db.commit()
+    # Stage 6 analytics migrations are part of the assessment schema lifecycle.
+    from app.assessment_intelligence import ensure_assessment_intelligence_schema
+    ensure_assessment_intelligence_schema(database_path)
 
 
 def coverage_report(database_path: str, user_id: int):

@@ -24,6 +24,7 @@ import {
   Sparkles,
   Sun,
   Timer,
+  TrendingUp,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -60,6 +61,7 @@ const insightLinks: NavigationItem[] = [
   { href: "/diagnostics", label: "AI diagnostics", icon: Sparkles },
   { href: "/current-affairs", label: "Current affairs", icon: Newspaper },
   { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
+  { href: "/intelligence", label: "PYQ intelligence", icon: TrendingUp },
 ];
 
 const accountLinks: NavigationItem[] = [
