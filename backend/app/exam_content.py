@@ -114,12 +114,55 @@ def ensure_exam_content_schema(path):
         except sqlite3.Error:
             pass
 
-def exam_reference_report(path):
+def exam_reference_report(path, start_year=None, end_year=None):
+    """Return provenance records plus explicit per-cycle paper/answer-key coverage."""
+    from datetime import date
+    end_year = int(end_year or date.today().year)
+    start_year = int(start_year or end_year - 4)
+    if start_year > end_year or end_year - start_year > 10:
+        raise ValueError("Coverage window must be ordered and no longer than 11 years.")
     with sqlite3.connect(path) as db:
         db.row_factory=sqlite3.Row
         refs=[dict(r) for r in db.execute("SELECT * FROM exam_official_references ORDER BY exam_id,reference_type")]
-        papers=[dict(r) for r in db.execute("SELECT exam_id,cycle_year,stage,paper_code,title,document_url,answer_key_status,verification_status FROM exam_paper_references ORDER BY cycle_year DESC")]
+        papers=[dict(r) for r in db.execute("SELECT exam_id,cycle_year,stage,paper_code,title,document_url,answer_key_url,answer_key_status,verification_status FROM exam_paper_references ORDER BY cycle_year DESC,exam_id,stage,paper_code")]
         maps=[dict(r) for r in db.execute("SELECT exam_id,stage,COUNT(*) mapping_count FROM exam_topic_mappings GROUP BY exam_id,stage")]
-    structures=[dict(r) for r in db.execute("SELECT exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status FROM exam_structure_catalog ORDER BY cycle_year DESC,exam_id,stage,paper_code")]
-    return {"references":refs,"paper_records":papers,"exam_structure":structures,"topic_mapping_coverage":maps,
-            "notice":"Official index links are not the same as individually verified paper records. Paper and answer-key rows remain pending until a cycle-specific document is reviewed."}
+        structures=[dict(r) for r in db.execute("SELECT exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status FROM exam_structure_catalog ORDER BY cycle_year DESC,exam_id,stage,paper_code")]
+    exam_labels={
+        "upsc_cse":"UPSC Civil Services Examination",
+        "upsc_ifos":"UPSC Indian Forest Service",
+        "uppsc_pcs":"UPPSC Combined State / Upper Subordinate Services",
+        "uppsc_acf_rfo":"UPPSC Assistant Conservator of Forest / Range Forest Officer",
+    }
+    coverage=[]
+    for exam_id,label in exam_labels.items():
+        exam_papers=[p for p in papers if p["exam_id"]==exam_id]
+        years=list(range(start_year,end_year+1)) if exam_id!="uppsc_acf_rfo" else sorted({p["cycle_year"] for p in exam_papers})
+        cycles=[]
+        for year in years:
+            rows=[p for p in exam_papers if p["cycle_year"]==year]
+            verified=[p for p in rows if p["verification_status"] in {"official_archive_link","official_publisher","verified","official_document"}]
+            keys=[p for p in rows if p.get("answer_key_url") and p.get("answer_key_status") not in {"not_available","pending",""}]
+            if not rows: status="not_registered"
+            elif len(verified)==len(rows): status="verified"
+            else: status="pending_review"
+            cycles.append({
+                "cycle_year":year,"expected_cycle":exam_id!="uppsc_acf_rfo",
+                "registered_papers":len(rows),"verified_papers":len(verified),
+                "answer_keys_available":len(keys),"status":status,
+                "papers":[{"stage":p["stage"],"paper_code":p["paper_code"],"title":p["title"],
+                           "verification_status":p["verification_status"],
+                           "answer_key_status":p["answer_key_status"],
+                           "answer_key_available":bool(p.get("answer_key_url"))} for p in rows],
+            })
+        coverage.append({
+            "exam_id":exam_id,"exam_name":label,"cycle_expectation":"annual_window" if exam_id!="uppsc_acf_rfo" else "event_driven",
+            "start_year":start_year,"end_year":end_year,"cycles":cycles,
+            "registered_cycles":sum(1 for c in cycles if c["registered_papers"]),
+            "registered_papers":sum(c["registered_papers"] for c in cycles),
+            "verified_papers":sum(c["verified_papers"] for c in cycles),
+            "answer_keys_available":sum(c["answer_keys_available"] for c in cycles),
+            "not_registered_cycles":sum(1 for c in cycles if c["status"]=="not_registered"),
+        })
+    return {"references":refs,"paper_records":papers,"exam_structure":structures,
+            "topic_mapping_coverage":maps,"paper_coverage":coverage,
+            "notice":"A not_registered cycle means no paper record is currently in PrepCompass; it does not mean the publisher has no paper. A paper is verified only after its cycle-specific document is checked. ACF/RFO coverage is event-driven; annual cycles are not assumed."}
