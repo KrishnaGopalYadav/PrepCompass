@@ -50,8 +50,9 @@ jobs:
       - name: Set up Android SDK
         if: matrix.platform == 'android'
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools,platforms;android-35,build-tools;35.0.0
+      - name: Install Android SDK packages
+        if: matrix.platform == 'android'
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Install Capacitor dependencies
         working-directory: apps/mobile
         run: npm install
