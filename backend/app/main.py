@@ -1900,13 +1900,19 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
     if not items:
         raise HTTPException(status_code=409,detail="No approved current-affairs items mapped to this exam in the selected period.")
     source_context=[{"item_id":x["id"],"title":x["title"],"summary":x["summary"],"publisher":x["publisher"],
-                     "source_url":x["canonical_url"],"published_at":x["published_at"],"topic_ids":x["topic_ids"]}
+                     "source_url":x["canonical_url"],"published_at":x["published_at"],"topic_ids":x["topic_ids"],"exam_relevance":x["exam_relevance"],"relevance_level":x["relevance_level"]}
                     for x in items]
-    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata and summaries. "
+    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata, summaries and exam-specific relevance notes. "
       "Do not add facts from memory or outside sources. If evidence is thin, say so. "
+      "Tailor every story, explanation, topic selection and practice question to the selected exam_id and its syllabus. "
+      "The same source item may be reused for multiple exams, but do not copy a generic explanation across exams: explain the distinct syllabus connection, depth, terminology and application for this exam. "
+      "For UPSC CSE emphasise the relevant GS paper, constitutional/policy/governance dimensions, analytical implications and balanced Mains framing. "
+      "For UPSC IFoS prioritise ecology, biodiversity, forestry, wildlife, technical/scientific and field-management implications only where supported by the source. "
+      "For UPPCS PCS connect the development to Uttar Pradesh administration, state schemes, local context and PCS GS relevance when evidence supports it. "
+      "For UPPSC ACF/RFO prioritise forest administration, silviculture, forest protection, wildlife and technical forestry relevance when supported. "
       "Return JSON with exactly: title (string), executive_summary (string), stories (array), "
       "prelims_takeaways (array), mains_dimensions (array), revision_prompts (array), practice_questions (array). "
-      "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, and source_item_ids (integer array). "
+      "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, and source_item_ids (integer array). exam_relevance must state the specific selected-exam use, not a generic statement. "
       "Every story and practice question must cite supplied item_id values. Each practice question contains question, four options, correct_option (integer 0-3), explanation and source_item_ids. Never invent IDs or URLs.")
     try:
         generated=await generate_json(instructions=instructions,input_data={"exam_id":payload.exam_id,"edition_type":payload.edition_type,
