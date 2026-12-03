@@ -170,7 +170,14 @@ def review_item(path,item_id,user_id,decision,note=""):
   cur=db.execute("UPDATE current_affairs_items SET review_status=?,reviewed_by_user_id=?,reviewed_at=?,review_note=? WHERE id=?",(decision,user_id,datetime.now(timezone.utc).isoformat(),clean_text(note,1000),item_id))
   if cur.rowcount!=1: raise LookupError("Current-affairs item not found.")
   row=db.execute("SELECT id,title,review_status,reviewed_at FROM current_affairs_items WHERE id=?",(item_id,)).fetchone()
- mapping=suggest_mapping(path,item_id) if decision=="approved" else None
+ mapping=None
+ if decision=="approved":
+  with sqlite3.connect(path) as db:
+   existing=db.execute("SELECT mapping_status,exam_ids_json,topic_ids_json FROM current_affairs_items WHERE id=?",(item_id,)).fetchone()
+  if existing and existing[0]=="confirmed":
+   mapping={"item_id":item_id,"exam_ids":json.loads(existing[1] or "[]"),"topic_ids":json.loads(existing[2] or "[]"),"mapping_status":"confirmed"}
+  else:
+   mapping=suggest_mapping(path,item_id)
  return {"id":row[0],"title":row[1],"review_status":row[2],"reviewed_at":row[3],"mapping":mapping}
 
 
