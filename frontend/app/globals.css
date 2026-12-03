@@ -460,3 +460,12 @@ body,.pc-layout{background:var(--pc-paper);color:var(--pc-ink);transition:backgr
 .pc-empty{min-height:120px;display:grid;place-content:center;text-align:center;padding:22px}
 @media(max-width:900px){.pc-filter-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.pc-filter-row{grid-template-columns:1fr}.pc-panel th,.pc-panel td{padding:9px 8px}}
+
+
+/* Syllabus-to-resource crosswalk */
+.syllabus-resource-links{display:grid;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--pc-line)}
+.syllabus-resource-links>b{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--pc-text-soft)}
+.syllabus-resource-link{display:grid;gap:3px;padding:8px 10px;border:1px solid var(--pc-line);border-radius:9px;background:var(--pc-surface-soft)}
+.syllabus-resource-link>a{display:inline-flex;align-items:center;gap:5px;width:fit-content;color:var(--pc-green);font-size:12px;font-weight:700;text-decoration:none}
+.syllabus-resource-link>span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--pc-muted)}
+.syllabus-resource-link>small{font-size:11px;line-height:1.45;color:var(--pc-text-soft)}
