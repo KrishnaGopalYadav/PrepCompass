@@ -26,6 +26,7 @@ from app.diagnostics_engine import (
     save_diagnostic,
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog, syllabus_coverage_report
+from app.syllabus_resources import ensure_syllabus_resource_schema, list_node_resources
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
 from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, discover_pdf_link_details, validate_official_url, download_official_pdf
 from app.pyq_intelligence import infer_paper_metadata
@@ -172,6 +173,7 @@ ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
+ensure_syllabus_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
@@ -572,10 +574,15 @@ def syllabus_catalog(exam_id: Optional[str] = None, cycle_year: Optional[int] = 
             """SELECT c.source_node_id, c.target_node_id, c.relation, c.rationale
                FROM syllabus_crosswalks c"""
         ).fetchall()
-    return {"items": [dict(row) for row in rows],
+    items = [dict(row) for row in rows]
+    resources_by_node = list_node_resources(DATABASE_PATH, [item["node_id"] for item in items])
+    for item in items:
+        item["resources"] = resources_by_node.get(item["node_id"], [])
+    return {"items": items,
             "crosswalks": [dict(row) for row in crosswalks],
             "catalogue_status": "baseline_incomplete",
-            "notice": "Source-cycle syllabus outline only. Confirm the official notification for your target year; unseeded subtopics and resource mappings are not implied to be complete."}
+            "resource_mapping_status": "curated_partial",
+            "notice": "Source-cycle syllabus outline only. Resource links are curated starting points, not exhaustive reading lists or official endorsements. Confirm the official notification for your target year; unseeded subtopics and resource mappings are not implied to be complete."}
 
 
 @app.get("/api/syllabus/optional-subjects")

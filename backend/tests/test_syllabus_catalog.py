@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+from app.resource_catalog import ensure_resource_schema
+from app.syllabus_resources import ensure_syllabus_resource_schema
 
 
 def make_client(tmp_path, monkeypatch):
@@ -13,6 +15,8 @@ def make_client(tmp_path, monkeypatch):
     main.initialise_database()
     ensure_syllabus_schema(main.DATABASE_PATH)
     seed_syllabus_catalog(main.DATABASE_PATH)
+    ensure_resource_schema(main.DATABASE_PATH)
+    ensure_syllabus_resource_schema(main.DATABASE_PATH)
     return TestClient(main.app)
 
 
@@ -45,6 +49,9 @@ def test_catalog_is_authenticated_source_linked_and_cycle_scoped(tmp_path, monke
     assert len(data["items"]) >= 10
     assert all(item["source_id"] == "upsc-cse-2026-notice" for item in data["items"])
     assert all(item["document_url"].startswith("https://") for item in data["items"])
+    economy = next(item for item in data["items"] if item["node_id"] == "cse-pre-economy")
+    assert {"economic-survey", "rbi-publications"} <= {item["source_id"] for item in economy["resources"]}
+    assert data["resource_mapping_status"] == "curated_partial"
     assert client.get("/api/syllabus/catalog?stage=invalid").status_code == 422
 
 
