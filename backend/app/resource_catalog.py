@@ -126,6 +126,24 @@ def ensure_resource_schema(database_path: str) -> None:
             PRIMARY KEY(source_id, document_url)
         )""")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_discovered_pdf_links_seen ON discovered_pdf_links(last_seen_at)")
+        connection.execute("""CREATE TABLE IF NOT EXISTS pyq_link_mappings (
+            source_id TEXT NOT NULL,
+            document_url TEXT NOT NULL,
+            document_id INTEGER NOT NULL UNIQUE REFERENCES resource_documents(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
+            cycle_year INTEGER NOT NULL,
+            stage TEXT NOT NULL,
+            paper_code TEXT NOT NULL,
+            title TEXT NOT NULL,
+            language TEXT NOT NULL,
+            rights_status TEXT NOT NULL,
+            review_status TEXT NOT NULL DEFAULT 'pending_review',
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(source_id, document_url),
+            FOREIGN KEY(source_id, document_url) REFERENCES discovered_pdf_links(source_id, document_url)
+        )""")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_pyq_link_mappings_review ON pyq_link_mappings(review_status, exam_id, cycle_year)")
         connection.commit()
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pyq_collections (
