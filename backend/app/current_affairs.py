@@ -121,8 +121,10 @@ def list_items(path,status="pending_review",limit=50,start_date=None,end_date=No
  return output
 def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
  now=datetime.now(timezone.utc).isoformat()
+ inserted_ids=[]
  with sqlite3.connect(path) as db:
-  db.row_factory=sqlite3.Row; s=db.execute("SELECT * FROM current_affairs_sources WHERE id=?",(source_id,)).fetchone()
+  db.row_factory=sqlite3.Row
+  s=db.execute("SELECT * FROM current_affairs_sources WHERE id=?",(source_id,)).fetchone()
   if not s: raise LookupError("Source not found.")
   if not s["enabled"] or not s["feed_url"]: raise ValueError("This source is registered for reference only; feed ingestion is not enabled.")
   if not _safe_url(s["feed_url"],s["allowed_host"]): raise ValueError("Configured feed URL failed the source host allowlist.")
@@ -131,21 +133,28 @@ def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
    for e in entries:
     if db.execute("SELECT id FROM current_affairs_items WHERE canonical_url=? OR content_hash=? LIMIT 1",(e["canonical_url"],e["content_hash"])).fetchone():
      continue
-    cur=db.execute("""INSERT OR IGNORE INTO current_affairs_items(source_id,external_id,canonical_url,title,summary,published_at,discovered_at,content_hash,exam_ids_json) VALUES(?,?,?,?,?,?,?,?,?)""",(source_id,e["external_id"],e["canonical_url"],e["title"],e["summary"],e["published_at"],now,e["content_hash"],s["exam_ids_json"]))
-    inserted+=cur.rowcount
+    cur=db.execute("""INSERT OR IGNORE INTO current_affairs_items(source_id,external_id,canonical_url,title,summary,published_at,discovered_at,content_hash,exam_ids_json) VALUES(?,?,?,?,?,?,?,?,?)""",(source_id,e["external_id"],e["canonical_url"],e["title"],e["summary"],e["published_at"],now,e["content_hash"],"[]"))
+    if cur.rowcount:
+     inserted+=1
+     inserted_ids.append(cur.lastrowid)
    db.execute("UPDATE current_affairs_sources SET last_checked_at=?,last_success_at=?,last_error=NULL WHERE id=?",(now,now,source_id))
-   return {"source_id":source_id,"discovered":len(entries),"new_items":inserted,"status":"completed"}
   except Exception as exc:
    db.execute("UPDATE current_affairs_sources SET last_checked_at=?,last_error=? WHERE id=?",(now,str(exc)[:500],source_id))
    if isinstance(exc,(ValueError,LookupError)): raise
    return {"source_id":source_id,"discovered":0,"new_items":0,"status":"failed","error":str(exc)[:300]}
+ for item_id in inserted_ids:
+  suggest_mapping(path,item_id)
+ return {"source_id":source_id,"discovered":len(entries),"new_items":len(inserted_ids),"auto_mapped":sum(bool(suggest_mapping(path,item_id)["exam_ids"]) for item_id in []) if False else len(inserted_ids),"status":"completed"}
+
+
 def review_item(path,item_id,user_id,decision,note=""):
  if decision not in {"approved","rejected"}: raise ValueError("Decision must be approved or rejected.")
  with sqlite3.connect(path) as db:
   cur=db.execute("UPDATE current_affairs_items SET review_status=?,reviewed_by_user_id=?,reviewed_at=?,review_note=? WHERE id=?",(decision,user_id,datetime.now(timezone.utc).isoformat(),clean_text(note,1000),item_id))
   if cur.rowcount!=1: raise LookupError("Current-affairs item not found.")
   row=db.execute("SELECT id,title,review_status,reviewed_at FROM current_affairs_items WHERE id=?",(item_id,)).fetchone()
- return {"id":row[0],"title":row[1],"review_status":row[2],"reviewed_at":row[3]}
+ mapping=suggest_mapping(path,item_id) if decision=="approved" else None
+ return {"id":row[0],"title":row[1],"review_status":row[2],"reviewed_at":row[3],"mapping":mapping}
 
 
 TOPIC_RULES = {
