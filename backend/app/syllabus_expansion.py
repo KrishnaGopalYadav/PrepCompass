@@ -76,7 +76,7 @@ def seed_syllabus_expansions(database_path: str) -> None:
             ).fetchone()
             if not parent:
                 raise ValueError("Missing parent syllabus node: " + parent_id)
-            exam_id, source_id, stage, paper_code = parent
+            exam_id, source_id, stage, paper_code = parent[0], parent[1], parent[2], parent[3]
             locator = (
                 "2026 CSE Examination Notice, Appendix I, Section III; editorial study subdivision of the official heading"
                 if exam_id == "upsc_cse"
