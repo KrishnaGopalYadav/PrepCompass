@@ -357,17 +357,19 @@ def relevance_engine_status(database_path: str) -> dict:
             with sqlite3.connect(database_path) as db:
                 counts = db.execute("""SELECT COUNT(*),COUNT(DISTINCT cycle_year)
                     FROM resource_documents WHERE exam_id=?""", (exam_id,)).fetchone()
-                approved = db.execute("""SELECT COUNT(*) FROM pyq_questions q
-                    JOIN resource_documents d ON d.id=q.document_id
-                    WHERE d.exam_id=? AND q.review_status='approved'""", (exam_id,)).fetchone()[0]
+                approved = db.execute("""SELECT COUNT(*),
+                    SUM(CASE WHEN q.topic_ids_json IS NOT NULL AND q.topic_ids_json NOT IN ('[]','null','') THEN 1 ELSE 0 END)
+                    FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
+                    WHERE d.exam_id=? AND q.review_status='approved'""", (exam_id,)).fetchone()
         except Exception:
             counts, approved = (0, 0), 0
         coverage[exam_id] = {
             "syllabus_node_count": sum(1 for node in nodes.values() if node["exam_id"] == exam_id),
-            "indexed_pyq_paper_count": int(counts[0] or 0),
+            "registered_pyq_paper_count": int(counts[0] or 0),
             "indexed_pyq_cycle_count": int(counts[1] or 0),
-            "approved_pyq_question_count": int(approved or 0),
-            "pyq_evidence_available": approved > 0,
+            "approved_pyq_question_count": int(approved[0] or 0),
+            "approved_topic_tagged_pyq_question_count": int(approved[1] or 0),
+            "pyq_evidence_available": int(approved[1] or 0) > 0,
         }
     return {
         "classifier_version": CLASSIFIER_VERSION,
