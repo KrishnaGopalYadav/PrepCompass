@@ -1922,10 +1922,16 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
         stories=content.get("stories")
         if not isinstance(stories,list) or not stories: raise ValueError("No grounded stories were generated.")
         cited=[]
+        allowed_topics={topic for item in items for topic in item["topic_ids"]}
         for story in stories:
             ids=story.get("source_item_ids") if isinstance(story,dict) else None
             if not isinstance(ids,list) or not ids or any(type(x) is not int or x not in valid_ids for x in ids):
                 raise ValueError("Edition citation validation failed.")
+            if not isinstance(story.get("exam_relevance"),str) or not story["exam_relevance"].strip():
+                raise ValueError("Story is missing selected-exam relevance.")
+            story_topics=story.get("topic_ids")
+            if not isinstance(story_topics,list) or any(topic not in allowed_topics for topic in story_topics):
+                raise ValueError("Story contains topics outside the selected exam's mapped syllabus evidence.")
             cited.extend(ids)
         questions=content.get("practice_questions",[])
         if not isinstance(questions,list) or len(questions)>20:
