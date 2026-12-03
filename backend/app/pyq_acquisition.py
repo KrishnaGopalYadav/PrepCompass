@@ -90,6 +90,60 @@ def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
     return found
 
 
+
+class _DetailedLinkParser(HTMLParser):
+    """Extract anchor labels alongside hrefs so paper metadata can be inferred."""
+    def __init__(self):
+        super().__init__()
+        self.records = []
+        self._hrefs = []
+        self._text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "a":
+            return
+        attributes = dict(attrs)
+        self._hrefs = [attributes.get(key) for key in ("href", "data-href", "data-url", "data-file-url") if attributes.get(key)]
+        self._text = []
+
+    def handle_data(self, data):
+        if self._hrefs:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._hrefs:
+            label = re.sub(r"\s+", " ", " ".join(self._text)).strip()
+            self.records.extend({"href": href, "label": label} for href in self._hrefs)
+            self._hrefs = []
+            self._text = []
+
+
+def discover_pdf_link_details(source_id: str, page_url: str, html: str) -> list[dict]:
+    """Return unique official PDF URLs and their visible anchor labels."""
+    validate_official_url(source_id, page_url)
+    parser = _DetailedLinkParser()
+    parser.feed(html)
+    embedded = re.findall(
+        r"""(?:(?:https?:)?//[^\s"'<>]+|/[^\s"'<>]*)\.pdf(?:\?[^\s"'<>]*)?""",
+        html.replace(r"\\/", "/"),
+        re.IGNORECASE,
+    )
+    records = [*parser.records, *({"href": href, "label": ""} for href in embedded)]
+    found = {}
+    for record in records:
+        candidate = urljoin(page_url, html_unescape(record["href"].strip()).replace(r"\/", "/"))
+        if not candidate.lower().split("?", 1)[0].endswith(".pdf"):
+            continue
+        try:
+            validate_official_url(source_id, candidate)
+        except AcquisitionError:
+            continue
+        label = record["label"]
+        if candidate not in found or (label and len(label) > len(found[candidate])):
+            found[candidate] = label
+    return [{"url": url, "label": label} for url, label in found.items()]
+
+
 def download_official_pdf(source_id: str, url: str, *, timeout: float = 20.0) -> dict:
     """Fetch a bounded PDF without following redirects outside the official allowlist."""
     current = validate_official_url(source_id, url)

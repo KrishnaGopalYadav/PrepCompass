@@ -43,6 +43,9 @@ def ensure_document_pipeline_schema(database_path: str) -> None:
         for name, declaration in {
             "page_number": "INTEGER", "extraction_confidence": "REAL",
             "source_excerpt": "TEXT", "review_source": "TEXT",
+            "subject": "TEXT NOT NULL DEFAULT 'Unclassified'",
+            "classification_confidence": "REAL",
+            "classification_status": "TEXT NOT NULL DEFAULT 'unclassified'",
         }.items():
             if name not in q_columns:
                 db.execute(f"ALTER TABLE pyq_questions ADD COLUMN {name} {declaration}")
@@ -86,24 +89,42 @@ def validate_topic_ids(topic_ids: list[str]) -> list[str]:
 
 
 
-def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
+def suggest_topic_ids(question_text: str, limit: int = 5, exam_id: str | None = None) -> list[dict]:
     """Return transparent keyword-based taxonomy hints; never auto-assign or approve."""
     text = re.sub(r"[^a-z0-9 ]", " ", question_text.lower())
     rules = [
-        (["constitution", "fundamental rights", "directive principles", "article", "amendment"], "gs.polity_governance", "Polity and Governance"),
-        (["parliament", "lok sabha", "rajya sabha", "legislature", "bill"], "gs.polity_governance.parliament", "Parliament and state legislatures"),
-        (["federal", "centre state", "inter state"], "gs.polity_governance.federalism", "Federalism and Centre-State relations"),
-        (["budget", "fiscal deficit", "taxation", "gst", "public finance"], "gs.economy.public_finance", "Budget, taxation and public finance"),
-        (["repo rate", "monetary policy", "rbi", "inflation", "banking"], "gs.economy.banking", "Banking, monetary policy and financial inclusion"),
-        (["biodiversity", "national park", "wildlife", "species", "biosphere"], "gs.environment.biodiversity", "Biodiversity and protected areas"),
-        (["forest", "silviculture", "working plan", "forest management"], "ifos.forestry", "Forestry specialist"),
-        (["climate change", "greenhouse", "carbon", "cop ", "paris agreement"], "gs.environment.climate", "Climate change and international agreements"),
-        (["monsoon", "river", "plateau", "mountain", "latitude", "longitude"], "gs.geography", "Geography"),
-        (["freedom struggle", "independence", "mughal", "gupta", "harappa"], "gs.history_culture", "History and Culture"),
-        (["uttar pradesh", "up government", "up budget"], "up.state_specific", "Uttar Pradesh State Studies"),
-        (["ethics", "integrity", "probity", "emotional intelligence"], "gs.ethics", "Ethics, Integrity and Aptitude"),
-        (["geology", "mineral", "stratigraphy", "palaeontology"], "ifos.geology", "Geology specialist"),
+        (["constitution", "fundamental rights", "directive principles", "article", "amendment", "preamble"], "gs.polity_governance.constitution", "Constitutional framework"),
+        (["parliament", "lok sabha", "rajya sabha", "legislature", "bill", "speaker"], "gs.polity_governance.parliament", "Parliament and state legislatures"),
+        (["federal", "centre state", "inter state", "governor", "union list"], "gs.polity_governance.federalism", "Federalism and Centre-State relations"),
+        (["supreme court", "high court", "judicial review", "writ", "tribunal"], "gs.polity_governance.executive_judiciary", "Executive and judiciary"),
+        (["panchayat", "municipality", "local body", "decentralisation"], "gs.polity_governance.local_government", "Local government and decentralisation"),
+        (["budget", "fiscal deficit", "taxation", "gst", "public finance", "appropriation"], "gs.economy.public_finance", "Budget, taxation and public finance"),
+        (["repo rate", "monetary policy", "rbi", "inflation", "banking", "npa"], "gs.economy.banking", "Banking and monetary policy"),
+        (["gdp", "national income", "economic growth", "unemployment", "poverty", "inequality"], "gs.economy.macro", "Macroeconomy and national income"),
+        (["crop", "irrigation", "minimum support price", "food security", "agriculture"], "gs.economy.agriculture", "Agriculture and food security"),
+        (["biodiversity", "national park", "wildlife", "species", "biosphere", "ecosystem"], "gs.environment.biodiversity", "Biodiversity and protected areas"),
+        (["climate change", "greenhouse", "carbon", "cop ", "paris agreement", "global warming"], "gs.environment.climate", "Climate change and international agreements"),
+        (["pollution", "plastic waste", "solid waste", "air quality", "water pollution"], "gs.environment.pollution", "Pollution and waste management"),
+        (["forest policy", "forest cover", "forest conservation", "forest rights", "protected forest"], "gs.environment.forests", "Forest policy and conservation"),
+        (["monsoon", "river", "plateau", "mountain", "latitude", "longitude", "earthquake"], "gs.geography.physical_geography", "Physical geography"),
+        (["ganga", "yamuna", "himalaya", "indian geography", "soil type"], "gs.geography.indian_geography", "Indian geography"),
+        (["freedom struggle", "independence", "mughal", "gupta", "harappa", "indus valley"], "gs.history_culture.modern_india", "History and Culture"),
+        (["health", "nutrition", "education", "demographic", "population", "vulnerable group"], "gs.social_justice.health", "Social justice and human development"),
+        (["united nations", "bilateral", "foreign policy", "g20", "brics", "international relations"], "gs.international_relations.global_governance", "International Relations"),
+        (["artificial intelligence", "semiconductor", "biotechnology", "space mission", "quantum", "digital public"], "gs.science_technology.emerging", "Science and Technology"),
+        (["cyber security", "terrorism", "border management", "disaster management", "ndrf"], "gs.security_disaster.internal_security", "Internal Security and Disaster Management"),
+        (["ethics", "integrity", "probity", "emotional intelligence", "aptitude", "public service values"], "gs.ethics.ethics_foundations", "Ethics, Integrity and Aptitude"),
+        (["uttar pradesh", "up government", "up budget", "up agriculture", "lucknow", "prayagraj"], "up.state_specific.up_current", "Uttar Pradesh State Studies"),
     ]
+    if exam_id in {"upsc_ifos", "uppsc_acf_rfo"}:
+        rules.extend([
+            (["forest", "silviculture", "working plan", "forest management", "mensuration", "agroforestry"], "ifos.forestry", "Forestry specialist"),
+            (["geology", "mineral", "stratigraphy", "palaeontology", "fossil", "tectonic"], "ifos.geology", "Geology specialist"),
+        ])
+    else:
+        rules.extend([
+            (["forest", "wildlife", "protected area", "forest ecosystem"], "gs.environment.forests", "Forest policy and conservation"),
+        ])
     suggestions = []
     for keywords, topic_id, label in rules:
         hits = [word for word in keywords if word in text]
@@ -111,6 +132,28 @@ def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
             suggestions.append({"topic_id": topic_id, "label": label, "matched_terms": hits,
                                 "confidence": round(min(0.9, 0.45 + 0.1 * len(hits)), 2)})
     return sorted(suggestions, key=lambda x: x["confidence"], reverse=True)[:limit]
+
+
+
+def subject_for_topic(topic_id: str) -> str:
+    """Map stable taxonomy roots to readable subject labels."""
+    root = ".".join(topic_id.split(".")[:2]) if topic_id.startswith(("gs.", "ifos.")) else topic_id
+    return {
+        "gs.history_culture": "History and Culture",
+        "gs.geography": "Geography",
+        "gs.polity_governance": "Polity and Governance",
+        "gs.economy": "Economy",
+        "gs.social_justice": "Social Justice",
+        "gs.international_relations": "International Relations",
+        "gs.science_technology": "Science and Technology",
+        "gs.environment": "Environment and Ecology",
+        "gs.security_disaster": "Internal Security and Disaster Management",
+        "gs.ethics": "Ethics and Integrity",
+        "ifos.forestry": "Forestry",
+        "ifos.geology": "Geology",
+        "up.state_specific": "Uttar Pradesh Specific Studies",
+    }.get(root, "Unclassified")
+
 
 
 def _question_candidates(text: str) -> list[dict[str, Any]]:
@@ -179,7 +222,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 item["page_number"] = page_no
                 candidates.append(item)
     with sqlite3.connect(database_path) as db:
-        existing = db.execute("SELECT document_hash FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        existing = db.execute("SELECT document_hash,exam_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
         if not existing:
             target.unlink(missing_ok=True)
             raise LookupError("Paper record not found")
@@ -196,12 +239,20 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         inserted = 0
         for item in candidates:
             try:
+                suggestions = suggest_topic_ids(item["question_text"], limit=5, exam_id=existing[1])
+                topic_ids = [entry["topic_id"] for entry in suggestions]
+                classification_confidence = suggestions[0]["confidence"] if suggestions else 0.0
+                subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unclassified"
+                classification_status = "auto_suggested" if topic_ids else "unclassified"
                 db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
                     question_type,answer_status,review_status,record_origin,created_at,page_number,
-                    extraction_confidence,source_excerpt,review_source)
-                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction')""",
+                    extraction_confidence,source_excerpt,review_source,topic_ids_json,tagging_status,
+                    subject,classification_confidence,classification_status)
+                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction',?,?,?,?,?)""",
                     (document_id,item["question_number"],item["question_text"],json.dumps(item["options"]),
-                     item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500]))
+                     item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500],
+                     json.dumps(topic_ids), "suggested" if topic_ids else "untagged", subject,
+                     classification_confidence, classification_status))
                 inserted += 1
             except sqlite3.IntegrityError:
                 continue

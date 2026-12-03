@@ -180,3 +180,14 @@ def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypa
     assert item["review_status"] == "pending_review"
     assert item["page_number"] == 1
     assert item["extraction_confidence"] < 1
+    assert item["subject"] == "Polity and Governance"
+    assert "gs.polity_governance.constitution" in item["topic_ids"]
+    assert item["classification_status"] == "auto_suggested"
+    assert item["classification_confidence"] > 0
+
+def test_topic_classifier_uses_exam_context_for_forestry():
+    gs = document_pipeline.suggest_topic_ids("Forest conservation and forest cover in protected areas", exam_id="upsc_cse")
+    ifos = document_pipeline.suggest_topic_ids("Forest conservation and forest cover in protected areas", exam_id="upsc_ifos")
+    assert "gs.environment.forests" in [item["topic_id"] for item in gs]
+    assert "ifos.forestry" not in [item["topic_id"] for item in gs]
+    assert "ifos.forestry" in [item["topic_id"] for item in ifos]
