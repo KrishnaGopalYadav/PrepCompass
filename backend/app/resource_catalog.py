@@ -40,6 +40,7 @@ SOURCES = [
     ("mea", "Ministry of External Affairs", "ministry", "https://www.mea.gov.in/", "https://www.mea.gov.in/press-releases.htm", "official", "daily", "International relations", "Official bilateral/multilateral statements and agreements."),
     ("cag", "Comptroller and Auditor General of India", "constitutional_auditor", "https://cag.gov.in/en/audit-report", "https://cag.gov.in/", "official", "monthly", "Governance, public finance, accountability", "Audit reports with report number, state/union, table and paragraph metadata."),
     ("parliament", "Digital Sansad", "parliament", "https://sansad.in/", "https://sansad.in/", "official", "weekly", "Polity, governance, legislation", "Questions, debates, committee reports and parliamentary documents."),
+    ("gsi-geoscience", "Geological Survey of India — Geoscience Publications and Data", "government_research", "https://gsi.gov.in/", "https://gsi.gov.in/publications/gsi-publications/", "official", "monthly", "IFoS Geology, mineral resources, Indian stratigraphy, palaeontology and geohazards", "Official GSI publications, geological maps, palaeontology resources and geoscience data; confirm document-level access and reuse terms."),
 ]
 
 PYQ_COLLECTIONS = [
