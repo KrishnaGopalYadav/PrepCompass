@@ -20,7 +20,8 @@ export default function SyllabusPage() {
   const [examId, setExamId] = useState("upsc_cse");
   const [stage, setStage] = useState("all");
   const [items, setItems] = useState<SyllabusNode[]>([]);
-  const [paperCoverage, setPaperCoverage] = useState<ExamPaperCoverageReport["paper_coverage"]>([]);\n  const [syllabusCoverage, setSyllabusCoverage] = useState<SyllabusCoverageResponse | null>(null);
+  const [paperCoverage, setPaperCoverage] = useState<ExamPaperCoverageReport["paper_coverage"]>([]);
+  const [syllabusCoverage, setSyllabusCoverage] = useState<SyllabusCoverageResponse | null>(null);
   const [coverageNotice, setCoverageNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
