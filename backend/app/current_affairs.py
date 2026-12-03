@@ -142,9 +142,10 @@ def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
    db.execute("UPDATE current_affairs_sources SET last_checked_at=?,last_error=? WHERE id=?",(now,str(exc)[:500],source_id))
    if isinstance(exc,(ValueError,LookupError)): raise
    return {"source_id":source_id,"discovered":0,"new_items":0,"status":"failed","error":str(exc)[:300]}
+ mapped_count=0
  for item_id in inserted_ids:
-  suggest_mapping(path,item_id)
- return {"source_id":source_id,"discovered":len(entries),"new_items":len(inserted_ids),"auto_mapped":sum(bool(suggest_mapping(path,item_id)["exam_ids"]) for item_id in []) if False else len(inserted_ids),"status":"completed"}
+  if suggest_mapping(path,item_id)["exam_ids"]: mapped_count+=1
+ return {"source_id":source_id,"discovered":len(entries),"new_items":len(inserted_ids),"auto_mapped":mapped_count,"status":"completed"}
 
 
 def review_item(path,item_id,user_id,decision,note=""):
