@@ -1930,7 +1930,7 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
             "pyq_support_count":x.get("pyq_support_count",0),"stage_relevance":x.get("stage_relevance",[]),
             "syllabus_node_ids":x.get("syllabus_node_ids",[]),"relevance_evidence":{"topics":evidence_topics}
         })
-    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata, summaries and exam-specific relevance notes. "
+    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata, summaries, mapped syllabus nodes and approved-PYQ relevance evidence. "
       "Do not add facts from memory or outside sources. If evidence is thin, say so. "
       "Tailor every story, explanation, topic selection and practice question to the selected exam_id and its syllabus. "
       "The same source item may be reused for multiple exams, but do not copy a generic explanation across exams: explain the distinct syllabus connection, paper/stage, depth, terminology and application for this exam. "
