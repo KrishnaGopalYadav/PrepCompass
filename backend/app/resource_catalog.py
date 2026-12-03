@@ -100,7 +100,6 @@ def list_discovered_pdf_links(database_path: str, source_id: str | None = None, 
 
 def ensure_resource_schema(database_path: str) -> None:
     with sqlite3.connect(database_path) as connection:
-    with sqlite3.connect(database_path) as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS resource_sources (
                 source_id TEXT PRIMARY KEY,
