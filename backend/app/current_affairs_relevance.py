@@ -162,8 +162,10 @@ def _load_syllabus_nodes(database_path: str) -> dict[str, dict]:
     try:
         with sqlite3.connect(database_path) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute("""SELECT node_id,exam_id,source_id,stage,paper_code,title,description,source_locator
-                FROM syllabus_nodes ORDER BY exam_id,stage,sort_order""").fetchall()
+            rows = db.execute("""SELECT n.node_id,n.exam_id,n.source_id,n.stage,n.paper_code,n.title,n.description,n.source_locator,
+                s.title source_title,s.document_url source_document_url,s.verification_status source_verification_status,s.cycle_year source_cycle_year
+                FROM syllabus_nodes n LEFT JOIN syllabus_sources s ON s.source_id=n.source_id
+                ORDER BY n.exam_id,n.stage,n.sort_order""").fetchall()
         return {row["node_id"]: dict(row) for row in rows}
     except Exception:
         return {}
