@@ -318,7 +318,7 @@ def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dic
         )]
         nodes = [dict(row) for row in conn.execute(
             """SELECT n.node_id, n.exam_id, n.source_id, n.stage, n.paper_code,
-                      n.title, n.node_type, n.source_locator, s.cycle_year,
+                      n.title, n.node_type, n.source_locator, n.taxonomy_topic_id, s.cycle_year,
                       s.verification_status
                FROM syllabus_nodes n JOIN syllabus_sources s ON s.source_id=n.source_id
                ORDER BY n.exam_id, s.cycle_year DESC, n.stage, n.paper_code, n.sort_order"""
@@ -341,6 +341,8 @@ def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dic
                 "node_count": len(source_nodes),
                 "paper_count": len({(node["stage"], node["paper_code"]) for node in source_nodes}),
                 "topic_node_count": sum(node["node_type"] == "topic" for node in source_nodes),
+                "subtopic_node_count": sum(node["node_type"] == "subtopic" for node in source_nodes),
+                "taxonomy_linked_node_count": sum(bool(node.get("taxonomy_topic_id")) for node in source_nodes),
                 "optional_node_count": sum(node["node_type"] == "optional" for node in source_nodes),
                 "notes": source["notes"],
             })
@@ -351,10 +353,11 @@ def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dic
                 "source_id": node["source_id"], "cycle_year": node["cycle_year"],
                 "stage": node["stage"], "paper_code": node["paper_code"],
                 "source_verification_status": node["verification_status"],
-                "node_count": 0, "topic_node_count": 0, "titles": [],
+                "node_count": 0, "topic_node_count": 0, "subtopic_node_count": 0, "titles": [],
             })
             paper_map[key]["node_count"] += 1
             paper_map[key]["topic_node_count"] += int(node["node_type"] == "topic")
+            paper_map[key]["subtopic_node_count"] += int(node["node_type"] == "subtopic")
             paper_map[key]["titles"].append(node["title"])
         has_target_source = any(source["cycle_year"] == target_year for source in exam_sources)
         by_exam[exam_id] = {
@@ -367,6 +370,8 @@ def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dic
             "node_count": len(exam_nodes),
             "paper_count": len({(node["source_id"], node["stage"], node["paper_code"]) for node in exam_nodes}),
             "topic_node_count": sum(node["node_type"] == "topic" for node in exam_nodes),
+            "subtopic_node_count": sum(node["node_type"] == "subtopic" for node in exam_nodes),
+            "taxonomy_linked_node_count": sum(bool(node.get("taxonomy_topic_id")) for node in exam_nodes),
             "cycles": cycles,
             "papers": list(paper_map.values()),
             "limitations": [
