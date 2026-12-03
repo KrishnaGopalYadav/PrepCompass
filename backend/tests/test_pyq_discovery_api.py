@@ -132,9 +132,9 @@ def test_discovery_automatically_maps_clear_exam_year_stage_and_paper_metadata(t
     response = client.post("/api/resources/sources/upsc-pyq-current/discover-pdfs")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["auto_mapped"] == 2  # CSE and the shared IFoS screening paper
+    assert payload["auto_mapped"] == 1  # One canonical CSE record; the same paper screens IFoS
     mappings = client.get("/api/resources/discovered-pdfs/mappings").json()["items"]
-    assert {item["exam_id"] for item in mappings} == {"upsc_cse", "upsc_ifos"}
+    assert {item["exam_id"] for item in mappings} == {"upsc_cse"}
     assert all(item["cycle_year"] == 2025 for item in mappings)
     assert all(item["stage"] == "preliminary" for item in mappings)
     assert all(item["paper_code"] == "GS-I" for item in mappings)
