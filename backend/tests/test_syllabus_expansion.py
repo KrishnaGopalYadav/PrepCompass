@@ -82,3 +82,36 @@ def test_new_taxonomy_domains_are_crosswalked_to_shared_screening_exams():
     ):
         assert "gs.csat" in taxonomy["exam_crosswalks"][exam_id][stage]
         assert "gs.general_science" in taxonomy["exam_crosswalks"][exam_id][stage]
+
+
+def test_ifos_geology_expansion_has_both_papers_and_taxonomy_coverage():
+    ids = {row[0] for row in EXPANSIONS}
+    expected = {
+        "ifos-geology-earth-origin", "ifos-geology-plate-tectonics",
+        "ifos-geology-remote-sensing", "ifos-geology-folds-faults",
+        "ifos-geology-fossil-groups", "ifos-geology-indian-tectonics",
+        "ifos-geology-aquifers", "ifos-geology-mineralogy-crystals",
+        "ifos-geology-petrology-magma", "ifos-geology-sediment-facies",
+        "ifos-geology-economic-ore", "ifos-geology-mining-prospecting",
+        "ifos-geology-geochem-crystal", "ifos-geology-geochem-pollution",
+    }
+    assert expected <= ids
+    assert sum(1 for row in EXPANSIONS if row[0].startswith("ifos-geology-")) >= 40
+
+
+def test_ifos_geology_paper_two_parent_nodes_exist(tmp_path):
+    path = str(tmp_path / "syllabus.db")
+    ensure_syllabus_schema(path)
+    seed_syllabus_catalog(path)
+    seed_syllabus_expansions(path)
+    with sqlite3.connect(path) as db:
+        rows = db.execute(
+            "SELECT node_id, paper_code FROM syllabus_nodes WHERE node_id LIKE 'ifos-geology-%' AND node_type='topic'"
+        ).fetchall()
+    by_id = dict(rows)
+    for node_id in (
+        "ifos-geology-mineralogy", "ifos-geology-petrology",
+        "ifos-geology-sedimentology", "ifos-geology-economic",
+        "ifos-geology-mining", "ifos-geology-geochemistry",
+    ):
+        assert by_id[node_id] == "Geology Paper II"
