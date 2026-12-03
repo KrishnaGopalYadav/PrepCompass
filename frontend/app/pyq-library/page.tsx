@@ -2,16 +2,19 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Download, ExternalLink, FileSearch, RefreshCw, ShieldCheck } from "lucide-react";
+import { Check, Download, ExternalLink, FileSearch, RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {
   acquireMappedOfficialPyq, discoverOfficialPyqPdfs, getCurrentUser, getDiscoveredPyqMappings,
-  getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources, mapDiscoveredPyq,
-  reviewDiscoveredPyqMapping, verifyPyqDocument, DiscoveredPyqLink, PyqLinkMapping, PyqCoverageMatrix,
-  ResourceSource, User
+  getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources, reviewDiscoveredPyqMapping,
+  updatePyqRights, uploadResourcePdf, verifyPyqDocument, DiscoveredPyqLink, PyqLinkMapping,
+  PyqCoverageMatrix, ResourceSource, User
 } from "@/lib/api";
 
 const AUTOMATED_SOURCES = new Set(["upsc-pyq-current","upsc-pyq-archive","upsc-exam-details","uppsc-pyq"]);
+const examLabel: Record<string,string> = {
+  upsc_cse:"UPSC CSE", upsc_ifos:"UPSC IFoS", uppsc_pcs:"UPPSC PCS", uppsc_acf_rfo:"UPPSC ACF/RFO"
+};
 
 export default function PyqLibraryPage() {
   const router = useRouter();
@@ -21,14 +24,6 @@ export default function PyqLibraryPage() {
   const [links,setLinks] = useState<DiscoveredPyqLink[]>([]);
   const [mappings,setMappings] = useState<PyqLinkMapping[]>([]);
   const [coverage,setCoverage] = useState<PyqCoverageMatrix|null>(null);
-  const [selected,setSelected] = useState<DiscoveredPyqLink|null>(null);
-  const [examId,setExamId] = useState("upsc_cse");
-  const [year,setYear] = useState(String(new Date().getFullYear()-1));
-  const [stage,setStage] = useState("preliminary");
-  const [paperCode,setPaperCode] = useState("GS-I");
-  const [title,setTitle] = useState("");
-  const [language,setLanguage] = useState("en");
-  const [rights,setRights] = useState("permission_pending");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -39,6 +34,7 @@ export default function PyqLibraryPage() {
     ]);
     setLinks(l.items); setMappings(m.items); setCoverage(c);
   }
+
   useEffect(() => {
     getCurrentUser().then(async u => {
       setUser(u);
@@ -46,42 +42,63 @@ export default function PyqLibraryPage() {
       setSources(result.items.filter(s => AUTOMATED_SOURCES.has(s.source_id)));
     }).catch(() => router.replace("/login"));
   },[router]);
-  useEffect(() => { if(user) refresh().catch(e => setError(e instanceof Error ? e.message : "Could not load PYQ registry")); },[user,sourceId]);
+  useEffect(() => {
+    if(user) refresh().catch(e => setError(e instanceof Error ? e.message : "Could not load PYQ registry"));
+  },[user,sourceId]);
 
   async function discover() {
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await discoverOfficialPyqPdfs(sourceId);
-      setNotice(`Discovery check complete: ${result.discovered_this_check} PDF links found; ${result.total_candidates} candidates in the registry.`);
+      setNotice(`Discovery complete: ${result.discovered_this_check} links checked, ${result.auto_mapped} new paper mappings created automatically, ${result.needs_metadata_review} links need more source metadata. No paper mapping form is required.`);
       await refresh();
     } catch(e) { setError(e instanceof Error ? e.message : "Discovery failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function submitMapping(e:FormEvent) {
-    e.preventDefault();
-    if(!selected) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await mapDiscoveredPyq({
-        source_id:selected.source_id, document_url:selected.document_url, exam_id:examId,
-        cycle_year:Number(year), stage, paper_code:paperCode, title, language, publisher:"UPSC / UPPSC",
-        rights_status:rights
-      });
-      setNotice(`Paper record #${result.document_id} created. Confirm the metadata before acquisition.`);
-      setSelected(null); setTitle("");
-      await refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : "Could not map the candidate"); }
     finally { setBusy(false); }
   }
 
   async function review(documentId:number, decision:"approve"|"reject") {
     setBusy(true); setError(""); setNotice("");
     try {
-      await reviewDiscoveredPyqMapping(documentId,decision,"Paper identity checked against the official listing.");
-      setNotice(decision === "approve" ? "Paper identity approved. Acquisition is available only when rights status permits it." : "Mapping rejected.");
+      await reviewDiscoveredPyqMapping(documentId,decision,"Automatically inferred paper identity checked against the official listing.");
+      setNotice(decision === "approve" ? "Paper identity approved. Confirm the rights basis separately before acquiring a PDF." : "Paper mapping rejected.");
       await refresh();
     } catch(e) { setError(e instanceof Error ? e.message : "Review failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function saveRights(documentId:number) {
+    const rights = (document.getElementById(`rights-${documentId}`) as HTMLSelectElement).value as
+      "link_only"|"licensed"|"public_domain"|"user_provided"|"permission_pending";
+    const confirmed = (document.getElementById(`rights-confirmed-${documentId}`) as HTMLInputElement).checked;
+    const note = (document.getElementById(`rights-note-${documentId}`) as HTMLTextAreaElement).value;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await updatePyqRights(documentId,{rights_status:rights,rights_confirmed:confirmed,reviewer_note:note});
+      setNotice(result.notice);
+      await refresh();
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not save rights status"); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadUserCopy(documentId:number) {
+    const file = (document.getElementById(`pdf-${documentId}`) as HTMLInputElement).files?.[0];
+    if(!file) { setError("Choose the PDF copy you are entitled to use."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await uploadResourcePdf(documentId,file);
+      setNotice(`Your PDF was processed: ${result.page_count} pages and ${result.questions_extracted} question candidates. Extracted questions remain pending review.`);
+      await refresh();
+    } catch(e) { setError(e instanceof Error ? e.message : "PDF upload failed"); }
+    finally { setBusy(false); }
+  }
+
+  async function acquire(mapping:PyqLinkMapping) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await acquireMappedOfficialPyq(mapping.document_id);
+      setNotice(`PDF acquired and processed: ${result.page_count} pages, ${result.questions_extracted} question candidates. All extracted questions remain pending human review.`);
+      await refresh();
+    } catch(e) { setError(e instanceof Error ? e.message : "Acquisition failed"); }
     finally { setBusy(false); }
   }
 
@@ -104,70 +121,74 @@ export default function PyqLibraryPage() {
     finally { setBusy(false); }
   }
 
-  async function acquire(mapping:PyqLinkMapping) {
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await acquireMappedOfficialPyq(mapping.document_id);
-      setNotice(`PDF acquired and processed: ${result.page_count} pages, ${result.questions_extracted} question candidates. All extracted questions still require human review.`);
-      await refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : "Acquisition failed"); }
-    finally { setBusy(false); }
-  }
-
   if(!user) return <main className="auth-loading">Loading official PYQ pipeline…</main>;
+
   return <AppShell userName={user.display_name} title="Official PYQ pipeline">
     <div className="pc-page-heading">
-      <div><div className="pc-kicker">OFFICIAL SOURCES · TRACEABLE INGESTION</div><h1>PYQ acquisition pipeline</h1>
-      <p>Discover official PDF links, manually map paper identity, review metadata, acquire permitted files and verify extracted questions.</p></div>
+      <div><div className="pc-kicker">OFFICIAL SOURCES · AUTOMATIC CLASSIFICATION</div><h1>PYQ acquisition pipeline</h1>
+      <p>Discover official papers. PrepCompass automatically identifies exam, year, stage and paper from the official link context, then classifies extracted questions by subject and syllabus topic.</p></div>
       <button className="pc-secondary" disabled={busy} onClick={()=>refresh()}><RefreshCw size={15}/> Refresh</button>
     </div>
     {error && <div className="pc-alert">{error}</div>}
     {notice && <div className="pc-alert" style={{background:"var(--pc-success-soft, #edf7f1)",color:"var(--pc-success, #286d55)"}}>{notice}</div>}
 
     <section className="pc-panel" style={{marginBottom:16}}>
-      <div className="pc-section-head"><div><div className="pc-kicker">STEP 1</div><h2 className="pc-section-title">Discover official PDF links</h2></div><ShieldCheck size={22}/></div>
-      <p className="pc-stat-note">Automated discovery is restricted to registered UPSC and UPPSC hosts. It records links only; it does not guess exam, year or paper metadata.</p>
+      <div className="pc-section-head"><div><div className="pc-kicker">STEP 1</div><h2 className="pc-section-title">Discover official papers</h2></div><ShieldCheck size={22}/></div>
+      <p className="pc-stat-note">Only registered UPSC and UPPSC hosts are checked. Discovery captures the official link label and URL. If those contain enough evidence, paper metadata is created automatically; uncertain links are retained without guessed exam or year values.</p>
       <div className="pc-grid">
         <label className="pc-form">OFFICIAL SOURCE<select value={sourceId} onChange={e=>setSourceId(e.target.value)}>{sources.map(s=><option key={s.source_id} value={s.source_id}>{s.title}</option>)}</select>
           {sources.find(s=>s.source_id===sourceId)?.landing_url && <a href={sources.find(s=>s.source_id===sourceId)!.landing_url} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:8}}>Open official source listing ↗</a>}
         </label>
-        <div className="pc-form-actions" style={{alignItems:"end"}}><button className="pc-primary" disabled={busy} onClick={discover}><FileSearch size={15}/> Discover PDFs</button></div>
+        <div className="pc-form-actions" style={{alignItems:"end"}}><button className="pc-primary" disabled={busy} onClick={discover}><FileSearch size={15}/> Discover and auto-classify</button></div>
       </div>
-      <div className="pc-review-source"><span>Registered sources: {sources.length}</span><span>Discovered candidates: {links.length}</span></div>
-      {links.length ? <div style={{overflowX:"auto"}}><table className="pc-table"><thead><tr><th>Official PDF URL</th><th>Seen</th><th>Checks</th><th>Status</th><th></th></tr></thead><tbody>
-        {links.map(link=><tr key={link.document_url}><td style={{maxWidth:420,wordBreak:"break-all"}}>{link.document_url}</td><td>{new Date(link.last_seen_at).toLocaleDateString()}</td><td>{link.discovery_count}</td><td>{link.review_status}</td><td><button className="pc-secondary" disabled={busy} onClick={()=>{setSelected(link);setTitle("");}}>Map paper</button></td></tr>)}
-      </tbody></table></div> : <div className="pc-empty"><FileSearch size={22}/><p>No candidates recorded for this source yet. Run a discovery check.</p></div>}
+      <div className="pc-review-source"><span>Registered official sources: {sources.length}</span><span>Discovered candidates: {links.length}</span><span>Auto-mapped papers: {mappings.length}</span></div>
+      {links.length ? <div style={{overflowX:"auto"}}><table className="pc-table"><thead><tr><th>Official PDF URL</th><th>Last seen</th><th>Discovery checks</th><th>Automatic mapping</th></tr></thead><tbody>
+        {links.map(link=>{
+          const matched=mappings.filter(m=>m.document_url===link.document_url);
+          return <tr key={link.document_url}>
+            <td style={{maxWidth:390,wordBreak:"break-all"}}><a href={link.document_url} target="_blank" rel="noreferrer">{link.document_url}</a></td>
+            <td>{new Date(link.last_seen_at).toLocaleDateString()}</td><td>{link.discovery_count}</td>
+            <td>{matched.length ? matched.map(m=><div key={m.document_id}>{examLabel[m.exam_id]||m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code}</div>) : <span className="pc-stat-note">Awaiting enough official metadata; no details have been invented</span>}</td>
+          </tr>;
+        })}
+      </tbody></table></div> : <div className="pc-empty"><FileSearch size={22}/><p>No links are recorded for this source yet. Run discovery to populate the registry from its official listing.</p></div>}
     </section>
 
-    {selected && <section className="pc-panel" style={{marginBottom:16}}>
-      <div className="pc-section-head"><div><div className="pc-kicker">STEP 2</div><h2 className="pc-section-title">Map candidate to an exam paper</h2></div><button className="pc-secondary" onClick={()=>setSelected(null)}>Cancel</button></div>
-      <p className="pc-stat-note" style={{wordBreak:"break-all"}}>{selected.document_url}</p>
-      <form onSubmit={submitMapping}>
-        <div className="pc-grid">
-          <label className="pc-form">EXAM<select value={examId} onChange={e=>setExamId(e.target.value)}><option value="upsc_cse">UPSC CSE</option><option value="upsc_ifos">UPSC IFoS</option><option value="uppsc_pcs">UPPSC PCS</option><option value="uppsc_acf_rfo">UPPSC ACF/RFO</option></select></label>
-          <label className="pc-form">EXAM CYCLE YEAR<input type="number" min="1990" max="2035" value={year} onChange={e=>setYear(e.target.value)} required/></label>
-          <label className="pc-form">STAGE<select value={stage} onChange={e=>setStage(e.target.value)}><option value="preliminary">Preliminary</option><option value="mains">Mains</option><option value="interview">Interview</option><option value="preliminary_and_mains">Preliminary and Mains</option></select></label>
-          <label className="pc-form">PAPER CODE<input value={paperCode} onChange={e=>setPaperCode(e.target.value)} required/></label>
-          <label className="pc-form">PAPER TITLE<input value={title} onChange={e=>setTitle(e.target.value)} minLength={3} maxLength={240} required placeholder="Enter the exact paper title"/></label>
-          <label className="pc-form">LANGUAGE<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="en">English</option><option value="hi">Hindi</option><option value="en-hi">English / Hindi</option></select></label>
-          <label className="pc-form">FILE RIGHTS STATUS<select value={rights} onChange={e=>setRights(e.target.value)}><option value="permission_pending">Permission pending — link only</option><option value="link_only">Link only</option><option value="user_provided">User-provided copy</option><option value="licensed">Licensed for storage</option><option value="public_domain">Public domain</option></select></label>
-        </div>
-        <p className="pc-stat-note">Paper metadata is your explicit assertion and starts in pending review. File acquisition remains blocked until the mapping is approved and a permitted rights status is selected.</p>
-        <div className="pc-form-actions"><button className="pc-primary" type="submit" disabled={busy || !title.trim()}>Save mapping for review</button></div>
-      </form>
-    </section>}
-
     <section className="pc-panel" style={{marginBottom:16}}>
-      <div className="pc-section-head"><div><div className="pc-kicker">STEP 3–4</div><h2 className="pc-section-title">Paper identity review and acquisition</h2></div></div>
-      {mappings.length ? mappings.map(m=><div key={m.document_id} className="pc-review-source" style={{padding:"12px 0",borderBottom:"1px solid var(--pc-border, #e5e7eb)",alignItems:"center"}}>
-        <div style={{minWidth:0,flex:1}}><b>{m.title}</b><div className="pc-stat-note">{m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code} · rights: {m.rights_status}</div><small style={{wordBreak:"break-all"}}>{m.document_url}</small></div>
-        <span className="pc-count">{m.review_status}</span>
-        {m.review_status==="pending_review" && <><button className="pc-secondary" disabled={busy} onClick={()=>review(m.document_id,"reject")}>Reject</button><button className="pc-primary" disabled={busy} onClick={()=>review(m.document_id,"approve")}><Check size={14}/> Approve</button></>}
-        {m.review_status==="approved" && (() => {
-          const paper = coverage?.papers.find(p=>p.id===m.document_id);
-          if (paper?.verification_status==="verified") return <span className="pc-count"><Check size={13}/> Paper verified</span>;
-          if (paper?.file_size && paper.file_size>0) return <details style={{minWidth:260}}>
-            <summary className="pc-secondary">Verify extracted paper</summary>
+      <div className="pc-section-head"><div><div className="pc-kicker">STEP 2–4</div><h2 className="pc-section-title">Automatically mapped papers</h2></div></div>
+      {mappings.length ? mappings.map(m=>{
+        const paper=coverage?.papers.find(p=>p.id===m.document_id);
+        return <article key={m.document_id} className="pc-review-source" style={{padding:"14px 0",borderBottom:"1px solid var(--pc-border, #e5e7eb)",alignItems:"flex-start"}}>
+          <div style={{minWidth:0,flex:1}}>
+            <b>{m.title}</b>
+            <div className="pc-stat-note">{examLabel[m.exam_id]||m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code} · {m.language.toUpperCase()}</div>
+            <div className="pc-stat-note">Identity: {m.review_status.replaceAll("_"," ")} · Rights: {m.rights_status.replaceAll("_"," ")}</div>
+            <small style={{wordBreak:"break-all"}}>{m.document_url}</small>
+          </div>
+          {m.review_status==="pending_review" && <div className="pc-form-actions"><button className="pc-secondary" disabled={busy} onClick={()=>review(m.document_id,"reject")}>Reject inference</button><button className="pc-primary" disabled={busy} onClick={()=>review(m.document_id,"approve")}><Check size={14}/> Confirm identity</button></div>}
+          {m.review_status==="approved" && m.rights_status==="permission_pending" && <details style={{minWidth:280}}>
+            <summary className="pc-secondary">Confirm rights basis</summary>
+            <div className="pc-panel" style={{marginTop:8,padding:12}}>
+              <label className="pc-form">RIGHTS STATUS
+                <select id={`rights-${m.document_id}`} defaultValue="user_provided">
+                  <option value="user_provided">I will upload my own permitted copy</option>
+                  <option value="licensed">I have a licence permitting storage</option>
+                  <option value="public_domain">I confirm this copy is public domain</option>
+                  <option value="link_only">Keep official link only</option>
+                </select>
+              </label>
+              <label className="pc-form"><input id={`rights-confirmed-${m.document_id}`} type="checkbox"/> I confirm this rights status is accurate</label>
+              <label className="pc-form">REVIEW NOTE<textarea id={`rights-note-${m.document_id}`} rows={2} minLength={10} defaultValue="I checked the applicable rights basis for this copy."/></label>
+              <button className="pc-primary" disabled={busy} onClick={()=>saveRights(m.document_id)}>Save rights status</button>
+            </div>
+          </details>}
+          {m.review_status==="approved" && m.rights_status==="user_provided" && (!paper?.file_size || paper.file_size===0) && <div style={{minWidth:240}}>
+            <label className="pc-form">YOUR PERMITTED PDF COPY<input id={`pdf-${m.document_id}`} type="file" accept="application/pdf,.pdf"/></label>
+            <button className="pc-primary" disabled={busy} onClick={()=>uploadUserCopy(m.document_id)}><Upload size={14}/> Upload and extract</button>
+          </div>}
+          {m.review_status==="approved" && ["licensed","public_domain"].includes(m.rights_status) && (!paper?.file_size || paper.file_size===0) && <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire and extract</button>}
+          {m.review_status==="approved" && paper?.file_size && paper.file_size>0 && paper.verification_status!=="verified" && <details style={{minWidth:260}}>
+            <summary className="pc-secondary">Verify paper completeness</summary>
             <form onSubmit={e=>verifyPaper(e,m.document_id)} className="pc-panel" style={{marginTop:8,padding:12}}>
               <label className="pc-form"><input type="checkbox" name="identity_confirmed" required/> Paper identity and title match the official listing</label>
               <label className="pc-form"><input type="checkbox" name="page_count_confirmed" required/> Page count and page sequence checked</label>
@@ -177,20 +198,19 @@ export default function PyqLibraryPage() {
               <label className="pc-form">REVIEW NOTE<textarea name="reviewer_note" minLength={10} required rows={2} placeholder="What did you check?"/></label>
               <button className="pc-primary" type="submit" disabled={busy}>Confirm paper verification</button>
             </form>
-          </details>;
-          if (["licensed","public_domain"].includes(m.rights_status)) return <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire & extract</button>;
-          return <span className="pc-stat-note">Attach a permitted user-provided copy in PYQ documents</span>;
-        })()}
-      </div>) : <div className="pc-empty"><p>No paper mappings yet. Map a discovered link to begin review.</p></div>}
+          </details>}
+          {paper?.verification_status==="verified" && <span className="pc-count"><Check size={13}/> Paper verified</span>}
+        </article>;
+      }) : <div className="pc-empty"><p>Paper records appear here automatically when the official link contains a clear exam, year, stage and paper identity. Discover a source above to begin; ambiguous links remain visible rather than being assigned guessed metadata.</p></div>}
       <div className="pc-form-actions"><button className="pc-secondary" onClick={()=>router.push("/pyq-review")}><Check size={14}/> Open question review queue</button></div>
     </section>
 
     <section className="pc-panel">
-      <div className="pc-section-head"><div><div className="pc-kicker">STEP 5</div><h2 className="pc-section-title">Recorded coverage matrix</h2></div><ExternalLink size={20}/></div>
+      <div className="pc-section-head"><div><div className="pc-kicker">STEP 5</div><h2 className="pc-section-title">Recorded PYQ coverage</h2></div><ExternalLink size={20}/></div>
       {coverage?.notice && <p className="pc-stat-note">{coverage.notice}</p>}
       {coverage?.papers.length ? <div style={{overflowX:"auto"}}><table className="pc-table"><thead><tr><th>Exam</th><th>Year</th><th>Stage</th><th>Paper</th><th>File status</th><th>Questions</th><th>Approved</th></tr></thead><tbody>
-        {coverage.papers.map((p,i)=><tr key={i}><td>{p.exam_id}</td><td>{p.cycle_year}</td><td>{p.stage}</td><td>{p.paper_code} · {p.title}</td><td>{p.verification_status} / {p.extraction_status}</td><td>{p.extracted_questions}</td><td>{p.approved_questions}</td></tr>)}
-      </tbody></table></div> : <div className="pc-empty"><p>No paper records yet. Coverage grows as papers are mapped and processed.</p></div>}
+        {coverage.papers.map(p=><tr key={p.id}><td>{examLabel[p.exam_id]||p.exam_id}</td><td>{p.cycle_year}</td><td>{p.stage}</td><td>{p.paper_code} · {p.title}</td><td>{p.verification_status} / {p.extraction_status}</td><td>{p.extracted_questions}</td><td>{p.approved_questions}</td></tr>)}
+      </tbody></table></div> : <div className="pc-empty"><p>No papers have been acquired or uploaded yet. Automatic metadata mapping is independent of file storage; add a permitted copy to begin extraction and question-level subject/topic classification.</p></div>}
       <div className="pc-review-source">{coverage?.discovery_candidates.map((x,i)=><span key={i}>{x.source_id}: {x.review_status} — {x.count}</span>)}</div>
     </section>
   </AppShell>;
