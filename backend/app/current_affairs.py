@@ -169,49 +169,120 @@ TOPIC_RULES = {
 "up.state_specific":(["uttar pradesh","lucknow","prayagraj","varanasi","bundelkhand","up budget"],["up.state_specific.up_history","up.state_specific.up_geography","up.state_specific.up_agriculture","up.state_specific.up_industry","up.state_specific.up_schemes","up.state_specific.up_environment","up.state_specific.up_current"]),
 }
 
+FOREST_FOCUS_TERMS=("forest","forestry","silviculture","wildlife","tiger","elephant","afforestation","protected area","national park","wildlife sanctuary","forest rights","forest conservation","forest management","habitat","biodiversity","ecosystem","species")
+DOMAIN_LABELS={
+ "gs.environment":"environment, ecology and climate",
+ "gs.economy":"economy and public finance",
+ "gs.polity_governance":"polity, law and governance",
+ "gs.science_technology":"science and technology",
+ "gs.social_justice":"social justice and human development",
+ "gs.international_relations":"international relations",
+ "gs.geography":"geography, agriculture and disasters",
+ "ifos.forestry":"forestry, wildlife and forest management",
+ "up.state_specific":"Uttar Pradesh state-specific affairs",
+}
+EXAM_NOTES={
+ "upsc_cse":"Use this as a General Studies current-affairs case. Connect the verified facts to the relevant syllabus theme, policy background, governance or constitutional dimensions, impacts, challenges and balanced way forward.",
+ "upsc_ifos":"Use this through the Indian Forest Service lens: focus on ecological and technical implications, forest and wildlife conservation, biodiversity, field implementation, relevant laws and scientific/management dimensions. Avoid treating a generic GS angle as a forestry fact.",
+ "uppsc_pcs":"Relate the development to Uttar Pradesh administration and state context where relevant, then connect it to the appropriate PCS GS syllabus theme, government programmes, implementation challenges and state-level examples.",
+ "uppsc_acf_rfo":"Prioritise practical forestry and forest administration relevance: conservation, forest protection, wildlife management, biodiversity, field implementation, relevant laws and Uttar Pradesh forest context where supported by the source.",
+}
+
+def _classify_current_affairs(title,summary,source_exam_ids):
+ text=(title+" "+summary).lower()
+ domains=[]; global_topics=[]
+ for domain,(terms,ids) in TOPIC_RULES.items():
+  if any(term in text for term in terms):
+   domains.append(domain); global_topics.extend(ids)
+ domains=list(dict.fromkeys(domains))
+ gs_domains=[d for d in domains if d.startswith("gs.")]
+ up_state="up.state_specific" in domains
+ forest_focus=any(term in text for term in FOREST_FOCUS_TERMS)
+ supported=set(source_exam_ids)
+ exam_topics={}
+ if gs_domains and "upsc_cse" in supported:
+  exam_topics["upsc_cse"]=[topic for domain in gs_domains for topic in TOPIC_RULES[domain][1]]
+ if (gs_domains or up_state) and "uppsc_pcs" in supported:
+  exam_topics["uppsc_pcs"]=[topic for domain in gs_domains for topic in TOPIC_RULES[domain][1]]
+  if up_state: exam_topics["uppsc_pcs"].extend(TOPIC_RULES["up.state_specific"][1])
+ if forest_focus and "upsc_ifos" in supported:
+  exam_topics["upsc_ifos"]=[topic for domain in ("gs.environment","ifos.forestry") if domain in domains for topic in TOPIC_RULES[domain][1]]
+ if forest_focus and "uppsc_acf_rfo" in supported:
+  exam_topics["uppsc_acf_rfo"]=[topic for domain in ("gs.environment","ifos.forestry") if domain in domains for topic in TOPIC_RULES[domain][1]]
+  if up_state: exam_topics["uppsc_acf_rfo"].extend(TOPIC_RULES["up.state_specific"][1])
+ for exam in list(exam_topics):
+  exam_topics[exam]=list(dict.fromkeys(exam_topics[exam]))
+  if not exam_topics[exam]: del exam_topics[exam]
+ global_topics=list(dict.fromkeys(global_topics))
+ confidence=min(.96,.56+.07*len(domains)+(.12 if forest_focus else 0)+(.08 if up_state else 0)) if exam_topics else 0
+ contexts={}
+ for exam,topics in exam_topics.items():
+  relevant_domains=[DOMAIN_LABELS[d] for d in domains if d in DOMAIN_LABELS and (
+   d.startswith("gs.") and exam in {"upsc_cse","uppsc_pcs"} or
+   d in {"gs.environment","ifos.forestry"} and exam in {"upsc_ifos","uppsc_acf_rfo"} or
+   d=="up.state_specific" and exam in {"uppsc_pcs","uppsc_acf_rfo"}
+  )]
+  note=EXAM_NOTES[exam]
+  if relevant_domains: note += " Matched syllabus areas: "+", ".join(dict.fromkeys(relevant_domains))+"."
+  contexts[exam]={"topic_ids":topics,"exam_note":note,"relevance_level":"high" if (forest_focus and exam in {"upsc_ifos","uppsc_acf_rfo"}) or (up_state and exam in {"uppsc_pcs","uppsc_acf_rfo"}) else "medium","confidence":confidence}
+ return {"domains":domains,"topic_ids":global_topics,"exam_contexts":contexts,"exam_ids":list(contexts),"confidence":confidence}
+
 def suggest_mapping(path,item_id):
-    with sqlite3.connect(path) as db:
-        db.row_factory=sqlite3.Row
-        row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
-        if not row: raise LookupError("Item not found.")
-        text=(row["title"]+" "+row["summary"]).lower()
-        domains=[]; topics=[]
-        for domain,(terms,ids) in TOPIC_RULES.items():
-            if any(term in text for term in terms): domains.append(domain); topics.extend(ids)
-        exams=json.loads(row["source_exam_ids"] or "[]")
-        if "up.state_specific" in domains: exams=["uppsc_pcs","uppsc_acf_rfo"]
-        if "ifos.forestry" in domains and "upsc_ifos" not in exams: exams.append("upsc_ifos")
-        confidence=min(.92,.48+.08*len(domains)) if domains else 0
-        db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status='suggested',mapping_confidence=? WHERE id=?",(json.dumps(list(dict.fromkeys(topics))),json.dumps(list(dict.fromkeys(exams))),confidence,item_id))
-        db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
-        db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
-        now=datetime.now(timezone.utc).isoformat()
-        for exam in list(dict.fromkeys(exams)): db.execute("INSERT OR IGNORE INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,exam,"suggested",confidence,now))
-        for topic in list(dict.fromkeys(topics)): db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,"suggested",confidence,now))
-    return {"item_id":item_id,"domains":domains,"topic_ids":list(dict.fromkeys(topics)),"exam_ids":list(dict.fromkeys(exams)),"confidence":confidence,"mapping_status":"suggested"}
+ with sqlite3.connect(path) as db:
+  db.row_factory=sqlite3.Row
+  row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
+  if not row: raise LookupError("Item not found.")
+  source_exams=json.loads(row["source_exam_ids"] or "[]")
+  result=_classify_current_affairs(row["title"],row["summary"],source_exams)
+  exams=result["exam_ids"]; topics=result["topic_ids"]; confidence=result["confidence"]
+  state="suggested" if exams else "unmapped"
+  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,item_id))
+  db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
+  db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
+  now=datetime.now(timezone.utc).isoformat()
+  for exam,context in result["exam_contexts"].items():
+   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json) VALUES(?,?,?,?,?,?,?,?)""",
+    (item_id,exam,"suggested",context["confidence"],now,context["relevance_level"],context["exam_note"],json.dumps(context["topic_ids"])))
+  for topic in topics:
+   db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,state,confidence,now))
+ return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state}
 
 def confirm_mapping(path,item_id,exam_ids,topic_ids,user_id):
-    allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
-    if not exam_ids or any(x not in allowed for x in exam_ids) or len(topic_ids)>30: raise ValueError("Invalid exam or topic mapping.")
-    with sqlite3.connect(path) as db:
-        cur=db.execute("UPDATE current_affairs_items SET exam_ids_json=?,topic_ids_json=?,mapping_status='confirmed',mapping_confidence=1 WHERE id=?",(json.dumps(list(dict.fromkeys(exam_ids))),json.dumps(list(dict.fromkeys(topic_ids))),item_id))
-        db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
-        db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
-        now=datetime.now(timezone.utc).isoformat()
-        for exam in list(dict.fromkeys(exam_ids)): db.execute("INSERT OR IGNORE INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,exam,"confirmed",1,now))
-        for topic in list(dict.fromkeys(topic_ids)): db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,"confirmed",1,now))
-        if cur.rowcount!=1: raise LookupError("Item not found.")
-    return {"item_id":item_id,"exam_ids":exam_ids,"topic_ids":topic_ids,"mapping_status":"confirmed"}
+ allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
+ if not exam_ids or any(x not in allowed for x in exam_ids) or len(topic_ids)>30: raise ValueError("Invalid exam or topic mapping.")
+ with sqlite3.connect(path) as db:
+  cur=db.execute("UPDATE current_affairs_items SET exam_ids_json=?,topic_ids_json=?,mapping_status='confirmed',mapping_confidence=1 WHERE id=?",(json.dumps(list(dict.fromkeys(exam_ids))),json.dumps(list(dict.fromkeys(topic_ids))),item_id))
+  if cur.rowcount!=1: raise LookupError("Item not found.")
+  db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
+  db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
+  now=datetime.now(timezone.utc).isoformat()
+  for exam in list(dict.fromkeys(exam_ids)):
+   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json) VALUES(?,?,?,?,?,?,?,?)""",
+    (item_id,exam,"confirmed",1,now,"medium",EXAM_NOTES[exam],json.dumps(list(dict.fromkeys(topic_ids)))))
+  for topic in list(dict.fromkeys(topic_ids)):
+   db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,"confirmed",1,now))
+ return {"item_id":item_id,"exam_ids":exam_ids,"topic_ids":topic_ids,"mapping_status":"confirmed"}
 
 def approved_items_for_period(path,start,end,exam_id,limit=80):
-    with sqlite3.connect(path) as db:
-        db.row_factory=sqlite3.Row
-        rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,s.name source_name,s.publisher,s.trust_tier FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.review_status='approved' AND date(COALESCE(i.published_at,i.discovered_at)) BETWEEN date(?) AND date(?) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(start,end,max(1,min(limit,150)))).fetchall()
-    out=[]
-    for r in rows:
-        x=dict(r); x["exam_ids"]=json.loads(x.pop("exam_ids_json") or "[]"); x["topic_ids"]=json.loads(x.pop("topic_ids_json") or "[]")
-        if exam_id in x["exam_ids"]: out.append(x)
-    return out
+ with sqlite3.connect(path) as db:
+  db.row_factory=sqlite3.Row
+  rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,
+    s.name source_name,s.publisher,s.trust_tier,et.mapping_status exam_mapping_status,et.confidence exam_mapping_confidence,
+    et.relevance_level,et.exam_note,et.topic_ids_json exam_topic_ids_json
+    FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id
+    JOIN current_affairs_exam_tags et ON et.item_id=i.id AND et.exam_id=?
+    WHERE i.review_status='approved' AND date(COALESCE(i.published_at,i.discovered_at)) BETWEEN date(?) AND date(?)
+    ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(exam_id,start,end,max(1,min(limit,150)))).fetchall()
+ out=[]
+ for row in rows:
+  item=dict(row)
+  item["exam_ids"]=json.loads(item.pop("exam_ids_json") or "[]")
+  item["all_topic_ids"]=json.loads(item.pop("topic_ids_json") or "[]")
+  item["topic_ids"]=json.loads(item.pop("exam_topic_ids_json") or "[]")
+  item["exam_id"]=exam_id
+  item["exam_relevance"]=item.pop("exam_note") or EXAM_NOTES[exam_id]
+  out.append(item)
+ return out
 
 def save_edition(path,user_id,edition_type,exam_id,start,end,title,content,ids,provider,model):
     if edition_type not in {"daily","weekly","monthly"}: raise ValueError("Invalid edition type.")
