@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.current_affairs_worker import archive_window, run_archive_poll
+from app.current_affairs_worker import archive_window, run_archive_poll, run_relevance_refresh
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -69,3 +69,35 @@ def test_archive_poll_does_not_hide_unexpected_failure():
     assert result["status"] == "failed"
     assert calls[0][2] == "failed"
     assert "RuntimeError" in calls[0][7]
+
+
+def test_relevance_refresh_records_batch_results():
+    calls = []
+    def fake_refresh(path, batch_size):
+        assert path == "db.sqlite"
+        assert batch_size == 75
+        return {"items_refreshed": 60, "mapped": 48, "unmapped": 12, "classifier_version": "syllabus-pyq-v1"}
+    result = run_relevance_refresh(
+        "db.sqlite", refresh_fn=fake_refresh,
+        record_fn=lambda *args: calls.append(args), batch_size=75,
+    )
+    assert result["status"] == "completed"
+    assert result["items_refreshed"] == 60
+    assert calls[0][1] == "relevance_refresh"
+    assert calls[0][2] == "completed"
+    assert calls[0][5:7] == (60, 48)
+
+
+def test_relevance_refresh_records_failures_without_stopping_worker():
+    calls = []
+    result = run_relevance_refresh(
+        "db.sqlite",
+        refresh_fn=lambda *_args: (_ for _ in ()).throw(RuntimeError("refresh failed")),
+        record_fn=lambda *args: calls.append(args),
+        batch_size=75,
+    )
+    assert result["status"] == "failed"
+    assert result["items_refreshed"] == 0
+    assert "RuntimeError" in result["error"]
+    assert calls[0][1] == "relevance_refresh"
+    assert calls[0][2] == "failed"
