@@ -49,6 +49,9 @@ def test_catalog_is_authenticated_source_linked_and_cycle_scoped(tmp_path, monke
     assert len(data["items"]) >= 10
     assert all(item["source_id"] == "upsc-cse-2026-notice" for item in data["items"])
     assert all(item["document_url"].startswith("https://") for item in data["items"])
+    economy = next(item for item in data["items"] if item["node_id"] == "cse-pre-economy")
+    assert {"economic-survey", "rbi-publications"} <= {item["source_id"] for item in economy["resources"]}
+    assert data["resource_mapping_status"] == "curated_partial"
     assert client.get("/api/syllabus/catalog?stage=invalid").status_code == 422
 
 
