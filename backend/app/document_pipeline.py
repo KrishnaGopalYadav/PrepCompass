@@ -145,7 +145,7 @@ def suggest_topic_ids(question_text: str, limit: int = 5, exam_id: str | None = 
             (["igneous petrology", "granite", "syenite", "diorite", "charnockite", "anorthosite", "carbonatite", "deccan volcanic"], "ifos.geology.igneous_petrography", "Igneous petrography and petrogenesis"),
             (["metamorphic facies", "metamorphism", "metasomatism", "migmatite", "retrograde metamorphism", "granulite"], "ifos.geology.metamorphic_facies", "Metamorphic petrology and facies"),
             (["sedimentology", "diagenesis", "lithification", "sedimentary structure"], "ifos.geology.sediment_processes", "Sediment formation and diagenesis"),
-            (["sedimentary facies", "provenance", "heavy mineral", "depositional environment"], "ifos.geology.fac ies_provenance", "Sedimentary facies, provenance and structures"),
+            (["sedimentary facies", "provenance", "heavy mineral", "depositional environment"], "ifos.geology.facies_provenance", "Sedimentary facies, provenance and structures"),
             (["ore deposit", "gangue", "tenor of ore", "metallogenic", "ore localisation", "mineralisation"], "ifos.geology.ore_deposit_genesis", "Ore deposits and mineralisation processes"),
             (["iron ore", "bauxite", "chromium", "copper deposit", "uranium deposit", "manganese deposit", "titanium deposit"], "ifos.geology.indian_mineral_deposits", "Important Indian mineral deposits"),
             (["coal deposit", "petroleum basin", "hydrocarbon", "coal geology"], "ifos.geology.coal_petroleum", "Coal and petroleum geology"),
