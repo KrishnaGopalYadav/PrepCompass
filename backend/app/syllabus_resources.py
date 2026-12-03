@@ -78,20 +78,34 @@ def ensure_syllabus_resource_schema(database_path: str) -> None:
         connection.commit()
 
 
-def list_node_resources(database_path: str, node_ids: list[str]) -> dict[str, list[dict]]:
+def list_node_resources(database_path: str, node_ids: list[str],
+                       topic_ids_by_node: dict[str, str] | None = None) -> dict[str, list[dict]]:
     if not node_ids:
         return {}
-    placeholders = ",".join("?" for _ in node_ids)
+    topic_map = topic_ids_by_node or {}
+    topic_ids = sorted({topic_id for topic_id in topic_map.values() if topic_id})
+    node_placeholders = ",".join("?" for _ in node_ids)
+    topic_clause = ""
+    params = list(node_ids)
+    if topic_ids:
+        topic_placeholders = ",".join("?" for _ in topic_ids)
+        topic_clause = f" OR l.topic_id IN ({topic_placeholders})"
+        params.extend(topic_ids)
     with sqlite3.connect(database_path) as connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute(f"""SELECT l.node_id,l.topic_id,l.relevance,l.rationale,
                 s.source_id,s.title,s.source_type,s.canonical_url,s.landing_url,s.authority_level
             FROM syllabus_node_resource_links l
             JOIN resource_sources s ON s.source_id=l.source_id AND s.enabled=1
-            WHERE l.node_id IN ({placeholders})
-            ORDER BY l.node_id, CASE l.relevance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, s.title""",
-            node_ids).fetchall()
+            WHERE l.node_id IN ({node_placeholders}){topic_clause}
+            ORDER BY CASE l.relevance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, s.title""",
+            params).fetchall()
         result: dict[str, list[dict]] = {node_id: [] for node_id in node_ids}
         for row in rows:
-            result[row["node_id"]].append(dict(row))
+            item = dict(row)
+            if row["node_id"] in result:
+                result[row["node_id"]].append(item)
+            for target_node, topic_id in topic_map.items():
+                if row["topic_id"] == topic_id and item not in result[target_node]:
+                    result[target_node].append(item)
     return result
