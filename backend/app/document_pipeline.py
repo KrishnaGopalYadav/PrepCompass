@@ -89,7 +89,7 @@ def validate_topic_ids(topic_ids: list[str]) -> list[str]:
 
 
 
-def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
+def suggest_topic_ids(question_text: str, limit: int = 5, exam_id: str | None = None) -> list[dict]:
     """Return transparent keyword-based taxonomy hints; never auto-assign or approve."""
     text = re.sub(r"[^a-z0-9 ]", " ", question_text.lower())
     rules = [
@@ -105,8 +105,7 @@ def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
         (["biodiversity", "national park", "wildlife", "species", "biosphere", "ecosystem"], "gs.environment.biodiversity", "Biodiversity and protected areas"),
         (["climate change", "greenhouse", "carbon", "cop ", "paris agreement", "global warming"], "gs.environment.climate", "Climate change and international agreements"),
         (["pollution", "plastic waste", "solid waste", "air quality", "water pollution"], "gs.environment.pollution", "Pollution and waste management"),
-        (["forest", "silviculture", "working plan", "forest management", "mensuration", "agroforestry"], "ifos.forestry", "Forestry specialist"),
-        (["geology", "mineral", "stratigraphy", "palaeontology", "fossil", "tectonic"], "ifos.geology", "Geology specialist"),
+        (["forest policy", "forest cover", "forest conservation", "forest rights", "protected forest"], "gs.environment.forests", "Forest policy and conservation"),
         (["monsoon", "river", "plateau", "mountain", "latitude", "longitude", "earthquake"], "gs.geography.physical_geography", "Physical geography"),
         (["ganga", "yamuna", "himalaya", "indian geography", "soil type"], "gs.geography.indian_geography", "Indian geography"),
         (["freedom struggle", "independence", "mughal", "gupta", "harappa", "indus valley"], "gs.history_culture.modern_india", "History and Culture"),
@@ -117,6 +116,15 @@ def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
         (["ethics", "integrity", "probity", "emotional intelligence", "aptitude", "public service values"], "gs.ethics.ethics_foundations", "Ethics, Integrity and Aptitude"),
         (["uttar pradesh", "up government", "up budget", "up agriculture", "lucknow", "prayagraj"], "up.state_specific.up_current", "Uttar Pradesh State Studies"),
     ]
+    if exam_id in {"upsc_ifos", "uppsc_acf_rfo"}:
+        rules.extend([
+            (["forest", "silviculture", "working plan", "forest management", "mensuration", "agroforestry"], "ifos.forestry", "Forestry specialist"),
+            (["geology", "mineral", "stratigraphy", "palaeontology", "fossil", "tectonic"], "ifos.geology", "Geology specialist"),
+        ])
+    else:
+        rules.extend([
+            (["forest", "wildlife", "protected area", "forest ecosystem"], "gs.environment.forests", "Forest policy and conservation"),
+        ])
     suggestions = []
     for keywords, topic_id, label in rules:
         hits = [word for word in keywords if word in text]
@@ -214,7 +222,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 item["page_number"] = page_no
                 candidates.append(item)
     with sqlite3.connect(database_path) as db:
-        existing = db.execute("SELECT document_hash FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        existing = db.execute("SELECT document_hash,exam_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
         if not existing:
             target.unlink(missing_ok=True)
             raise LookupError("Paper record not found")
@@ -231,7 +239,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         inserted = 0
         for item in candidates:
             try:
-                suggestions = suggest_topic_ids(item["question_text"], limit=5)
+                suggestions = suggest_topic_ids(item["question_text"], limit=5, exam_id=existing[1])
                 topic_ids = [entry["topic_id"] for entry in suggestions]
                 classification_confidence = suggestions[0]["confidence"] if suggestions else 0.0
                 subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unclassified"
