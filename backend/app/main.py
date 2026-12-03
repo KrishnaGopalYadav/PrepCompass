@@ -26,6 +26,7 @@ from app.diagnostics_engine import (
     save_diagnostic,
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog, syllabus_coverage_report
+from app.syllabus_expansion import seed_syllabus_expansions
 from app.syllabus_resources import ensure_syllabus_resource_schema, list_node_resources
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
 from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, discover_pdf_link_details, validate_official_url, download_official_pdf
@@ -172,6 +173,7 @@ initialise_database()
 ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
+seed_syllabus_expansions(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
 ensure_syllabus_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
@@ -560,7 +562,7 @@ def syllabus_catalog(exam_id: Optional[str] = None, cycle_year: Optional[int] = 
         rows = connection.execute(
             f"""SELECT n.node_id, n.exam_id, e.name AS exam_name, n.parent_node_id,
                        n.stage, n.paper_code, n.title, n.description, n.sort_order, n.node_type,
-                       n.source_locator, s.source_id, s.cycle_year, s.title AS source_title,
+                       n.source_locator, n.taxonomy_topic_id, s.source_id, s.cycle_year, s.title AS source_title,
                        s.issuing_body, s.document_url, s.landing_url, s.publication_date,
                        s.verification_status, s.notes AS source_notes
                 FROM syllabus_nodes n
