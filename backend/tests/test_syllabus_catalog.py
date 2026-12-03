@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+from app.syllabus_expansion import seed_syllabus_expansions
 from app.resource_catalog import ensure_resource_schema
 from app.syllabus_resources import ensure_syllabus_resource_schema
 
@@ -15,6 +16,7 @@ def make_client(tmp_path, monkeypatch):
     main.initialise_database()
     ensure_syllabus_schema(main.DATABASE_PATH)
     seed_syllabus_catalog(main.DATABASE_PATH)
+    seed_syllabus_expansions(main.DATABASE_PATH)
     ensure_resource_schema(main.DATABASE_PATH)
     ensure_syllabus_resource_schema(main.DATABASE_PATH)
     return TestClient(main.app)
@@ -51,7 +53,15 @@ def test_catalog_is_authenticated_source_linked_and_cycle_scoped(tmp_path, monke
     assert all(item["document_url"].startswith("https://") for item in data["items"])
     economy = next(item for item in data["items"] if item["node_id"] == "cse-pre-economy")
     assert {"economic-survey", "rbi-publications"} <= {item["source_id"] for item in economy["resources"]}
+    ancient = next(item for item in data["items"] if item["node_id"] == "cse-pre-history-ancient")
+    assert ancient["parent_node_id"] == "cse-pre-history"
+    assert ancient["taxonomy_topic_id"] == "gs.history_culture.ancient_india"
+    assert ancient["node_type"] == "subtopic"
+    assert any(resource["source_id"] == "ncert-textbooks" for resource in ancient["resources"])
     assert data["resource_mapping_status"] == "curated_partial"
+    coverage = client.get("/api/syllabus/coverage?target_year=2028").json()["exams"]["upsc_cse"]
+    assert coverage["subtopic_node_count"] >= 35
+    assert coverage["taxonomy_linked_node_count"] >= 35
     assert client.get("/api/syllabus/catalog?stage=invalid").status_code == 422
 
 

@@ -52,6 +52,29 @@ LINKS = [
     ("acf-main-gs1", "gs.environment.forests", "fsi-isfr", "high", "Forest and tree-cover data for forest-service context."),
     ("acf-main-gs1", "gs.environment.biodiversity", "moefcc", "high", "Official biodiversity and conservation policy material."),
     ("acf-main-gs2", "gs.geography.up_geography", "up-gov", "medium", "State geography and administrative context."),
+
+    # Additional taxonomy links used by the granular CSE/IFoS syllabus expansion.
+    ("cse-pre-history", "gs.history_culture.medieval_india", "ncert-textbooks", "high", "Foundation reading for medieval Indian history; supplement with specialist sources."),
+    ("cse-mains-gs1", "gs.history_culture.post_independence", "ncert-textbooks", "medium", "Foundation reading for post-independence themes; supplement with authoritative histories."),
+    ("cse-mains-gs1", "gs.history_culture.world_history", "ncert-textbooks", "medium", "Foundation reading for world-history concepts; supplement with dedicated world-history texts."),
+    ("cse-pre-geography", "gs.geography.resources", "data-gov-in", "medium", "Official datasets for natural resources, industries and regional indicators."),
+    ("cse-pre-polity", "gs.polity_governance.parliament", "parliament", "high", "Primary parliamentary proceedings, bills and institutional information."),
+    ("cse-pre-polity", "gs.polity_governance.local_government", "up-gov", "medium", "Use state and local-government portals for institutional examples; supplement with Union sources."),
+    ("cse-pre-polity", "gs.polity_governance.rights", "indiacode", "high", "Primary statutory texts relevant to rights and governance."),
+    ("cse-pre-economy", "gs.economy.employment", "mospi-reports", "high", "Official statistical publications for employment, poverty and social indicators."),
+    ("cse-pre-economy", "gs.social_justice.demography", "mospi-reports", "high", "Official demographic and social statistics; check survey vintage and methodology."),
+    ("cse-pre-environment", "gs.environment.ecology", "moefcc", "high", "Official ecosystem, biodiversity and conservation policy resources."),
+    ("cse-mains-gs1", "gs.social_justice.vulnerable_groups", "niti-reports", "medium", "Policy research and development indicators; corroborate with primary data."),
+    ("cse-mains-gs2", "gs.polity_governance.federalism", "prs", "medium", "Legislative and federal-policy analysis; corroborate with constitutional texts."),
+    ("cse-mains-gs3", "gs.economy.agriculture", "moa", "high", "Official agriculture policy, schemes and sector reports."),
+    ("cse-mains-gs3", "gs.economy.industry", "data-gov-in", "medium", "Official industrial and infrastructure datasets where available."),
+    ("cse-mains-gs3", "gs.science_technology.emerging", "isro", "medium", "Official technology and space programme material; supplement other technology domains."),
+    ("cse-mains-gs3", "gs.environment.pollution", "moefcc", "high", "Official pollution, environmental regulation and impact-assessment material."),
+    ("cse-mains-gs3", "gs.security_disaster.internal_security", "mha", "high", "Official internal-security policy and institutional material."),
+    ("cse-mains-gs4", "gs.ethics.attitude", "ncert-textbooks", "low", "Use as a foundational conceptual reference, not a complete ethics preparation source."),
+    ("cse-mains-gs4", "gs.ethics.public_service", "cag", "medium", "Audit reports provide grounded examples for accountability and public-service probity."),
+    ("cse-mains-gs4", "gs.ethics.case_studies", "cag", "low", "Audit findings can inform practice cases; construct responses using the official ethics syllabus."),
+    ("ifos-forestry-mgmt", "ifos.forestry.mensuration", "icfre-nirantar", "high", "Research and technical publications relevant to forest inventory and mensuration."),
 ]
 
 
@@ -78,20 +101,34 @@ def ensure_syllabus_resource_schema(database_path: str) -> None:
         connection.commit()
 
 
-def list_node_resources(database_path: str, node_ids: list[str]) -> dict[str, list[dict]]:
+def list_node_resources(database_path: str, node_ids: list[str],
+                       topic_ids_by_node: dict[str, str] | None = None) -> dict[str, list[dict]]:
     if not node_ids:
         return {}
-    placeholders = ",".join("?" for _ in node_ids)
+    topic_map = topic_ids_by_node or {}
+    topic_ids = sorted({topic_id for topic_id in topic_map.values() if topic_id})
+    node_placeholders = ",".join("?" for _ in node_ids)
+    topic_clause = ""
+    params = list(node_ids)
+    if topic_ids:
+        topic_placeholders = ",".join("?" for _ in topic_ids)
+        topic_clause = f" OR l.topic_id IN ({topic_placeholders})"
+        params.extend(topic_ids)
     with sqlite3.connect(database_path) as connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute(f"""SELECT l.node_id,l.topic_id,l.relevance,l.rationale,
                 s.source_id,s.title,s.source_type,s.canonical_url,s.landing_url,s.authority_level
             FROM syllabus_node_resource_links l
             JOIN resource_sources s ON s.source_id=l.source_id AND s.enabled=1
-            WHERE l.node_id IN ({placeholders})
-            ORDER BY l.node_id, CASE l.relevance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, s.title""",
-            node_ids).fetchall()
+            WHERE l.node_id IN ({node_placeholders}){topic_clause}
+            ORDER BY CASE l.relevance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, s.title""",
+            params).fetchall()
         result: dict[str, list[dict]] = {node_id: [] for node_id in node_ids}
         for row in rows:
-            result[row["node_id"]].append(dict(row))
+            item = dict(row)
+            if row["node_id"] in result:
+                result[row["node_id"]].append(item)
+            for target_node, topic_id in topic_map.items():
+                if row["topic_id"] == topic_id and item not in result[target_node]:
+                    result[target_node].append(item)
     return result

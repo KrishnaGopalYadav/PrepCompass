@@ -14,7 +14,7 @@ def _make_db(path):
         db.execute("""CREATE TABLE syllabus_nodes (
             node_id TEXT PRIMARY KEY, exam_id TEXT, source_id TEXT, stage TEXT,
             paper_code TEXT, title TEXT, node_type TEXT, source_locator TEXT,
-            sort_order INTEGER
+            sort_order INTEGER, taxonomy_topic_id TEXT DEFAULT ''
         )""")
         db.execute("""INSERT INTO syllabus_sources VALUES
             ('cse-2026','upsc_cse',2026,'CSE 2026 notice','UPSC',
@@ -24,7 +24,9 @@ def _make_db(path):
              'https://example.org/mirror.pdf','https://uppsc.up.nic.in/','2025-02-20',
              'official_notification_copy_mirrored','official_document_copy_mirrored',
              'Confirm official copy','now')""")
-        db.execute("""INSERT INTO syllabus_nodes VALUES
+        db.execute("""INSERT INTO syllabus_nodes
+            (node_id,exam_id,source_id,stage,paper_code,title,node_type,source_locator,sort_order)
+            VALUES
             ('cse-gs1','upsc_cse','cse-2026','preliminary','GS-I',
              'General Studies I','paper','Appendix I',1),
             ('cse-env','upsc_cse','cse-2026','preliminary','GS-I',
@@ -42,6 +44,8 @@ def test_coverage_report_distinguishes_prior_cycle_from_target_cycle(tmp_path):
     assert cse["target_cycle_status"] == "not_yet_registered"
     assert cse["node_count"] == 2
     assert cse["topic_node_count"] == 1
+    assert cse["subtopic_node_count"] == 0
+    assert cse["taxonomy_linked_node_count"] == 0
     assert cse["cycles"][0]["verification_status"] == "official_publisher"
     assert "not syllabus-completion percentages" in cse["limitations"][0]
 
