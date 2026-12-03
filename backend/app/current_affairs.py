@@ -194,6 +194,7 @@ TOPIC_RULES = {
 }
 
 FOREST_FOCUS_TERMS=("forest","forestry","silviculture","wildlife","tiger","elephant","afforestation","protected area","national park","wildlife sanctuary","forest rights","forest conservation","forest management","habitat","biodiversity","ecosystem","species")
+IFOS_ENVIRONMENT_TERMS=("climate","wetland","emission","carbon","pollution","conservation","ecology","biodiversity","ecosystem","wildlife","forest","species")
 DOMAIN_LABELS={
  "gs.environment":"environment, ecology and climate",
  "gs.economy":"economy and public finance",
@@ -207,7 +208,7 @@ DOMAIN_LABELS={
 }
 EXAM_NOTES={
  "upsc_cse":"Use this as a General Studies current-affairs case. Connect the verified facts to the relevant syllabus theme, policy background, governance or constitutional dimensions, impacts, challenges and balanced way forward.",
- "upsc_ifos":"Use this through the Indian Forest Service lens: focus on ecological and technical implications, forest and wildlife conservation, biodiversity, field implementation, relevant laws and scientific/management dimensions. Avoid treating a generic GS angle as a forestry fact.",
+ "upsc_ifos":"Use this through the Indian Forest Service lens: focus on ecological and technical implications, forest and wildlife conservation, biodiversity, field implementation, relevant laws and scientific/management dimensions. If the source is a broader environmental update, explain its relevance to ecosystems and forestry only where supported; do not invent a forestry-specific fact.",
  "uppsc_pcs":"Relate the development to Uttar Pradesh administration and state context where relevant, then connect it to the appropriate PCS GS syllabus theme, government programmes, implementation challenges and state-level examples.",
  "uppsc_acf_rfo":"Prioritise practical forestry and forest administration relevance: conservation, forest protection, wildlife management, biodiversity, field implementation, relevant laws and Uttar Pradesh forest context where supported by the source.",
 }
@@ -222,6 +223,7 @@ def _classify_current_affairs(title,summary,source_exam_ids):
  gs_domains=[d for d in domains if d.startswith("gs.")]
  up_state="up.state_specific" in domains
  forest_focus=any(term in text for term in FOREST_FOCUS_TERMS)
+ ifos_environment_focus=forest_focus or any(term in text for term in IFOS_ENVIRONMENT_TERMS)
  supported=set(source_exam_ids)
  exam_topics={}
  if gs_domains and "upsc_cse" in supported:
@@ -229,7 +231,7 @@ def _classify_current_affairs(title,summary,source_exam_ids):
  if (gs_domains or up_state) and "uppsc_pcs" in supported:
   exam_topics["uppsc_pcs"]=[topic for domain in gs_domains for topic in TOPIC_RULES[domain][1]]
   if up_state: exam_topics["uppsc_pcs"].extend(TOPIC_RULES["up.state_specific"][1])
- if forest_focus and "upsc_ifos" in supported:
+ if ifos_environment_focus and "upsc_ifos" in supported:
   exam_topics["upsc_ifos"]=[topic for domain in ("gs.environment","ifos.forestry") if domain in domains for topic in TOPIC_RULES[domain][1]]
  if forest_focus and "uppsc_acf_rfo" in supported:
   exam_topics["uppsc_acf_rfo"]=[topic for domain in ("gs.environment","ifos.forestry") if domain in domains for topic in TOPIC_RULES[domain][1]]
