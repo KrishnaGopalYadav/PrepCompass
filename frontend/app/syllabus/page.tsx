@@ -43,10 +43,12 @@ export default function SyllabusPage() {
         getSyllabusCatalog({ exam_id: examId, stage: stage === "all" ? undefined : stage }),
         getPlannerOverview(),
         getExamReferenceCatalog(),
+        getSyllabusCoverage(2028),
       ]);
       setItems(catalog.items);
       setNotice(catalog.notice);
-      setPaperCoverage(references.paper_coverage || []);\n      setSyllabusCoverage(coverage);
+      setPaperCoverage(references.paper_coverage || []);
+      setSyllabusCoverage(coverage);
       setCoverageNotice(references.notice || "");
       const target = overview.exam_targets.some(t => t.exam_id === examId);
       setIsTarget(target);
