@@ -67,6 +67,18 @@ def ensure_exam_content_schema(path):
         for code,title,url in cse_2025_mains:
             paper_rows.append(("upsc_cse",2025,"mains",code,title,url,"official_archive_link",
                                "Direct official UPSC PDF; paper title and document code checked against the published paper."))
+        # UPSC 2025 official Preliminary GS-I PDF; common screening paper for CSE and IFoS.
+        upsc_2025_prelims = [
+            ("upsc_cse", 2025, "prelims", "GS-I",
+             "Civil Services (Preliminary) Examination 2025 — General Studies Paper I",
+             "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf",
+             "official_archive_link", "Direct official UPSC PDF; 100 MCQs, 200 marks, two hours."),
+            ("upsc_ifos", 2025, "prelims", "GS-I",
+             "Civil Services (Preliminary) Examination 2025 — General Studies Paper I",
+             "https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf",
+             "official_archive_link", "Common Civil Services preliminary screening paper for IFoS."),
+        ]
+        paper_rows.extend(upsc_2025_prelims)
         # UPPSC 2025 PCS papers are exact View/Download targets from its official archive.
         uppsc_links=[
          ("GS-I","https://uppsc.pariksha.nic.in/Open_PDF.aspx?I4PnQ0tBagl6lUEN3gefMeEOcXX5fXRQ="),
@@ -109,6 +121,16 @@ def ensure_exam_content_schema(path):
                 (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,source_url,verification_status,notes)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)""",("upsc_cse",2025,"mains",code,title,250,180,False,url,
                 "official_paper_verified","Official UPSC 2025 Civil Services Main paper; three-hour, 250-mark paper."))
+        upsc_2025_prelims_structure = [
+            ("upsc_cse", "Civil Services (Preliminary) 2025 — General Studies Paper I"),
+            ("upsc_ifos", "Civil Services (Preliminary) 2025 — General Studies Paper I"),
+        ]
+        for exam_id, title in upsc_2025_prelims_structure:
+            db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
+                (exam_id,cycle_year,stage,paper_code,title,marks,duration_minutes,qualifying,negative_marking,source_url,verification_status,notes)
+                VALUES(?,2025,'prelims','GS-I',?,200,120,FALSE,'one-third of marks assigned to the question',?,'official_paper_verified',?)""",
+                (exam_id,title,"https://upsc.gov.in/uploads/2026/07/QP-CSP-25-GENERAL-STUDIES-PAPER-I-26052025.pdf",
+                 "Official UPSC question paper; common CSE/IFoS preliminary screening paper."))
         for code,url in uppsc_links:
             stage="mains" if code.startswith("GS-") else "prelims"
             db.execute("""INSERT OR IGNORE INTO exam_structure_catalog
