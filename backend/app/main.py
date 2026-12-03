@@ -1157,6 +1157,12 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
                              metadata["paper_code"], candidate["url"]),
                         ).fetchone()
                     document_id = existing["id"] if existing else None
+                    if existing:
+                        with db_connection() as connection:
+                            owner = connection.execute("SELECT created_by_user_id FROM resource_documents WHERE id=?",
+                                                       (document_id,)).fetchone()
+                        if owner and owner["created_by_user_id"] not in (None, user["id"]):
+                            continue
                 if not document_id:
                     continue
                 with db_connection() as connection:
@@ -1183,7 +1189,7 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
                     )
                     auto_mapped += 1
         items = list_discovered_pdf_links(DATABASE_PATH, source_id=source_id)
-        unresolved = max(0, len(items) - len({item["document_url"] for item in details if infer_paper_metadata(source_id, item["url"], item["label"])}))
+        unresolved = sum(1 for item in items if item["review_status"] == "pending_mapping")
         return {
             "source_id": source_id,
             "discovered_this_check": len(links),
