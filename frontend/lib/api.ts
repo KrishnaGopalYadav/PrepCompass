@@ -114,13 +114,13 @@ export type SyllabusCoverageResponse = {
   exams: Record<string, {
     exam_name: string; target_year: number; target_cycle_source_available: boolean;
     target_cycle_status: string; catalogue_status: string; source_count: number;
-    node_count: number; paper_count: number; topic_node_count: number;
+    node_count: number; paper_count: number; topic_node_count: number; subtopic_node_count: number; taxonomy_linked_node_count: number;
     cycles: { cycle_year: number; source_id: string; source_title: string; source_kind: string;
       verification_status: string; document_url: string; landing_url: string;
-      node_count: number; paper_count: number; topic_node_count: number;
+      node_count: number; paper_count: number; topic_node_count: number; subtopic_node_count: number; taxonomy_linked_node_count: number;
       optional_node_count: number; notes: string }[];
     papers: { source_id: string; cycle_year: number; stage: string; paper_code: string;
-      source_verification_status: string; node_count: number; topic_node_count: number; titles: string[] }[];
+      source_verification_status: string; node_count: number; topic_node_count: number; subtopic_node_count: number; titles: string[] }[];
     limitations: string[];
   }>;
 };
