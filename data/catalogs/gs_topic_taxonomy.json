@@ -533,7 +533,8 @@
         "gs.economy",
         "gs.science_technology",
         "gs.environment",
-        "gs.general_science"
+        "gs.general_science",
+        "gs.csat"
       ],
       "mains_optional": [
         "ifos.forestry",
@@ -550,7 +551,8 @@
         "gs.science_technology",
         "gs.environment",
         "up.state_specific",
-        "gs.general_science"
+        "gs.general_science",
+        "gs.csat"
       ],
       "mains": [
         "gs.history_culture",
@@ -574,7 +576,8 @@
         "gs.economy",
         "gs.environment",
         "up.state_specific",
-        "gs.general_science"
+        "gs.general_science",
+        "gs.csat"
       ],
       "specialist": [
         "ifos.forestry",
