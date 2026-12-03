@@ -125,6 +125,8 @@ export default function SyllabusPage() {
             <div className="pc-stat-card"><span>Represented papers</span><strong>{coverage.paper_count}</strong></div>
             <div className="pc-stat-card"><span>Outline nodes</span><strong>{coverage.node_count}</strong></div>
             <div className="pc-stat-card"><span>Topic nodes</span><strong>{coverage.topic_node_count}</strong></div>
+            <div className="pc-stat-card"><span>Granular subtopics</span><strong>{coverage.subtopic_node_count}</strong></div>
+            <div className="pc-stat-card"><span>Taxonomy linked</span><strong>{coverage.taxonomy_linked_node_count}</strong></div>
           </div>
           <div className="pc-stat-note" style={{ marginBottom: 10 }}>
             2028 source status: <b>{coverage.target_cycle_status.replaceAll("_"," ")}</b> · Catalogue status: {coverage.catalogue_status.replaceAll("_"," ")}
@@ -133,14 +135,14 @@ export default function SyllabusPage() {
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <b>{cycle.cycle_year} · {cycle.source_title}</b><span className="pc-status-pill">{cycle.verification_status.replaceAll("_"," ")}</span>
             </div>
-            <p className="pc-stat-note">{cycle.paper_count} papers · {cycle.node_count} nodes · {cycle.topic_node_count} topic nodes · {cycle.optional_node_count} optional nodes</p>
+            <p className="pc-stat-note">{cycle.paper_count} papers · {cycle.node_count} nodes · {cycle.topic_node_count} topic nodes · {cycle.subtopic_node_count} subtopics · {cycle.taxonomy_linked_node_count} taxonomy-linked · {cycle.optional_node_count} optional nodes</p>
             <p className="pc-stat-note">{cycle.notes}</p>
             <a className="pc-inline-link" href={cycle.document_url} target="_blank" rel="noreferrer">Open source document <ExternalLink size={13}/></a>
           </article>)}
           <details style={{ marginTop: 8 }}>
             <summary style={{ cursor: "pointer" }}>View represented papers and audit limitations</summary>
             <div style={{ paddingTop: 8 }}>
-              {coverage.papers.map((paper, index) => <p key={paper.source_id + paper.stage + paper.paper_code + index} className="pc-stat-note">{paper.cycle_year} · {paper.stage} · {paper.paper_code}: {paper.node_count} entries ({paper.topic_node_count} topic nodes)</p>)}
+              {coverage.papers.map((paper, index) => <p key={paper.source_id + paper.stage + paper.paper_code + index} className="pc-stat-note">{paper.cycle_year} · {paper.stage} · {paper.paper_code}: {paper.node_count} entries ({paper.topic_node_count} topic nodes, {paper.subtopic_node_count} subtopics)</p>)}
               {coverage.limitations.map((item, index) => <p key={index} className="pc-stat-note">• {item}</p>)}
             </div>
           </details>
