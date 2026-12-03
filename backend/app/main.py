@@ -41,7 +41,7 @@ from app.assessment_intelligence import (ensure_assessment_intelligence_schema, 
 from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
 from app.platform_release import router as platform_release_router
-from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items)
+from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.archive_backfill import archive_coverage_report
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -1824,6 +1824,11 @@ class CurrentAffairsReviewInput(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+@app.get("/api/current-affairs/relevance/status")
+def current_affairs_relevance_status(user=Depends(current_user)):
+    return relevance_engine_status(DATABASE_PATH)
+
+
 @app.get("/api/current-affairs/sources")
 def current_affairs_sources(user=Depends(current_user)):
     return {"items": list_current_affairs_sources(DATABASE_PATH)}
@@ -1899,20 +1904,44 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
     items=approved_items_for_period(DATABASE_PATH,start,end,payload.exam_id)
     if not items:
         raise HTTPException(status_code=409,detail="No approved current-affairs items mapped to this exam in the selected period.")
-    source_context=[{"item_id":x["id"],"title":x["title"],"summary":x["summary"],"publisher":x["publisher"],
-                     "source_url":x["canonical_url"],"published_at":x["published_at"],"topic_ids":x["topic_ids"],"exam_relevance":x["exam_relevance"],"relevance_level":x["relevance_level"]}
-                    for x in items]
-    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata, summaries and exam-specific relevance notes. "
+    source_context=[]
+    for x in items:
+        evidence=x.get("relevance_evidence") or {}
+        evidence_topics=[]
+        for topic in evidence.get("topics",[])[:5]:
+            evidence_topics.append({
+                "topic_id":topic.get("topic_id"),"label":topic.get("label"),"score":topic.get("score"),
+                "matched_terms":topic.get("matched_terms",[])[:8],
+                "pyq_support_count":topic.get("pyq_support_count",0),
+                "pyq_year_counts":topic.get("pyq_year_counts",{}),
+                "syllabus_nodes":[{
+                    "node_id":node.get("node_id"),"title":node.get("title"),"stage":node.get("stage"),
+                    "paper_code":node.get("paper_code"),"source_title":node.get("source_title"),
+                    "source_document_url":node.get("source_document_url"),
+                    "source_verification_status":node.get("source_verification_status"),
+                    "source_cycle_year":node.get("source_cycle_year"),"source_locator":node.get("source_locator")
+                } for node in topic.get("syllabus_nodes",[])[:3]]
+            })
+        source_context.append({
+            "item_id":x["id"],"title":x["title"],"summary":x["summary"],"publisher":x["publisher"],
+            "source_url":x["canonical_url"],"published_at":x["published_at"],"topic_ids":x["topic_ids"],
+            "exam_relevance":x["exam_relevance"],"relevance_level":x["relevance_level"],
+            "relevance_score":x.get("relevance_score",0),"classifier_version":x.get("classifier_version"),
+            "pyq_support_count":x.get("pyq_support_count",0),"stage_relevance":x.get("stage_relevance",[]),
+            "syllabus_node_ids":x.get("syllabus_node_ids",[]),"relevance_evidence":{"topics":evidence_topics}
+        })
+    instructions=("You are PrepCompass, an exam preparation editor. Use only the supplied approved source metadata, summaries, mapped syllabus nodes and approved-PYQ relevance evidence. "
       "Do not add facts from memory or outside sources. If evidence is thin, say so. "
       "Tailor every story, explanation, topic selection and practice question to the selected exam_id and its syllabus. "
-      "The same source item may be reused for multiple exams, but do not copy a generic explanation across exams: explain the distinct syllabus connection, depth, terminology and application for this exam. "
+      "The same source item may be reused for multiple exams, but do not copy a generic explanation across exams: explain the distinct syllabus connection, paper/stage, depth, terminology and application for this exam. "
+      "Use only the supplied topic IDs and syllabus node IDs attached to the source items you cite. Historical PYQ counts are context, never predictions or future weightage claims. "
       "For UPSC CSE emphasise the relevant GS paper, constitutional/policy/governance dimensions, analytical implications and balanced Mains framing. "
       "For UPSC IFoS prioritise ecology, biodiversity, forestry, wildlife, technical/scientific and field-management implications only where supported by the source. "
       "For UPPCS PCS connect the development to Uttar Pradesh administration, state schemes, local context and PCS GS relevance when evidence supports it. "
       "For UPPSC ACF/RFO prioritise forest administration, silviculture, forest protection, wildlife and technical forestry relevance when supported. "
       "Return JSON with exactly: title (string), executive_summary (string), stories (array), "
       "prelims_takeaways (array), mains_dimensions (array), revision_prompts (array), practice_questions (array). "
-      "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, and source_item_ids (integer array). exam_relevance must state the specific selected-exam use, not a generic statement. "
+      "Each story must contain headline, why_it_matters, exam_relevance, topic_ids, syllabus_node_ids, and source_item_ids (integer array). exam_relevance must state the specific selected-exam use, not a generic statement. "
       "Every story and practice question must cite supplied item_id values. Each practice question contains question, four options, correct_option (integer 0-3), explanation and source_item_ids. Never invent IDs or URLs.")
     try:
         generated=await generate_json(instructions=instructions,input_data={"exam_id":payload.exam_id,"edition_type":payload.edition_type,
@@ -1922,16 +1951,23 @@ async def current_affairs_generate_edition(payload: CurrentAffairsEditionInput, 
         stories=content.get("stories")
         if not isinstance(stories,list) or not stories: raise ValueError("No grounded stories were generated.")
         cited=[]
-        allowed_topics={topic for item in items for topic in item["topic_ids"]}
+        items_by_id={item["id"]:item for item in items}
         for story in stories:
             ids=story.get("source_item_ids") if isinstance(story,dict) else None
             if not isinstance(ids,list) or not ids or any(type(x) is not int or x not in valid_ids for x in ids):
                 raise ValueError("Edition citation validation failed.")
             if not isinstance(story.get("exam_relevance"),str) or not story["exam_relevance"].strip():
                 raise ValueError("Story is missing selected-exam relevance.")
+            cited_topics={topic for item_id in ids for topic in items_by_id[item_id]["topic_ids"]}
             story_topics=story.get("topic_ids")
-            if not isinstance(story_topics,list) or any(topic not in allowed_topics for topic in story_topics):
-                raise ValueError("Story contains topics outside the selected exam's mapped syllabus evidence.")
+            if not isinstance(story_topics,list) or not story_topics or any(topic not in cited_topics for topic in story_topics):
+                raise ValueError("Story contains topics outside its cited source items' exam mapping.")
+            cited_nodes={node for item_id in ids for node in items_by_id[item_id].get("syllabus_node_ids",[])}
+            story_nodes=story.get("syllabus_node_ids")
+            if not isinstance(story_nodes,list) or any(node not in cited_nodes for node in story_nodes):
+                raise ValueError("Story contains syllabus nodes outside its cited source items.")
+            if cited_nodes and not story_nodes:
+                raise ValueError("Story is missing its mapped syllabus node references.")
             cited.extend(ids)
         questions=content.get("practice_questions",[])
         if not isinstance(questions,list) or len(questions)>20:

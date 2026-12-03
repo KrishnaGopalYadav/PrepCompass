@@ -31,11 +31,12 @@ def _database(path):
              "Uttar Pradesh launches new tiger reserve and forest conservation programme",
              "The programme expands wildlife habitat protection, biodiversity conservation and forest management in Uttar Pradesh.",
              "2026-12-01T10:00:00+00:00","2026-12-01T10:00:00+00:00","hash-1","[]"))
+        rbi_source_id = db.execute("SELECT id FROM current_affairs_sources WHERE source_key='rbi_press_releases'").fetchone()[0]
         db.execute("""INSERT INTO current_affairs_items
             (source_id,external_id,canonical_url,title,summary,published_at,discovered_at,
              content_hash,exam_ids_json)
             VALUES(?,?,?,?,?,?,?,?,?)""",
-            (source_id,"item-2","https://pib.gov.in/item-2",
+            (rbi_source_id,"item-2","https://pib.gov.in/item-2",
              "RBI Monetary Policy Committee changes the repo rate",
              "The central bank discusses inflation, monetary policy and credit conditions.",
              "2026-12-01T11:00:00+00:00","2026-12-01T11:00:00+00:00","hash-2","[]"))

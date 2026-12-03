@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 from typing import Callable
 import httpx
+from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, CLASSIFIER_VERSION
 
 MAX_FEED_BYTES=2_000_000
 MAX_ITEMS_PER_RUN=100
@@ -39,11 +40,11 @@ def ensure_current_affairs_schema(path):
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_items(id INTEGER PRIMARY KEY AUTOINCREMENT,source_id INTEGER NOT NULL REFERENCES current_affairs_sources(id),external_id TEXT NOT NULL,canonical_url TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL DEFAULT '',published_at TEXT,discovered_at TEXT NOT NULL,content_hash TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK(review_status IN ('pending_review','approved','rejected')),reviewed_by_user_id INTEGER,reviewed_at TEXT,review_note TEXT NOT NULL DEFAULT '',UNIQUE(source_id,external_id))""")
   db.execute("CREATE INDEX IF NOT EXISTS idx_current_affairs_review_date ON current_affairs_items(review_status,published_at DESC)")
   cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_items)")}
-  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL"}.items():
+  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL","classifier_version":"TEXT NOT NULL DEFAULT 'legacy-v0'"}.items():
    if n not in cols: db.execute(f"ALTER TABLE current_affairs_items ADD COLUMN {n} {d}")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_exam_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,exam_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,relevance_level TEXT NOT NULL DEFAULT 'medium',exam_note TEXT NOT NULL DEFAULT '',topic_ids_json TEXT NOT NULL DEFAULT '[]',PRIMARY KEY(item_id,exam_id))""")
   exam_tag_cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_exam_tags)")}
-  for col,definition in {"relevance_level":"TEXT NOT NULL DEFAULT 'medium'","exam_note":"TEXT NOT NULL DEFAULT ''","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'"}.items():
+  for col,definition in {"relevance_level":"TEXT NOT NULL DEFAULT 'medium'","exam_note":"TEXT NOT NULL DEFAULT ''","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","relevance_score":"REAL NOT NULL DEFAULT 0","evidence_json":"TEXT NOT NULL DEFAULT '{}'","syllabus_node_ids_json":"TEXT NOT NULL DEFAULT '[]'","pyq_support_count":"INTEGER NOT NULL DEFAULT 0","stage_relevance_json":"TEXT NOT NULL DEFAULT '[]'","classifier_version":"TEXT NOT NULL DEFAULT 'legacy-v0'"}.items():
    if col not in exam_tag_cols: db.execute(f"ALTER TABLE current_affairs_exam_tags ADD COLUMN {col} {definition}")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_topic_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,topic_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,PRIMARY KEY(item_id,topic_id))""")
   now=datetime.now(timezone.utc).isoformat()
@@ -63,7 +64,7 @@ def ensure_current_affairs_schema(path):
    db.execute("UPDATE current_affairs_sources SET archive_url=?,archive_allowed_host=? WHERE source_key=?",(s.get("archive_url"),s.get("archive_allowed_host"),s["source_key"]))
   db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
  with sqlite3.connect(path) as db:
-  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL").fetchall()]
+  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status!='confirmed' AND (mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL OR classifier_version!=?)",(CLASSIFIER_VERSION,)).fetchall()]
  for item_id in pending_ids:
   suggest_mapping(path,item_id)
  with sqlite3.connect(path) as db:
@@ -127,12 +128,18 @@ def list_items(path,status="pending_review",limit=50,start_date=None,end_date=No
   output=[]
   for row in rows:
    item=dict(row)
-   tags=db.execute("SELECT exam_id,mapping_status,confidence,relevance_level,exam_note,topic_ids_json FROM current_affairs_exam_tags WHERE item_id=? ORDER BY exam_id",(item["id"],)).fetchall()
-   item["exam_mappings"]=[{"exam_id":tag[0],"mapping_status":tag[1],"confidence":tag[2],"relevance_level":tag[3],"exam_note":tag[4],"topic_ids":json.loads(tag[5] or "[]")} for tag in tags]
+   tags=db.execute("SELECT exam_id,mapping_status,confidence,relevance_level,exam_note,topic_ids_json,relevance_score,evidence_json,syllabus_node_ids_json,pyq_support_count,stage_relevance_json,classifier_version FROM current_affairs_exam_tags WHERE item_id=? ORDER BY exam_id",(item["id"],)).fetchall()
+   item["exam_mappings"]=[{"exam_id":tag[0],"mapping_status":tag[1],"confidence":tag[2],"relevance_level":tag[3],"exam_note":tag[4],"topic_ids":json.loads(tag[5] or "[]"),"relevance_score":tag[6],"evidence":json.loads(tag[7] or "{}"),"syllabus_node_ids":json.loads(tag[8] or "[]"),"pyq_support_count":tag[9],"stage_relevance":json.loads(tag[10] or "[]"),"classifier_version":tag[11]} for tag in tags]
    selected=next((tag for tag in item["exam_mappings"] if tag["exam_id"]==exam_id),None) if exam_id else None
    item["exam_ids"]=[tag["exam_id"] for tag in item["exam_mappings"]]
    item["topic_ids"]=selected["topic_ids"] if selected else json.loads(item["topic_ids_json"] or "[]")
    item["exam_relevance"]=selected["exam_note"] if selected else ""
+   item["relevance_score"]=selected["relevance_score"] if selected else 0
+   item["relevance_evidence"]=selected["evidence"] if selected else {}
+   item["syllabus_node_ids"]=selected["syllabus_node_ids"] if selected else []
+   item["pyq_support_count"]=selected["pyq_support_count"] if selected else 0
+   item["stage_relevance"]=selected["stage_relevance"] if selected else []
+   item["classifier_version"]=selected["classifier_version"] if selected else "legacy-v0"
    output.append(item)
  return output
 def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
@@ -259,19 +266,19 @@ def suggest_mapping(path,item_id):
   row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
   if not row: raise LookupError("Item not found.")
   source_exams=json.loads(row["source_exam_ids"] or "[]")
-  result=_classify_current_affairs(row["title"],row["summary"],source_exams)
+  result=classify_current_affairs(path,row["title"],row["summary"],source_exams)
   exams=result["exam_ids"]; topics=result["topic_ids"]; confidence=result["confidence"]
   state="suggested" if exams else "unmapped"
-  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,item_id))
+  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=?,classifier_version=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,result["classifier_version"],item_id))
   db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
   db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
   now=datetime.now(timezone.utc).isoformat()
   for exam,context in result["exam_contexts"].items():
-   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json) VALUES(?,?,?,?,?,?,?,?)""",
-    (item_id,exam,"suggested",context["confidence"],now,context["relevance_level"],context["exam_note"],json.dumps(context["topic_ids"])))
+   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json,relevance_score,evidence_json,syllabus_node_ids_json,pyq_support_count,stage_relevance_json,classifier_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+    (item_id,exam,"suggested",context["confidence"],now,context["relevance_level"],context["exam_note"],json.dumps(context["topic_ids"]),context["relevance_score"],json.dumps(context["evidence"],ensure_ascii=False),json.dumps(context["syllabus_node_ids"]),context["pyq_support_count"],json.dumps(context["stage_relevance"]),result["classifier_version"]))
   for topic in topics:
    db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,state,confidence,now))
- return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state}
+ return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state,"classifier_version":result["classifier_version"]}
 
 def confirm_mapping(path,item_id,exam_ids,topic_ids,user_id):
  allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
@@ -294,7 +301,8 @@ def approved_items_for_period(path,start,end,exam_id,limit=80):
   db.row_factory=sqlite3.Row
   rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,
     s.name source_name,s.publisher,s.trust_tier,et.mapping_status exam_mapping_status,et.confidence exam_mapping_confidence,
-    et.relevance_level,et.exam_note,et.topic_ids_json exam_topic_ids_json
+    et.relevance_level,et.exam_note,et.topic_ids_json exam_topic_ids_json,et.relevance_score,et.evidence_json,
+    et.syllabus_node_ids_json,et.pyq_support_count,et.stage_relevance_json,et.classifier_version
     FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id
     JOIN current_affairs_exam_tags et ON et.item_id=i.id AND et.exam_id=?
     WHERE i.review_status='approved' AND date(COALESCE(i.published_at,i.discovered_at)) BETWEEN date(?) AND date(?)
@@ -307,6 +315,12 @@ def approved_items_for_period(path,start,end,exam_id,limit=80):
   item["topic_ids"]=json.loads(item.pop("exam_topic_ids_json") or "[]")
   item["exam_id"]=exam_id
   item["exam_relevance"]=item.pop("exam_note") or EXAM_NOTES[exam_id]
+  item["relevance_score"]=item.pop("relevance_score") or 0
+  item["relevance_evidence"]=json.loads(item.pop("evidence_json") or "{}")
+  item["syllabus_node_ids"]=json.loads(item.pop("syllabus_node_ids_json") or "[]")
+  item["pyq_support_count"]=item.pop("pyq_support_count") or 0
+  item["stage_relevance"]=json.loads(item.pop("stage_relevance_json") or "[]")
+  item["classifier_version"]=item.pop("classifier_version") or "legacy-v0"
   out.append(item)
  return out
 
