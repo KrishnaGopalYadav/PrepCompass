@@ -100,17 +100,6 @@ def list_discovered_pdf_links(database_path: str, source_id: str | None = None, 
 
 def ensure_resource_schema(database_path: str) -> None:
     with sqlite3.connect(database_path) as connection:
-        connection.execute("""CREATE TABLE IF NOT EXISTS discovered_pdf_links (
-            source_id TEXT NOT NULL REFERENCES resource_sources(source_id),
-            document_url TEXT NOT NULL,
-            first_seen_at TEXT NOT NULL,
-            last_seen_at TEXT NOT NULL,
-            discovery_count INTEGER NOT NULL DEFAULT 1,
-            review_status TEXT NOT NULL DEFAULT 'pending_mapping',
-            PRIMARY KEY(source_id, document_url)
-        )""")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_discovered_pdf_links_seen ON discovered_pdf_links(last_seen_at)")
-        connection.commit()
     with sqlite3.connect(database_path) as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS resource_sources (
@@ -128,6 +117,17 @@ def ensure_resource_schema(database_path: str) -> None:
                 updated_at TEXT NOT NULL
             )
         """)
+        connection.execute("""CREATE TABLE IF NOT EXISTS discovered_pdf_links (
+            source_id TEXT NOT NULL REFERENCES resource_sources(source_id),
+            document_url TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            discovery_count INTEGER NOT NULL DEFAULT 1,
+            review_status TEXT NOT NULL DEFAULT 'pending_mapping',
+            PRIMARY KEY(source_id, document_url)
+        )""")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_discovered_pdf_links_seen ON discovered_pdf_links(last_seen_at)")
+        connection.commit()
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pyq_collections (
                 collection_id TEXT PRIMARY KEY,
