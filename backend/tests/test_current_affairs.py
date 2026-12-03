@@ -48,7 +48,7 @@ def test_one_forest_story_is_reused_with_exam_specific_topic_links(tmp_path):
     result = suggest_mapping(path, forest_id)
     assert set(result["exam_ids"]) == {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
     contexts = result["exam_contexts"]
-    assert "GS" in contexts["upsc_cse"]["exam_note"]
+    assert "General Studies" in contexts["upsc_cse"]["exam_note"]
     assert any(topic.startswith("ifos.forestry") for topic in contexts["upsc_ifos"]["topic_ids"])
     assert any(topic.startswith("up.state_specific") for topic in contexts["uppsc_pcs"]["topic_ids"])
     assert any(topic.startswith("ifos.forestry") for topic in contexts["uppsc_acf_rfo"]["topic_ids"])
