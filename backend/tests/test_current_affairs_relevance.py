@@ -10,6 +10,16 @@ from app.current_affairs_relevance import (
 
 def _db(path):
     with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE syllabus_sources(source_id TEXT PRIMARY KEY,title TEXT,document_url TEXT,verification_status TEXT,cycle_year INTEGER)""")
+        db.execute("INSERT INTO syllabus_sources VALUES('cse-pre','CSE official syllabus','https://upsc.gov.in/cse.pdf','official_publisher',2026)")
+        db.execute("INSERT INTO syllabus_sources VALUES('cse-gs3','CSE official syllabus','https://upsc.gov.in/cse.pdf','official_publisher',2026)")
+        db.execute("INSERT INTO syllabus_sources VALUES('ifos-pre','IFoS official rules','https://egazette.gov.in/ifos.pdf','official_publisher',2026)")
+        db.execute("INSERT INTO syllabus_sources VALUES('ifos-forest','IFoS official rules','https://egazette.gov.in/ifos.pdf','official_publisher',2026)")
+        db.execute("INSERT INTO syllabus_sources VALUES('pcs-pre','UPPSC notice copy','https://uppsc.up.nic.in/notice.pdf','official_document_copy_mirrored',2025)")
+        db.execute("INSERT INTO syllabus_sources VALUES('pcs-gs3','UPPSC notice copy','https://uppsc.up.nic.in/notice.pdf','official_document_copy_mirrored',2025)")
+        db.execute("INSERT INTO syllabus_sources VALUES('pcs-gs6','UPPSC notice copy','https://uppsc.up.nic.in/notice.pdf','official_document_copy_mirrored',2025)")
+        db.execute("INSERT INTO syllabus_sources VALUES('acf-pre','UPPSC notice copy','https://uppsc.up.nic.in/notice.pdf','official_document_copy_mirrored',2025)")
+        db.execute("INSERT INTO syllabus_sources VALUES('acf-opt','UPPSC notice copy','https://uppsc.up.nic.in/notice.pdf','official_document_copy_mirrored',2025)")
         db.execute("""CREATE TABLE syllabus_nodes(
             node_id TEXT PRIMARY KEY,exam_id TEXT,source_id TEXT,stage TEXT,paper_code TEXT,
             title TEXT,description TEXT,source_locator TEXT,sort_order INTEGER DEFAULT 0)""")
@@ -61,7 +71,8 @@ def test_classifier_uses_official_syllabus_nodes_and_approved_pyq_evidence(tmp_p
     assert biodiversity["pyq_support_count"] == 2
     assert biodiversity["pyq_year_counts"] == {2024: 1, 2025: 1}
     assert "ifos-pre-gs1" in ifos["syllabus_node_ids"]
-    assert any(x["source_locator"] == "Official notice appendix" for x in ifos["evidence"]["syllabus_nodes"])
+    assert any(x["source_locator"] == "Official notice appendix" and x["source_document_url"].startswith("https://")
+               for x in ifos["evidence"]["syllabus_nodes"])
     assert ifos["stage_relevance"]
     assert "not a prediction" in ifos["exam_note"]
 
