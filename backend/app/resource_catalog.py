@@ -140,7 +140,7 @@ def ensure_resource_schema(database_path: str) -> None:
             rights_status TEXT NOT NULL,
             review_status TEXT NOT NULL DEFAULT 'pending_review',
             created_at TEXT NOT NULL,
-            PRIMARY KEY(source_id, document_url),
+            PRIMARY KEY(source_id, document_url, user_id),
             FOREIGN KEY(source_id, document_url) REFERENCES discovered_pdf_links(source_id, document_url)
         )""")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pyq_link_mappings_review ON pyq_link_mappings(review_status, exam_id, cycle_year)")
