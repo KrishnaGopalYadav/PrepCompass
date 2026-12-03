@@ -310,10 +310,12 @@ def classify_current_affairs(database_path: str, title: str, summary: str, sourc
         relevance = "high" if strongest >= 0.72 and pyq_count >= 2 else "medium" if strongest >= 0.48 else "low"
         topic_labels = ", ".join(item["label"] for item in selected[:5])
         papers = ", ".join(dict.fromkeys(f'{p["stage"]}: {p["paper_code"]}' for p in stage_papers))
+        exam_lens = "General Studies" if exam_id == "upsc_cse" else "common General Studies screening and relevant specialist areas" if exam_id == "upsc_ifos" else "PCS General Studies" if exam_id == "uppsc_pcs" else "ACF/RFO General Studies and specialist areas"
         note = (
-            f"{EXAM_LABELS[exam_id]} relevance: {topic_labels}. "
+            f"{EXAM_LABELS[exam_id]} {exam_lens} relevance: {topic_labels}. "
             f"Mapped syllabus papers: {papers or 'taxonomy-linked syllabus areas'}. "
-            f"Supported by {pyq_count} approved PYQ tag occurrences in the indexed catalogue; "
+            + ("Uttar Pradesh-specific syllabus context is matched. " if "up.state_specific" in domain_ids else "")
+            + f"Supported by {pyq_count} approved PYQ tag occurrences in the indexed catalogue; "
             "frequency is descriptive, not a prediction of future paper weightage."
         )
         contexts[exam_id] = {
