@@ -433,6 +433,70 @@
           "UP current affairs and governance"
         ]
       ]
+    },
+    {
+      "id": "gs.csat",
+      "name": "CSAT Skills",
+      "subtopics": [
+        [
+          "comprehension",
+          "Reading comprehension"
+        ],
+        [
+          "interpersonal_communication",
+          "Interpersonal and communication skills"
+        ],
+        [
+          "logical_reasoning",
+          "Logical reasoning and analytical ability"
+        ],
+        [
+          "decision_making",
+          "Decision making and problem solving"
+        ],
+        [
+          "general_mental_ability",
+          "General mental ability"
+        ],
+        [
+          "numeracy_data_interpretation",
+          "Basic numeracy and data interpretation"
+        ]
+      ]
+    },
+    {
+      "id": "gs.general_science",
+      "name": "General Science Foundations",
+      "subtopics": [
+        [
+          "physics",
+          "Basic physics"
+        ],
+        [
+          "chemistry",
+          "Basic chemistry"
+        ],
+        [
+          "biology",
+          "Basic biology"
+        ],
+        [
+          "human_health",
+          "Human health and disease"
+        ],
+        [
+          "biotechnology",
+          "Biotechnology and applied life sciences"
+        ],
+        [
+          "space_science",
+          "Space and astronomy fundamentals"
+        ],
+        [
+          "everyday_science",
+          "Science in everyday life"
+        ]
+      ]
     }
   ],
   "exam_crosswalks": {
@@ -444,7 +508,9 @@
         "gs.economy",
         "gs.social_justice",
         "gs.science_technology",
-        "gs.environment"
+        "gs.environment",
+        "gs.general_science",
+        "gs.csat"
       ],
       "mains": [
         "gs.history_culture",
@@ -466,7 +532,9 @@
         "gs.polity_governance",
         "gs.economy",
         "gs.science_technology",
-        "gs.environment"
+        "gs.environment",
+        "gs.general_science",
+        "gs.csat"
       ],
       "mains_optional": [
         "ifos.forestry",
@@ -482,7 +550,9 @@
         "gs.social_justice",
         "gs.science_technology",
         "gs.environment",
-        "up.state_specific"
+        "up.state_specific",
+        "gs.general_science",
+        "gs.csat"
       ],
       "mains": [
         "gs.history_culture",
@@ -505,7 +575,9 @@
         "gs.polity_governance",
         "gs.economy",
         "gs.environment",
-        "up.state_specific"
+        "up.state_specific",
+        "gs.general_science",
+        "gs.csat"
       ],
       "specialist": [
         "ifos.forestry",

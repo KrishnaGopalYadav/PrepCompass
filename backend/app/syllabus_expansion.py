@@ -60,6 +60,35 @@ EXPANSIONS = [
     ("ifos-forestry-protect-fire","ifos-forestry-protect","ifos.forestry.forest_protection","Forest fire and protection","Forest fire, prevention, control and forest protection.",1),
     ("ifos-forestry-protect-wildlife","ifos-forestry-protect","ifos.forestry.wildlife_biology","Wildlife biology and management","Wildlife biology, habitat and management.",2),
     ("ifos-forestry-law-policy","ifos-forestry-law","ifos.forestry.forest_law","Forest policy, economics and legislation","Forest policy, economics, utilisation and legislation.",1),
+
+    # CSE CSAT: editorial study subdivisions of the official Paper-II headings.
+    ("cse-csat-comprehension","cse-csat","gs.csat.comprehension","Reading comprehension","Passage comprehension, inference, central idea, tone and evidence-based interpretation as study subdivisions of the official comprehension heading.",1),
+    ("cse-csat-interpersonal","cse-csat","gs.csat.interpersonal_communication","Interpersonal and communication skills","Interpersonal situations, communication barriers, listening, feedback and effective communication.",2),
+    ("cse-csat-reasoning","cse-csat","gs.csat.logical_reasoning","Logical reasoning and analytical ability","Statements, arguments, assumptions, conclusions, syllogisms, arrangements, relations and analytical reasoning.",3),
+    ("cse-csat-decision","cse-csat","gs.csat.decision_making","Decision making and problem solving","Structured problem definition, constraints, alternatives, consequences and decision selection.",4),
+    ("cse-csat-mental","cse-csat","gs.csat.general_mental_ability","General mental ability","Patterns, series, classification, spatial reasoning and basic quantitative reasoning.",5),
+    ("cse-csat-numeracy","cse-csat","gs.csat.numeracy_data_interpretation","Basic numeracy and data interpretation","Number systems, arithmetic, ratios, percentages, averages, orders of magnitude, charts, graphs, tables and data sufficiency at the prescribed Class X level.",6),
+    ("cse-pre-science-physics","cse-pre-science","gs.general_science.physics","Basic physics","Motion, force, energy, heat, light, sound, electricity, magnetism and applications in everyday life.",1),
+    ("cse-pre-science-chemistry","cse-pre-science","gs.general_science.chemistry","Basic chemistry","Matter, atoms, molecules, elements, compounds, reactions, acids and bases, materials and chemistry in daily life.",2),
+    ("cse-pre-science-biology","cse-pre-science","gs.general_science.biology","Basic biology","Cell biology, genetics, evolution, plant and animal systems, physiology and basic life processes.",3),
+    ("cse-pre-science-health","cse-pre-science","gs.general_science.human_health","Human health and disease","Nutrition, immunity, communicable and non-communicable diseases, public-health technologies and prevention.",4),
+    ("cse-pre-science-biotech","cse-pre-science","gs.general_science.biotechnology","Biotechnology and applied life sciences","Core biotechnology concepts, vaccines, diagnostics, genetic applications and bio-safety at a general-awareness level.",5),
+    ("cse-pre-science-space","cse-pre-science","gs.general_science.space_science","Space and astronomy fundamentals","Solar system, satellites, launch systems, space applications and major scientific missions at a general-awareness level.",6),
+    ("cse-pre-science-everyday","cse-pre-science","gs.general_science.everyday_science","Science in everyday life","Common scientific principles behind household materials, agriculture, energy, communications and emerging applications.",7),
+    ("ifos-forestry-silvi-seed","ifos-forestry-silvi","ifos.forestry.silviculture","Seed production and seed technology","Seed collection, seed quality, storage, treatment and propagation as study subdivisions of the official tree-improvement and silviculture scope.",3),
+    ("ifos-forestry-silvi-tending","ifos-forestry-silvi","ifos.forestry.silviculture","Nursery, planting and tending operations","Nursery practice, site preparation, planting, regeneration, tending and stand improvement.",4),
+    ("ifos-forestry-agro-tribal","ifos-forestry-agro","ifos.forestry.agroforestry","Social forestry, tribal context and participatory management","Social and farm forestry, community participation, tribal context and joint forest management.",2),
+    ("ifos-forestry-soils-hydro","ifos-forestry-soils","ifos.forestry.forest_soils","Forest hydrology and watershed processes","Water relations in forest ecosystems, catchments, watershed treatment and soil-water conservation.",2),
+    ("ifos-forestry-ecology","ifos-forestry-silvi","ifos.forestry.silviculture","Forest ecology and forest types","Forest ecosystem structure, ecological succession, forest types and ecological principles relevant to silviculture.",5),
+    ("ifos-forestry-tree-improvement","ifos-forestry-silvi","ifos.forestry.silviculture","Tree improvement and genetics","Variation, provenance, selection, breeding, seed orchards and tree improvement principles.",6),
+    ("ifos-forestry-management-remote","ifos-forestry-mgmt","ifos.forestry.forest_management","Remote sensing, GIS and forest surveying","Forest survey methods, remote sensing, GIS, mapping and their use in forest planning and monitoring.",3),
+    ("ifos-forestry-management-engineering","ifos-forestry-mgmt","ifos.forestry.forest_management","Forest engineering and operations","Forest roads, harvesting systems, transport and engineering considerations in forest operations.",4),
+    ("ifos-forestry-utilisation","ifos-forestry-mgmt","ifos.forestry.mensuration","Forest resources and utilisation","Major and minor forest produce, wood properties, harvesting, processing and sustainable utilisation.",5),
+    ("ifos-forestry-protection-pests","ifos-forestry-protect","ifos.forestry.forest_protection","Forest pests, diseases and grazing impacts","Biotic and abiotic injuries, forest pathology, pests, diseases, grazing and protective measures.",3),
+    ("ifos-forestry-wildlife-habitat","ifos-forestry-protect","ifos.forestry.wildlife_biology","Wildlife ecology, habitat and conservation","Wildlife populations, habitat ecology, protected-area management, human-wildlife interactions and conservation.",4),
+    ("ifos-forestry-economics","ifos-forestry-law","ifos.forestry.forest_economics","Forest economics and valuation","Forest valuation, costs and benefits, forest-based livelihoods, markets and economic principles for forest management.",2),
+    ("ifos-forestry-legislation","ifos-forestry-law","ifos.forestry.forest_law","Forest policy, legislation and institutions","Forest policy, institutional framework, conservation legislation and legal provisions relevant to forests and wildlife.",3),
+
 ]
 
 

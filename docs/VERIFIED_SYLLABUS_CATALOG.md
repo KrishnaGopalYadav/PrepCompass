@@ -87,3 +87,16 @@ The frontend browser is at `/syllabus`. It exposes the source-cycle warning, sou
 ## Safety of planning data
 
 This phase does not automatically rewrite existing plan tasks or mark any syllabus as completed. Existing plan history is preserved. Source records are seeded idempotently. A new official source cycle should be added as a new version, not silently overwrite a prior cycle.
+
+## Granular syllabus decomposition update (2026 source baseline)
+
+The syllabus catalogue now includes editorial study subdivisions for:
+- CSE CSAT: comprehension, communication, reasoning, decision-making, mental ability, numeracy and data interpretation.
+- CSE General Science: foundational physics, chemistry, biology, human health, biotechnology, space science and everyday science.
+- IFoS Forestry: seed technology, nursery and tending, participatory forestry, forest hydrology, ecology, tree improvement, remote sensing, forest engineering, utilisation, pests/diseases, wildlife habitat, forest economics and legislation.
+
+These are planning and PYQ-mapping units derived from broad official headings. They are **not represented as verbatim official syllabus subclauses** or official paper numbering. The source cycle remains 2026 for UPSC. Resource links are curated starting points, not a claim that a topic's reading list is complete.
+
+### UPPSC source-verification status
+
+The PCS and ACF/RFO 2025 source records remain marked `official_document_copy_mirrored`. The Commission portal and its previous-paper index are verified discovery endpoints. The official index lists PCS 2025 Prelims GS-I/GS-II and Mains GS-I–GS-VI papers. A Commission-hosted ACF/RFO Mains application-instruction PDF was located, but it is not the detailed syllabus notice. The mirrored detailed syllabus PDF has not yet been matched to a Commission-hosted syllabus copy. The catalogue therefore must not upgrade its trust status or present the mirrored file as an official-hosted PDF. Future source acquisition should record the exact Commission URL, retrieval date, checksum and document identity before changing the status.
