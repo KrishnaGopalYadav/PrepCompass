@@ -48,7 +48,7 @@ export default function CurrentAffairsPage(){
    </div>
   </section>
   <section className="pc-panel" style={{marginBottom:16}}>
-   <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited GS edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
+   <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited exam-specific edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
    <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",alignItems:"end"}}>
     <label className="pc-field-label">Edition type<select className="pc-input" value={kind} onChange={e=>{const v=e.target.value;setKind(v);if(v==="daily"){setStart(today);setEnd(today)}else if(v==="weekly"){const from=new Date();from.setDate(from.getDate()-6);setStart(localDateString(from));setEnd(today)}else{const now=new Date();setStart(localDateString(new Date(now.getFullYear(),now.getMonth(),1)));setEnd(today)}}}><option value="daily">Daily brief</option><option value="weekly">Weekly magazine</option><option value="monthly">Monthly magazine</option></select></label>
     <label className="pc-field-label">Exam<select className="pc-input" value={exam} onChange={e=>setExam(e.target.value)}>{EXAMS.map(x=><option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></label>
@@ -56,7 +56,7 @@ export default function CurrentAffairsPage(){
     <label className="pc-field-label">To<input className="pc-input" type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
     <button className="pc-primary" disabled={busy} onClick={generate}>{busy?<RefreshCw className="pc-spin" size={14}/>:<FileText size={14}/>} Generate edition</button>
    </div>
-   <p className="pc-stat-note">Daily: one date. Weekly: seven-day window. Monthly: calendar-month window. You can set a custom range; the server validates the dates and evidence.</p>
+   <p className="pc-stat-note">Daily, weekly and monthly editions are tailored to the selected exam and use only approved stories mapped to that exam. You can set a custom range; the server validates the dates and evidence.</p>
   </section>
   {activeEdition&&<section className="pc-panel" style={{marginBottom:16}}>
    <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><div className="pc-kicker">SAVED · VERSION {activeEdition.version}</div><h2>{activeEdition.title}</h2><p className="pc-stat-note">{activeEdition.edition_type} · {activeEdition.exam_id} · {activeEdition.period_start} to {activeEdition.period_end} · {activeEdition.source_count} cited sources</p></div><button className="pc-secondary" onClick={()=>setActiveEdition(null)}>Close</button></div>
