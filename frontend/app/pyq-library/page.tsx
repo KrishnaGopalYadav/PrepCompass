@@ -7,7 +7,7 @@ import AppShell from "@/components/AppShell";
 import {
   acquireMappedOfficialPyq, discoverOfficialPyqPdfs, getCurrentUser, getDiscoveredPyqMappings,
   getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources, mapDiscoveredPyq,
-  reviewDiscoveredPyqMapping, DiscoveredPyqLink, PyqLinkMapping, PyqCoverageMatrix,
+  reviewDiscoveredPyqMapping, verifyPyqDocument, DiscoveredPyqLink, PyqLinkMapping, PyqCoverageMatrix,
   ResourceSource, User
 } from "@/lib/api";
 
@@ -85,6 +85,25 @@ export default function PyqLibraryPage() {
     finally { setBusy(false); }
   }
 
+  async function verifyPaper(e:FormEvent<HTMLFormElement>, documentId:number) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await verifyPyqDocument(documentId,{
+        identity_confirmed:form.get("identity_confirmed")==="on",
+        page_count_confirmed:form.get("page_count_confirmed")==="on",
+        completeness_confirmed:form.get("completeness_confirmed")==="on",
+        source_authority_confirmed:form.get("source_authority_confirmed")==="on",
+        rights_confirmed:form.get("rights_confirmed")==="on",
+        reviewer_note:String(form.get("reviewer_note")||"")
+      });
+      setNotice(result.notice);
+      await refresh();
+    } catch(e) { setError(e instanceof Error ? e.message : "Paper verification failed"); }
+    finally { setBusy(false); }
+  }
+
   async function acquire(mapping:PyqLinkMapping) {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -142,7 +161,24 @@ export default function PyqLibraryPage() {
         <div style={{minWidth:0,flex:1}}><b>{m.title}</b><div className="pc-stat-note">{m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code} · rights: {m.rights_status}</div><small style={{wordBreak:"break-all"}}>{m.document_url}</small></div>
         <span className="pc-count">{m.review_status}</span>
         {m.review_status==="pending_review" && <><button className="pc-secondary" disabled={busy} onClick={()=>review(m.document_id,"reject")}>Reject</button><button className="pc-primary" disabled={busy} onClick={()=>review(m.document_id,"approve")}><Check size={14}/> Approve</button></>}
-        {m.review_status==="approved" && <button className="pc-primary" disabled={busy || !["licensed","public_domain"].includes(m.rights_status)} onClick={()=>acquire(m)}><Download size={14}/> Acquire & extract</button>}
+        {m.review_status==="approved" && (() => {
+          const paper = coverage?.papers.find(p=>p.id===m.document_id);
+          if (paper?.verification_status==="verified") return <span className="pc-count"><Check size={13}/> Paper verified</span>;
+          if (paper?.file_size && paper.file_size>0) return <details style={{minWidth:260}}>
+            <summary className="pc-secondary">Verify extracted paper</summary>
+            <form onSubmit={e=>verifyPaper(e,m.document_id)} className="pc-panel" style={{marginTop:8,padding:12}}>
+              <label className="pc-form"><input type="checkbox" name="identity_confirmed" required/> Paper identity and title match the official listing</label>
+              <label className="pc-form"><input type="checkbox" name="page_count_confirmed" required/> Page count and page sequence checked</label>
+              <label className="pc-form"><input type="checkbox" name="completeness_confirmed" required/> All pages and questions appear complete</label>
+              <label className="pc-form"><input type="checkbox" name="source_authority_confirmed" required/> Source authority and URL checked</label>
+              <label className="pc-form"><input type="checkbox" name="rights_confirmed" required/> Storage rights confirmed for this copy</label>
+              <label className="pc-form">REVIEW NOTE<textarea name="reviewer_note" minLength={10} required rows={2} placeholder="What did you check?"/></label>
+              <button className="pc-primary" type="submit" disabled={busy}>Confirm paper verification</button>
+            </form>
+          </details>;
+          if (["licensed","public_domain"].includes(m.rights_status)) return <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire & extract</button>;
+          return <span className="pc-stat-note">Attach a permitted user-provided copy in PYQ documents</span>;
+        })()}
       </div>) : <div className="pc-empty"><p>No paper mappings yet. Map a discovered link to begin review.</p></div>}
       <div className="pc-form-actions"><button className="pc-secondary" onClick={()=>router.push("/pyq-review")}><Check size={14}/> Open question review queue</button></div>
     </section>
