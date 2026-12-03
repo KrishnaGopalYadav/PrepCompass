@@ -47,6 +47,10 @@ def test_mapping_requires_discovered_official_candidate_and_keeps_metadata_pendi
     assert response.status_code == 201, response.text
     document_id = response.json()["document_id"]
     assert response.json()["mapping_status"] == "pending_review"
+    assert client.post(f"/api/resources/documents/{document_id}/acquire-official").status_code == 409
+    assert client.patch(f"/api/resources/documents/{document_id}/mapping-review", json={
+        "decision": "approve", "reviewer_note": "Paper identity reviewed."
+    }).status_code == 200
     assert client.post(f"/api/resources/documents/{document_id}/acquire-official").status_code == 403
     listed = client.get("/api/resources/discovered-pdfs/mappings?review_status=pending_review")
     assert listed.status_code == 200 and listed.json()["count"] == 1
