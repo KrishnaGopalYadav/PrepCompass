@@ -41,8 +41,10 @@ Source-level exam eligibility remains a coarse guardrail; it is not treated as p
 ## Workflow and safeguards
 
 - Feed ingestion runs the classifier immediately against the latest approved PYQ corpus and syllabus catalogue.
-- Existing suggested/unmapped records are reclassified once when the classifier version changes; explicitly confirmed mappings are preserved.
+- The worker re-scores a bounded batch of auto-mapped pending/approved stories daily (500 by default) against the latest approved, topic-tagged PYQs. Oldest classifications are refreshed first so larger libraries rotate through batches.
+- Existing suggested/unmapped records are reclassified once when the classifier version changes; a daily evidence refresh then keeps auto-mapped stories current as newly reviewed PYQs are added. Explicitly confirmed mappings are preserved.
 - New classification metadata is persisted per exam in `current_affairs_exam_tags`, not copied into a single generic item tag.
+- Refresh jobs are recorded as `relevance_refresh` in current-affairs job history; batch size and interval are configurable with `CURRENT_AFFAIRS_RELEVANCE_REFRESH_BATCH_SIZE` and `CURRENT_AFFAIRS_RELEVANCE_REFRESH_SECONDS`.
 - News remains pending editorial review. Classification never approves, verifies, or publishes the factual claims in a story.
 - Unmatched stories are not broadcast.
 - No paid AI provider is required. The classifier is deterministic, auditable and available even when all AI providers are unconfigured.
