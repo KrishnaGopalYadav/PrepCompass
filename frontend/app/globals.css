@@ -469,3 +469,10 @@ body,.pc-layout{background:var(--pc-paper);color:var(--pc-ink);transition:backgr
 .syllabus-resource-link>a{display:inline-flex;align-items:center;gap:5px;width:fit-content;color:var(--pc-green);font-size:12px;font-weight:700;text-decoration:none}
 .syllabus-resource-link>span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--pc-muted)}
 .syllabus-resource-link>small{font-size:11px;line-height:1.45;color:var(--pc-text-soft)}
+
+
+/* Hierarchical syllabus topic expansion */
+.syllabus-node.syllabus-subtopic{margin-left:28px;position:relative;background:var(--pc-surface-soft);border-style:dashed}
+.syllabus-node.syllabus-subtopic:before{content:"";position:absolute;left:-15px;top:-1px;bottom:50%;width:10px;border-left:1px solid var(--pc-line);border-bottom:1px solid var(--pc-line)}
+.syllabus-taxonomy-id{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;overflow-wrap:anywhere;color:var(--pc-muted)}
+@media(max-width:640px){.syllabus-node.syllabus-subtopic{margin-left:12px}}
