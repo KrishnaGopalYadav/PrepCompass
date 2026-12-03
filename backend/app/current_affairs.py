@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 from typing import Callable
 import httpx
+from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, CLASSIFIER_VERSION
 
 MAX_FEED_BYTES=2_000_000
 MAX_ITEMS_PER_RUN=100
@@ -127,8 +128,8 @@ def list_items(path,status="pending_review",limit=50,start_date=None,end_date=No
   output=[]
   for row in rows:
    item=dict(row)
-   tags=db.execute("SELECT exam_id,mapping_status,confidence,relevance_level,exam_note,topic_ids_json FROM current_affairs_exam_tags WHERE item_id=? ORDER BY exam_id",(item["id"],)).fetchall()
-   item["exam_mappings"]=[{"exam_id":tag[0],"mapping_status":tag[1],"confidence":tag[2],"relevance_level":tag[3],"exam_note":tag[4],"topic_ids":json.loads(tag[5] or "[]")} for tag in tags]
+   tags=db.execute("SELECT exam_id,mapping_status,confidence,relevance_level,exam_note,topic_ids_json,relevance_score,evidence_json,syllabus_node_ids_json,pyq_support_count,stage_relevance_json,classifier_version FROM current_affairs_exam_tags WHERE item_id=? ORDER BY exam_id",(item["id"],)).fetchall()
+   item["exam_mappings"]=[{"exam_id":tag[0],"mapping_status":tag[1],"confidence":tag[2],"relevance_level":tag[3],"exam_note":tag[4],"topic_ids":json.loads(tag[5] or "[]"),"relevance_score":tag[6],"evidence":json.loads(tag[7] or "{}"),"syllabus_node_ids":json.loads(tag[8] or "[]"),"pyq_support_count":tag[9],"stage_relevance":json.loads(tag[10] or "[]"),"classifier_version":tag[11]} for tag in tags]
    selected=next((tag for tag in item["exam_mappings"] if tag["exam_id"]==exam_id),None) if exam_id else None
    item["exam_ids"]=[tag["exam_id"] for tag in item["exam_mappings"]]
    item["topic_ids"]=selected["topic_ids"] if selected else json.loads(item["topic_ids_json"] or "[]")
@@ -259,7 +260,7 @@ def suggest_mapping(path,item_id):
   row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
   if not row: raise LookupError("Item not found.")
   source_exams=json.loads(row["source_exam_ids"] or "[]")
-  result=_classify_current_affairs(row["title"],row["summary"],source_exams)
+  result=classify_current_affairs(path,row["title"],row["summary"],source_exams)
   exams=result["exam_ids"]; topics=result["topic_ids"]; confidence=result["confidence"]
   state="suggested" if exams else "unmapped"
   db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,item_id))
@@ -267,11 +268,11 @@ def suggest_mapping(path,item_id):
   db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
   now=datetime.now(timezone.utc).isoformat()
   for exam,context in result["exam_contexts"].items():
-   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json) VALUES(?,?,?,?,?,?,?,?)""",
-    (item_id,exam,"suggested",context["confidence"],now,context["relevance_level"],context["exam_note"],json.dumps(context["topic_ids"])))
+   db.execute("""INSERT INTO current_affairs_exam_tags(item_id,exam_id,mapping_status,confidence,created_at,relevance_level,exam_note,topic_ids_json,relevance_score,evidence_json,syllabus_node_ids_json,pyq_support_count,stage_relevance_json,classifier_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+    (item_id,exam,"suggested",context["confidence"],now,context["relevance_level"],context["exam_note"],json.dumps(context["topic_ids"]),context["relevance_score"],json.dumps(context["evidence"],ensure_ascii=False),json.dumps(context["syllabus_node_ids"]),context["pyq_support_count"],json.dumps(context["stage_relevance"]),result["classifier_version"]))
   for topic in topics:
    db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,state,confidence,now))
- return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state}
+ return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state,"classifier_version":result["classifier_version"]}
 
 def confirm_mapping(path,item_id,exam_ids,topic_ids,user_id):
  allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
