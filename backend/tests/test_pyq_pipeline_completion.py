@@ -82,9 +82,23 @@ def test_acquisition_requires_mapping_review_and_explicit_rights_then_extracts_p
     assert acquired.status_code == 200, acquired.text
     assert acquired.json()["page_count"] == 1
     assert acquired.json()["verification_status"] == "downloaded_unreviewed"
+    incomplete = client.post(f"/api/resources/documents/{document_id}/verify", json={
+        "identity_confirmed": True, "page_count_confirmed": True, "completeness_confirmed": False,
+        "source_authority_confirmed": True, "rights_confirmed": True, "reviewer_note": "Not complete yet."
+    })
+    assert incomplete.status_code == 422
+    verified = client.post(f"/api/resources/documents/{document_id}/verify", json={
+        "identity_confirmed": True, "page_count_confirmed": True, "completeness_confirmed": True,
+        "source_authority_confirmed": True, "rights_confirmed": True,
+        "reviewer_note": "Paper identity, all pages, completeness, source and rights checked."
+    })
+    assert verified.status_code == 200 and verified.json()["verification_status"] == "verified"
+    history = client.get(f"/api/resources/documents/{document_id}/verification-history")
+    assert history.status_code == 200 and history.json()["items"][0]["checklist"]["completeness_confirmed"] is True
     matrix = client.get("/api/resources/pyq-coverage-matrix")
     assert matrix.status_code == 200
     assert matrix.json()["papers"][0]["exam_id"] == "upsc_cse"
+    assert matrix.json()["papers"][0]["verification_status"] == "verified"
 
 
 def test_mapping_rejects_non_allowlisted_and_non_discovered_urls(tmp_path, monkeypatch):
