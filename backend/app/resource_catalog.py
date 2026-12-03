@@ -139,10 +139,17 @@ def ensure_resource_schema(database_path: str) -> None:
             language TEXT NOT NULL,
             rights_status TEXT NOT NULL,
             review_status TEXT NOT NULL DEFAULT 'pending_review',
+            reviewer_note TEXT NOT NULL DEFAULT '',
+            reviewed_at TEXT,
             created_at TEXT NOT NULL,
             PRIMARY KEY(source_id, document_url, user_id),
             FOREIGN KEY(source_id, document_url) REFERENCES discovered_pdf_links(source_id, document_url)
         )""")
+        mapping_columns = {row[1] for row in connection.execute("PRAGMA table_info(pyq_link_mappings)")}
+        if "reviewer_note" not in mapping_columns:
+            connection.execute("ALTER TABLE pyq_link_mappings ADD COLUMN reviewer_note TEXT NOT NULL DEFAULT ''")
+        if "reviewed_at" not in mapping_columns:
+            connection.execute("ALTER TABLE pyq_link_mappings ADD COLUMN reviewed_at TEXT")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pyq_link_mappings_review ON pyq_link_mappings(review_status, exam_id, cycle_year)")
         connection.commit()
         connection.execute("""
