@@ -362,7 +362,7 @@ def relevance_engine_status(database_path: str) -> dict:
                     FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
                     WHERE d.exam_id=? AND q.review_status='approved'""", (exam_id,)).fetchone()
         except Exception:
-            counts, approved = (0, 0), 0
+            counts, approved = (0, 0), (0, 0)
         coverage[exam_id] = {
             "syllabus_node_count": sum(1 for node in nodes.values() if node["exam_id"] == exam_id),
             "registered_pyq_paper_count": int(counts[0] or 0),
