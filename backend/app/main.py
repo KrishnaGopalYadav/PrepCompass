@@ -577,7 +577,7 @@ def syllabus_catalog(exam_id: Optional[str] = None, cycle_year: Optional[int] = 
                FROM syllabus_crosswalks c"""
         ).fetchall()
     items = [dict(row) for row in rows]
-    resources_by_node = list_node_resources(DATABASE_PATH, [item["node_id"] for item in items])
+    resources_by_node = list_node_resources(DATABASE_PATH, [item["node_id"] for item in items], {item["node_id"]: item.get("taxonomy_topic_id", "") for item in items})
     for item in items:
         item["resources"] = resources_by_node.get(item["node_id"], [])
     return {"items": items,
