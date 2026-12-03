@@ -36,6 +36,7 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
         if match:
             year = int(match.group(1))
 
+    exam_ids = []
     if source_id.startswith("uppsc"):
         if re.search(r"\b(acf|rfo|assistant conservator|range forest officer)\b", evidence):
             exam_ids = ["uppsc_acf_rfo"]
@@ -54,7 +55,7 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
     stage = None
     if re.search(r"\b(preliminary|prelims|prelim|csp)\b", evidence):
         stage = "preliminary"
-    elif re.search(r"\b(mains|main examination|written examination)\b", evidence):
+    elif re.search(r"\b(mains|main examination|main exam|written examination)\b", evidence):
         stage = "mains"
     elif re.search(r"\b(interview|personality test)\b", evidence):
         stage = "interview"
@@ -74,6 +75,10 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
                 roman = paper.group(1).upper()
                 paper_code = "GS-" + ({"I":"I","II":"II","III":"III","IV":"IV","V":"V","VI":"VI",
                                        "1":"I","2":"II","3":"III","4":"IV","5":"V","6":"VI"}[roman])
+            elif re.search(r"\bgeneral english\b", evidence):
+                paper_code = "GENERAL-ENGLISH"
+            elif re.search(r"\bgeneral knowledge\b", evidence):
+                paper_code = "GENERAL-KNOWLEDGE"
             elif re.search(r"\bessay\b", evidence):
                 paper_code = "ESSAY"
 
