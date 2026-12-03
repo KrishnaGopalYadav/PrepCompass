@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+from app.resource_catalog import ensure_resource_schema
+from app.syllabus_resources import ensure_syllabus_resource_schema
 
 
 def make_client(tmp_path, monkeypatch):
@@ -13,6 +15,8 @@ def make_client(tmp_path, monkeypatch):
     main.initialise_database()
     ensure_syllabus_schema(main.DATABASE_PATH)
     seed_syllabus_catalog(main.DATABASE_PATH)
+    ensure_resource_schema(main.DATABASE_PATH)
+    ensure_syllabus_resource_schema(main.DATABASE_PATH)
     return TestClient(main.app)
 
 
