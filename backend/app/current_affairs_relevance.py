@@ -216,7 +216,7 @@ def _score_topic(
     max_pyq_count: int,
 ) -> dict | None:
     text = f"{title} {summary}".lower()
-    phrases = [topic["label"], topic["domain_name"], *ALIASES.get(topic["topic_id"], ())]
+    phrases = [topic["label"], *ALIASES.get(topic["topic_id"], ())]
     syllabus_phrases = [topic["label"], *[node["title"] for node in node_evidence]]
     phrase_hits = _phrase_hits(text, tuple(dict.fromkeys(phrases)))
     syllabus_hits = _phrase_hits(text, tuple(dict.fromkeys(syllabus_phrases)))
@@ -322,7 +322,7 @@ def classify_current_affairs(database_path: str, title: str, summary: str, sourc
             "relevance_score": score,
             "pyq_support_count": pyq_count,
             "syllabus_node_ids": list(node_map),
-            "stage_relevance": list({(p["stage"], p["paper_code"]) for p in stage_papers}),
+            "stage_relevance": [list(value) for value in sorted({(p["stage"], p["paper_code"]) for p in stage_papers})],
             "evidence": {
                 "classifier_version": CLASSIFIER_VERSION,
                 "topics": selected,
