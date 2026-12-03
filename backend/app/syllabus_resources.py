@@ -52,8 +52,6 @@ LINKS = [
     ("acf-main-gs1", "gs.environment.forests", "fsi-isfr", "high", "Forest and tree-cover data for forest-service context."),
     ("acf-main-gs1", "gs.environment.biodiversity", "moefcc", "high", "Official biodiversity and conservation policy material."),
     ("acf-main-gs2", "gs.geography.up_geography", "up-gov", "medium", "State geography and administrative context."),
-    ("acf-main-optional-subject-1", "ifos.forestry.silviculture", "icfre-nirantar", "high", "Useful only where the selected ACF/RFO optional is Forestry."),
-    ("acf-main-optional-subject-2", "ifos.forestry.forest_management", "fsi-isfr", "high", "Useful only where the selected ACF/RFO optional is Forestry."),
 ]
 
 
