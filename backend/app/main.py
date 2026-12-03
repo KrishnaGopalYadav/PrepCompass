@@ -26,7 +26,8 @@ from app.diagnostics_engine import (
     save_diagnostic,
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
-from app.resource_catalog import ensure_resource_schema, list_sources, list_pyq_collections
+from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
+from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, validate_official_url, download_official_pdf
 from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
@@ -1008,6 +1009,33 @@ class ResourceDocumentInput(BaseModel):
     rights_status: str = Field(default="link_only", pattern="^(link_only|licensed|public_domain|user_provided|permission_pending)$")
 
 
+class DiscoveredPdfMappingInput(BaseModel):
+    source_id: str = Field(min_length=2, max_length=80)
+    document_url: str = Field(min_length=12, max_length=2000)
+    exam_id: str = Field(pattern="^(upsc_cse|upsc_ifos|uppsc_pcs|uppsc_acf_rfo)$")
+    cycle_year: int = Field(ge=1990, le=2035)
+    stage: str = Field(pattern="^(preliminary|mains|interview|preliminary_and_mains)$")
+    paper_code: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=3, max_length=240)
+    language: str = Field(default="en", min_length=2, max_length=12)
+    publisher: str = Field(min_length=2, max_length=160)
+    rights_status: str = Field(default="permission_pending", pattern="^(link_only|licensed|public_domain|user_provided|permission_pending)$")
+
+
+class PyqDocumentVerificationInput(BaseModel):
+    identity_confirmed: bool
+    page_count_confirmed: bool
+    completeness_confirmed: bool
+    source_authority_confirmed: bool
+    rights_confirmed: bool
+    reviewer_note: str = Field(min_length=10, max_length=1200)
+
+
+class MappingReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approve|reject|needs_changes)$")
+    reviewer_note: str = Field(default="", max_length=1000)
+
+
 class QuestionInput(BaseModel):
     question_number: str = Field(min_length=1, max_length=30)
     question_text: str = Field(min_length=5, max_length=12000)
@@ -1061,6 +1089,241 @@ class MainsEvaluationInput(BaseModel):
 @app.get("/api/resources/coverage")
 def resources_coverage(user=Depends(current_user)):
     return coverage_report(DATABASE_PATH, user["id"])
+
+
+@app.post("/api/resources/sources/{source_id}/discover-pdfs")
+async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
+    """Inspect one curated official landing page and persist only candidate PDF links."""
+    with db_connection() as connection:
+        source = connection.execute(
+            "SELECT * FROM resource_sources WHERE source_id=? AND enabled=1", (source_id,)
+        ).fetchone()
+    if not source:
+        raise HTTPException(status_code=404, detail="Enabled source not found")
+    if source_id not in SOURCE_HOSTS:
+        raise HTTPException(status_code=422, detail="This source is not approved for automated PDF-link discovery")
+    landing_url = validate_official_url(source_id, source["landing_url"])
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0), follow_redirects=False,
+            headers={"User-Agent": "PrepCompass-PYQ-Discovery/1.0 (polite official metadata discovery)"}
+        ) as client:
+            async with client.stream("GET", landing_url) as response:
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    raise HTTPException(status_code=502, detail="Official source redirected; discovery stopped without following it")
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail=f"Official source returned HTTP {response.status_code}")
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if content_type not in {"text/html", "application/xhtml+xml"}:
+                    raise HTTPException(status_code=415, detail="Official landing page did not return HTML")
+                chunks, total = [], 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > 2_000_000:
+                        raise HTTPException(status_code=413, detail="Official landing page exceeded the 2 MB discovery limit")
+                    chunks.append(chunk)
+        html = b"".join(chunks).decode("utf-8", errors="replace")
+        links = discover_pdf_links(source_id, landing_url, html)
+        items = record_discovered_pdf_links(DATABASE_PATH, source_id, links)
+        return {
+            "source_id": source_id,
+            "discovered_this_check": len(links),
+            "total_candidates": len(items),
+            "items": items,
+            "notice": "Links are unclassified candidates. Review exam, year, stage, paper identity, language and rights before registration or download."
+        }
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, AcquisitionError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"Official PDF discovery failed: {str(exc)[:240]}")
+
+
+@app.get("/api/resources/discovered-pdfs")
+def get_discovered_resource_pdfs(source_id: Optional[str] = None, limit: int = 100, user=Depends(current_user)):
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    if source_id:
+        with db_connection() as connection:
+            exists = connection.execute("SELECT 1 FROM resource_sources WHERE source_id=? AND enabled=1", (source_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Enabled source not found")
+    items = list_discovered_pdf_links(DATABASE_PATH, source_id=source_id, limit=limit)
+    return {"items": items, "count": len(items), "notice": "Candidate links only; no paper metadata or question content is inferred."}
+
+
+@app.post("/api/resources/discovered-pdfs/map", status_code=201)
+def map_discovered_pyq(payload: DiscoveredPdfMappingInput, user=Depends(current_user)):
+    """Attach explicit human-entered paper metadata to a discovered official URL."""
+    if payload.source_id not in SOURCE_HOSTS:
+        raise HTTPException(status_code=422, detail="Source is not approved for official PYQ mapping")
+    try:
+        validate_official_url(payload.source_id, payload.document_url)
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with db_connection() as connection:
+        source = connection.execute("SELECT * FROM resource_sources WHERE source_id=? AND enabled=1", (payload.source_id,)).fetchone()
+        candidate = connection.execute("SELECT 1 FROM discovered_pdf_links WHERE source_id=? AND document_url=?",
+                                       (payload.source_id, payload.document_url)).fetchone()
+    if not source or not candidate:
+        raise HTTPException(status_code=404, detail="Discovered official PDF candidate not found")
+    try:
+        document_id = create_document(DATABASE_PATH, {
+            "source_id": payload.source_id, "exam_id": payload.exam_id, "cycle_year": payload.cycle_year,
+            "stage": payload.stage, "paper_code": payload.paper_code.strip(),
+            "title": payload.title.strip(), "language": payload.language.lower(),
+            "document_url": payload.document_url, "publisher": payload.publisher.strip(),
+            "rights_status": payload.rights_status,
+        })
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="This paper mapping already exists")
+    with db_connection() as connection:
+        connection.execute("UPDATE resource_documents SET created_by_user_id=? WHERE id=?", (user["id"], document_id))
+        connection.execute("""INSERT INTO pyq_link_mappings(source_id,document_url,document_id,user_id,exam_id,
+            cycle_year,stage,paper_code,title,language,rights_status,review_status,created_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_review',?)""",
+            (payload.source_id,payload.document_url,document_id,user["id"],payload.exam_id,payload.cycle_year,
+             payload.stage,payload.paper_code.strip(),payload.title.strip(),payload.language.lower(),
+             payload.rights_status,utc_now().isoformat()))
+        connection.execute("UPDATE discovered_pdf_links SET review_status='mapped_pending_review' WHERE source_id=? AND document_url=?",
+                           (payload.source_id,payload.document_url))
+    return {"document_id":document_id,"mapping_status":"pending_review","rights_status":payload.rights_status,
+            "notice":"Paper metadata was supplied by the user and remains pending review. Mapping does not grant permission to copy or redistribute the PDF."}
+
+
+@app.get("/api/resources/discovered-pdfs/mappings")
+def list_discovered_pyq_mappings(review_status: Optional[str] = None, limit: int = 100, user=Depends(current_user)):
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    query = "SELECT * FROM pyq_link_mappings WHERE user_id=?"
+    params = [user["id"]]
+    if review_status:
+        if review_status not in {"pending_review","approved","rejected","needs_changes"}:
+            raise HTTPException(status_code=422, detail="Invalid review_status")
+        query += " AND review_status=?"; params.append(review_status)
+    query += " ORDER BY created_at DESC LIMIT ?"; params.append(limit)
+    with db_connection() as connection:
+        rows = connection.execute(query, params).fetchall()
+    return {"items":[dict(row) for row in rows],"count":len(rows)}
+
+
+@app.patch("/api/resources/documents/{document_id}/mapping-review")
+def review_discovered_pyq_mapping(document_id: int, payload: MappingReviewInput, user=Depends(current_user)):
+    status = {"approve":"approved","reject":"rejected","needs_changes":"needs_changes"}[payload.decision]
+    with db_connection() as connection:
+        mapping = connection.execute("SELECT source_id,document_url FROM pyq_link_mappings WHERE document_id=? AND user_id=?",
+                                     (document_id,user["id"])).fetchone()
+        if not mapping:
+            raise HTTPException(status_code=404, detail="PYQ mapping not found")
+        connection.execute("UPDATE pyq_link_mappings SET review_status=?,reviewer_note=?,reviewed_at=? WHERE document_id=? AND user_id=?",
+                           (status,payload.reviewer_note.strip(),utc_now().isoformat(),document_id,user["id"]))
+        connection.execute("UPDATE discovered_pdf_links SET review_status=? WHERE source_id=? AND document_url=?",
+                           (status,mapping["source_id"],mapping["document_url"]))
+    return {"document_id":document_id,"mapping_status":status,"reviewer_note":payload.reviewer_note.strip()}
+
+
+@app.post("/api/resources/documents/{document_id}/acquire-official")
+def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
+    """Download a mapped official PDF only after explicit mapping and rights review."""
+    with db_connection() as connection:
+        document = connection.execute("SELECT * FROM resource_documents WHERE id=? AND created_by_user_id=?",
+                                      (document_id,user["id"])).fetchone()
+        mapping = connection.execute("SELECT review_status FROM pyq_link_mappings WHERE document_id=? AND user_id=?",
+                                     (document_id,user["id"])).fetchone()
+    if not document or not mapping:
+        raise HTTPException(status_code=404, detail="Mapped PYQ document not found")
+    if mapping["review_status"] != "approved":
+        raise HTTPException(status_code=409, detail="Review and approve the paper identity mapping before acquisition")
+    if document["rights_status"] not in {"licensed","public_domain"}:
+        raise HTTPException(status_code=403, detail="Official-source acquisition requires a licensed or verified public-domain rights status")
+    try:
+        validate_official_url(document["source_id"], document["document_url"])
+        acquired = download_official_pdf(document["source_id"], document["document_url"])
+        result = ingest_pdf(DATABASE_PATH, document_id, user["id"], f"pyq-{document_id}.pdf", acquired["bytes"])
+        source_check_record(DATABASE_PATH, document["source_id"], 200, acquired["final_url"],
+                            acquired["content_type"], acquired["content_length"], acquired["sha256"],
+                            "downloaded_unreviewed", "PDF bytes verified; paper completeness and rights remain subject to review.")
+        with db_connection() as connection:
+            connection.execute("UPDATE resource_documents SET content_hash=?,verification_status='downloaded_unreviewed' WHERE id=?",
+                               (acquired["sha256"],document_id))
+            connection.execute("UPDATE discovered_pdf_links SET review_status='downloaded_unreviewed' WHERE source_id=? AND document_url=?",
+                               (document["source_id"],document["document_url"]))
+        return {**result,"final_url":acquired["final_url"],"verification_status":"downloaded_unreviewed",
+                "notice":"File integrity is checked. Completeness, page order, paper identity and rights remain subject to review; extracted questions remain pending review."}
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/resources/documents/{document_id}/verify")
+def verify_pyq_document(document_id: int, payload: PyqDocumentVerificationInput, user=Depends(current_user)):
+    """Record a human paper-level completeness and provenance review."""
+    checklist = payload.model_dump(exclude={"reviewer_note"})
+    if not all(checklist.values()):
+        raise HTTPException(status_code=422, detail="Every verification checklist item must be explicitly confirmed")
+    with db_connection() as connection:
+        document = connection.execute("SELECT * FROM resource_documents WHERE id=? AND created_by_user_id=?",
+                                      (document_id,user["id"])).fetchone()
+    if not document or not document["storage_path"] or not document["document_hash"] or not document["page_count"]:
+        raise HTTPException(status_code=409, detail="Acquire or upload the PDF and complete extraction before paper verification")
+    if document["rights_status"] not in {"licensed","public_domain","user_provided"}:
+        raise HTTPException(status_code=403, detail="Paper verification requires a confirmed storage-rights status")
+    try:
+        validate_official_url(document["source_id"],document["document_url"])
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with db_connection() as connection:
+        connection.execute("""INSERT INTO pyq_document_reviews(document_id,user_id,checklist_json,reviewer_note,reviewed_at)
+            VALUES(?,?,?,?,?)""",(document_id,user["id"],_json.dumps(checklist),payload.reviewer_note.strip(),utc_now().isoformat()))
+        connection.execute("UPDATE resource_documents SET verification_status='verified' WHERE id=?",(document_id,))
+    return {"document_id":document_id,"verification_status":"verified","checklist":checklist,
+            "notice":"Verified means the reviewer confirmed identity, pages, completeness, source authority and storage rights. It is not an independent certification by UPSC or UPPSC."}
+
+
+@app.get("/api/resources/documents/{document_id}/verification-history")
+def pyq_document_verification_history(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        document = connection.execute("SELECT id FROM resource_documents WHERE id=? AND created_by_user_id=?",
+                                      (document_id,user["id"])).fetchone()
+        if not document:
+            raise HTTPException(status_code=404, detail="PYQ document not found")
+        rows = connection.execute("SELECT checklist_json,reviewer_note,reviewed_at FROM pyq_document_reviews WHERE document_id=? ORDER BY id DESC",
+                                  (document_id,)).fetchall()
+    return {"items":[{"checklist":_json.loads(row["checklist_json"]),"reviewer_note":row["reviewer_note"],
+                      "reviewed_at":row["reviewed_at"]} for row in rows]}
+
+
+@app.get("/api/resources/pyq-coverage-matrix")
+def pyq_coverage_matrix(user=Depends(current_user)):
+    with db_connection() as connection:
+        rows = connection.execute("""SELECT d.id,d.exam_id,d.cycle_year,d.stage,d.paper_code,d.title,
+            d.verification_status,d.extraction_status,d.rights_status,d.page_count,d.file_size,
+            COUNT(q.id) AS extracted_questions,
+            SUM(CASE WHEN q.review_status='approved' THEN 1 ELSE 0 END) AS approved_questions
+            FROM resource_documents d LEFT JOIN pyq_questions q ON q.document_id=d.id
+            WHERE d.created_by_user_id IS NULL OR d.created_by_user_id=?
+            GROUP BY d.id ORDER BY d.exam_id,d.cycle_year DESC,d.stage,d.paper_code""",(user["id"],)).fetchall()
+        candidates = connection.execute("""SELECT source_id,review_status,COUNT(*) AS count
+            FROM discovered_pdf_links GROUP BY source_id,review_status ORDER BY source_id,review_status""").fetchall()
+    return {"papers":[dict(row) for row in rows],"discovery_candidates":[dict(row) for row in candidates],
+            "notice":"This is recorded pipeline coverage, not a claim that all historical papers or answer keys are available from the authorities."}
+
+
+@app.post("/api/resources/documents/{document_id}/reprocess")
+def reprocess_pyq_document(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        document = connection.execute("SELECT storage_path,created_by_user_id FROM resource_documents WHERE id=?",
+                                      (document_id,)).fetchone()
+    if not document or document["created_by_user_id"] != user["id"] or not document["storage_path"]:
+        raise HTTPException(status_code=404, detail="Stored PYQ document not found")
+    try:
+        raw = Path(document["storage_path"]).read_bytes()
+        with db_connection() as connection:
+            connection.execute("DELETE FROM pyq_questions WHERE document_id=? AND review_source='pdf_extraction' AND review_status!='approved'",
+                               (document_id,))
+        return ingest_pdf(DATABASE_PATH, document_id, user["id"], f"reprocess-{document_id}.pdf", raw)
+    except (OSError, ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.get("/api/resources/source-checks")

@@ -52,6 +52,52 @@ PYQ_COLLECTIONS = [
     ("uppsc-acf-rfo", "uppsc_acf_rfo", "preliminary_and_mains", "UPPSC ACF/RFO — common prelims and notification-specific mains/optional papers", "https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues", "https://uppsc.up.nic.in/Home", "", "Discover using exam/year/paper filters; keep ACF and RFO recruitment cycles and optional papers distinct."),
 ]
 
+def record_discovered_pdf_links(database_path: str, source_id: str, urls: list[str]) -> list[dict]:
+    """Idempotently persist candidate links without assigning paper identity."""
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(database_path) as connection:
+        for url in urls:
+            existing = connection.execute(
+                "SELECT source_id, document_url, first_seen_at FROM discovered_pdf_links WHERE source_id=? AND document_url=?",
+                (source_id, url),
+            ).fetchone()
+            if existing:
+                connection.execute(
+                    "UPDATE discovered_pdf_links SET last_seen_at=?, discovery_count=discovery_count+1 WHERE source_id=? AND document_url=?",
+                    (now, source_id, url),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO discovered_pdf_links(source_id,document_url,first_seen_at,last_seen_at,discovery_count,review_status)
+                       VALUES(?,?,?,?,1,'pending_mapping')""",
+                    (source_id, url, now, now),
+                )
+        rows = connection.execute(
+            "SELECT source_id,document_url,first_seen_at,last_seen_at,discovery_count,review_status FROM discovered_pdf_links WHERE source_id=? ORDER BY last_seen_at DESC",
+            (source_id,),
+        ).fetchall()
+        connection.commit()
+    return [dict(row) if hasattr(row, "keys") else {
+        "source_id": row[0], "document_url": row[1], "first_seen_at": row[2],
+        "last_seen_at": row[3], "discovery_count": row[4], "review_status": row[5]
+    } for row in rows]
+
+
+def list_discovered_pdf_links(database_path: str, source_id: str | None = None, limit: int = 100) -> list[dict]:
+    with sqlite3.connect(database_path) as connection:
+        connection.row_factory = sqlite3.Row
+        if source_id:
+            rows = connection.execute(
+                "SELECT * FROM discovered_pdf_links WHERE source_id=? ORDER BY last_seen_at DESC LIMIT ?",
+                (source_id, limit),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                "SELECT * FROM discovered_pdf_links ORDER BY last_seen_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def ensure_resource_schema(database_path: str) -> None:
     with sqlite3.connect(database_path) as connection:
         connection.execute("""
@@ -70,6 +116,42 @@ def ensure_resource_schema(database_path: str) -> None:
                 updated_at TEXT NOT NULL
             )
         """)
+        connection.execute("""CREATE TABLE IF NOT EXISTS discovered_pdf_links (
+            source_id TEXT NOT NULL REFERENCES resource_sources(source_id),
+            document_url TEXT NOT NULL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            discovery_count INTEGER NOT NULL DEFAULT 1,
+            review_status TEXT NOT NULL DEFAULT 'pending_mapping',
+            PRIMARY KEY(source_id, document_url)
+        )""")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_discovered_pdf_links_seen ON discovered_pdf_links(last_seen_at)")
+        connection.execute("""CREATE TABLE IF NOT EXISTS pyq_link_mappings (
+            source_id TEXT NOT NULL,
+            document_url TEXT NOT NULL,
+            document_id INTEGER NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL,
+            cycle_year INTEGER NOT NULL,
+            stage TEXT NOT NULL,
+            paper_code TEXT NOT NULL,
+            title TEXT NOT NULL,
+            language TEXT NOT NULL,
+            rights_status TEXT NOT NULL,
+            review_status TEXT NOT NULL DEFAULT 'pending_review',
+            reviewer_note TEXT NOT NULL DEFAULT '',
+            reviewed_at TEXT,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY(source_id, document_url, user_id),
+            FOREIGN KEY(source_id, document_url) REFERENCES discovered_pdf_links(source_id, document_url)
+        )""")
+        mapping_columns = {row[1] for row in connection.execute("PRAGMA table_info(pyq_link_mappings)")}
+        if "reviewer_note" not in mapping_columns:
+            connection.execute("ALTER TABLE pyq_link_mappings ADD COLUMN reviewer_note TEXT NOT NULL DEFAULT ''")
+        if "reviewed_at" not in mapping_columns:
+            connection.execute("ALTER TABLE pyq_link_mappings ADD COLUMN reviewed_at TEXT")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_pyq_link_mappings_review ON pyq_link_mappings(review_status, exam_id, cycle_year)")
+        connection.commit()
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pyq_collections (
                 collection_id TEXT PRIMARY KEY,

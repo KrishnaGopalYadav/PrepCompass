@@ -54,6 +54,7 @@ const preparationLinks: NavigationItem[] = [
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
   { href: "/resources", label: "PYQ documents", icon: FileText },
+  { href: "/pyq-library", label: "Official PYQ pipeline", icon: FileText },
   { href: "/pyq-review", label: "Question review", icon: ClipboardCheck },
   { href: "/assessments", label: "Mock assessments", icon: GraduationCap },
 ];
