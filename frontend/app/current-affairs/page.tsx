@@ -44,7 +44,7 @@ export default function CurrentAffairsPage(){
    <p className="pc-stat-note">A single verified story can appear in multiple exam sections. Each section receives its own syllabus topics, relevance notes and generated practice material.</p>
    <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
     <button className={!filterExam?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam("");refresh({start_date:filterStart,end_date:filterEnd,exam_id:""}).catch(e=>setError(e instanceof Error?e.message:"Unable to load all exams."))}}>All exams</button>
-    {EXAMS.map(([id,label])=><button key={id} className={filterExam===id?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam(id);refresh({start_date:filterStart,end_date:filterEnd,exam_id:id}).catch(e=>setError(e instanceof Error?e.message:"Unable to load exam section."))}}>{label}</button>)}
+    {EXAMS.map(([id,label])=><button key={id} className={filterExam===id?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam(id);setExam(id);refresh({start_date:filterStart,end_date:filterEnd,exam_id:id}).catch(e=>setError(e instanceof Error?e.message:"Unable to load exam section."))}}>{label}</button>)}
    </div>
   </section>
   <section className="pc-panel" style={{marginBottom:16}}>
