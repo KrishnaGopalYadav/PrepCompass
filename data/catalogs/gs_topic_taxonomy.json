@@ -397,6 +397,198 @@
         [
           "engineering_geology",
           "Engineering geology"
+        ],
+        [
+          "earth_origin",
+          "Earth origin and early geological history"
+        ],
+        [
+          "solar_system_meteorites",
+          "Solar system and meteorites"
+        ],
+        [
+          "earth_interior_age",
+          "Earth interior and age"
+        ],
+        [
+          "volcanology",
+          "Volcanology and volcanic belts"
+        ],
+        [
+          "seismology",
+          "Earthquakes and seismicity"
+        ],
+        [
+          "plate_tectonics",
+          "Plate tectonics and global geodynamics"
+        ],
+        [
+          "weathering_mass_wasting",
+          "Weathering and mass wasting"
+        ],
+        [
+          "landforms_drainage",
+          "Landforms, slopes and drainage"
+        ],
+        [
+          "geomorphic_cycles",
+          "Geomorphic cycles and landscape evolution"
+        ],
+        [
+          "india_geomorphology",
+          "Geomorphology of the Indian subcontinent"
+        ],
+        [
+          "remote_sensing_gis",
+          "Remote sensing, GIS and GPS in geology"
+        ],
+        [
+          "geologic_mapping",
+          "Geological maps and projection diagrams"
+        ],
+        [
+          "stress_strain",
+          "Stress, strain and rock deformation"
+        ],
+        [
+          "folds_faults",
+          "Folds and faults"
+        ],
+        [
+          "foliations_joints_unconformities",
+          "Foliations, lineations, joints and unconformities"
+        ],
+        [
+          "fossil_preservation",
+          "Fossil preservation and nomenclature"
+        ],
+        [
+          "microfossils",
+          "Microfossils and their applications"
+        ],
+        [
+          "fossil_groups",
+          "Important invertebrate fossil groups"
+        ],
+        [
+          "vertebrate_evolution",
+          "Vertebrate evolution and biostratigraphic utility"
+        ],
+        [
+          "gondwana_siwalik",
+          "Siwalik fauna and Gondwana flora"
+        ],
+        [
+          "stratigraphic_classification",
+          "Stratigraphic classification"
+        ],
+        [
+          "precambrian_india",
+          "Precambrian geology of India"
+        ],
+        [
+          "phanerozoic_india",
+          "Phanerozoic geology of India"
+        ],
+        [
+          "indian_tectonics_himalaya",
+          "Indian tectonic framework and Himalayan evolution"
+        ],
+        [
+          "groundwater_aquifers",
+          "Groundwater, aquifers and hydraulic properties"
+        ],
+        [
+          "groundwater_exploration_management",
+          "Groundwater exploration and management"
+        ],
+        [
+          "engineering_geology_landslides",
+          "Engineering geology and geohazards"
+        ],
+        [
+          "crystal_systems_xray",
+          "Crystal systems, symmetry and X-ray crystallography"
+        ],
+        [
+          "optical_mineralogy",
+          "Optical mineralogy"
+        ],
+        [
+          "silicate_minerals",
+          "Silicate and common rock-forming minerals"
+        ],
+        [
+          "magma_generation_differentiation",
+          "Magma generation and differentiation"
+        ],
+        [
+          "igneous_petrography",
+          "Igneous petrography and petrogenesis"
+        ],
+        [
+          "metamorphic_facies",
+          "Metamorphic petrology and facies"
+        ],
+        [
+          "indian_granulite_terrains",
+          "Indian granulite terrains"
+        ],
+        [
+          "sediment_processes",
+          "Sediment formation and diagenesis"
+        ],
+        [
+          "facies_provenance",
+          "Sedimentary facies, provenance and structures"
+        ],
+        [
+          "indian_sedimentary_basins",
+          "Sedimentary basins of India"
+        ],
+        [
+          "ore_deposit_genesis",
+          "Ore deposits and mineralisation processes"
+        ],
+        [
+          "indian_mineral_deposits",
+          "Important Indian mineral deposits"
+        ],
+        [
+          "coal_petroleum",
+          "Coal and petroleum geology"
+        ],
+        [
+          "mineral_policy_conservation",
+          "Mineral policy and resource conservation"
+        ],
+        [
+          "geological_prospecting",
+          "Mineral prospecting and exploration methods"
+        ],
+        [
+          "sampling_reserve_estimation",
+          "Sampling and reserve estimation"
+        ],
+        [
+          "mining_beneficiation",
+          "Mining methods and beneficiation"
+        ],
+        [
+          "cosmochemistry_earth_composition",
+          "Cosmochemistry and Earth composition"
+        ],
+        [
+          "crystal_chemistry_thermodynamics",
+          "Crystal chemistry and thermodynamics"
+        ],
+        [
+          "environmental_hazards",
+          "Natural hazards and mitigation"
+        ],
+        [
+          "pollution_legislation",
+          "Environmental pollution and legislation"
         ]
       ]
     },
