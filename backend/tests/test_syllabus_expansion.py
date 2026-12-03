@@ -48,3 +48,18 @@ def test_syllabus_expansion_does_not_promote_source_cycle(tmp_path):
                WHERE n.node_type='subtopic'"""
         ).fetchall()
     assert {row[0] for row in cycles} == {2026}
+
+
+def test_csat_science_and_forestry_detail_is_present_and_taxonomy_linked():
+    ids = {row[0] for row in EXPANSIONS}
+    expected = {
+        "cse-csat-comprehension", "cse-csat-reasoning", "cse-csat-numeracy",
+        "cse-pre-science-physics", "cse-pre-science-chemistry",
+        "cse-pre-science-biology", "cse-pre-science-health",
+        "ifos-forestry-silvi-seed", "ifos-forestry-tree-improvement",
+        "ifos-forestry-management-remote", "ifos-forestry-wildlife-habitat",
+        "ifos-forestry-legislation",
+    }
+    assert expected <= ids
+    assert all(row[2] for row in EXPANSIONS)
+    assert len(EXPANSIONS) >= 70
