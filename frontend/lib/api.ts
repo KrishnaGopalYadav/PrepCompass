@@ -89,7 +89,7 @@ export const updatePlanTask = (taskId: number, payload: {
 export type SyllabusNode = {
   node_id: string; exam_id: string; exam_name: string; parent_node_id: string | null;
   stage: "preliminary" | "mains" | "interview"; paper_code: string; title: string;
-  description: string; sort_order: number; node_type: string; source_locator: string;
+  description: string; sort_order: number; node_type: string; source_locator: string; taxonomy_topic_id: string;
   source_id: string; cycle_year: number; source_title: string; issuing_body: string;
   document_url: string; landing_url: string; publication_date: string;
   verification_status: string; source_notes: string;
