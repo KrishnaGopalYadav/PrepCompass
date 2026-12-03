@@ -67,6 +67,8 @@ services:
       DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
       DATABASE_PATH: /app/data/prepcompass.db
       CURRENT_AFFAIRS_POLL_SECONDS: 21600
+      CURRENT_AFFAIRS_RELEVANCE_REFRESH_SECONDS: 86400
+      CURRENT_AFFAIRS_RELEVANCE_REFRESH_BATCH_SIZE: 500
     command: ["python", "-m", "app.current_affairs_worker"]
     volumes:
       - ./backend/data:/app/data
