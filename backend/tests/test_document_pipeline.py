@@ -191,3 +191,19 @@ def test_topic_classifier_uses_exam_context_for_forestry():
     assert "gs.environment.forests" in [item["topic_id"] for item in gs]
     assert "ifos.forestry" not in [item["topic_id"] for item in gs]
     assert "ifos.forestry" in [item["topic_id"] for item in ifos]
+
+
+def test_ifos_geology_classifier_suggests_specific_topics():
+    folds = document_pipeline.suggest_topic_ids(
+        "Explain the mechanics of folds and faults and strain markers in deformed rocks",
+        exam_id="upsc_ifos",
+    )
+    fold_ids = [item["topic_id"] for item in folds]
+    assert "ifos.geology.folds_faults" in fold_ids
+    assert "ifos.geology.stress_strain" in fold_ids
+
+    aquifers = document_pipeline.suggest_topic_ids(
+        "Discuss porosity, permeability, transmissivity and storage coefficient in aquifers",
+        exam_id="upsc_ifos",
+    )
+    assert "ifos.geology.groundwater_aquifers" in [item["topic_id"] for item in aquifers]

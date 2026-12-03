@@ -101,6 +101,12 @@ NODES = [
     ("ifos-geology-paleo", "ifos-geology", "mains", "Geology Paper I", "Paleontology", "Fossil preservation, microfossils, fossil groups and evolutionary trends.", 4, "topic"),
     ("ifos-geology-strat", "ifos-geology", "mains", "Geology Paper I", "Stratigraphy and Geology of India", "Stratigraphic classification, Indian geological sequences and Himalayan evolution.", 5, "topic"),
     ("ifos-geology-hydro", "ifos-geology", "mains", "Geology Paper I", "Hydrogeology and Engineering Geology", "Groundwater, aquifers, recharge, geological investigations, landslides and engineering properties of rocks.", 6, "topic"),
+    ("ifos-geology-mineralogy", "ifos-geology", "mains", "Geology Paper II", "Mineralogy", "Crystal symmetry, crystallography, optical mineralogy and rock-forming minerals.", 1, "topic"),
+    ("ifos-geology-petrology", "ifos-geology", "mains", "Geology Paper II", "Igneous and Metamorphic Petrology", "Magma generation, igneous petrology, metamorphic processes, facies and Indian granulite terrains.", 2, "topic"),
+    ("ifos-geology-sedimentology", "ifos-geology", "mains", "Geology Paper II", "Sedimentology", "Sediment formation, diagenesis, sedimentary rocks, facies, provenance and Indian basins.", 3, "topic"),
+    ("ifos-geology-economic", "ifos-geology", "mains", "Geology Paper II", "Economic Geology", "Ore deposits, Indian mineral resources, coal, petroleum, mineral policy and conservation.", 4, "topic"),
+    ("ifos-geology-mining", "ifos-geology", "mains", "Geology Paper II", "Mining Geology", "Prospecting, exploration, sampling, reserve estimation, mining and beneficiation.", 5, "topic"),
+    ("ifos-geology-geochemistry", "ifos-geology", "mains", "Geology Paper II", "Geochemistry and Environmental Geology", "Earth and planetary composition, crystal chemistry, thermodynamics, hazards, pollution and environmental legislation.", 6, "topic"),
     ("ifos-interview", None, "interview", "Personality Test", "Interview / Personality Test", "Personality test as prescribed in the IFoS rules.", 6, "paper"),
 
     # UPPSC PCS
