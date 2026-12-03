@@ -9,6 +9,8 @@ from app.current_affairs import (
     suggest_mapping,
     review_item,
     approved_items_for_period,
+    ingest_source,
+    list_items,
 )
 
 
@@ -105,3 +107,26 @@ def test_unmatched_item_is_not_broadcast_to_all_exams(tmp_path):
     result = suggest_mapping(path, item_id)
     assert result["exam_ids"] == []
     assert result["mapping_status"] == "unmapped"
+
+def test_new_feed_items_are_mapped_to_relevant_exams_during_ingestion(tmp_path):
+    path = _database(tmp_path / "ingestion-current-affairs.db")
+    with sqlite3.connect(path) as db:
+        source_id = db.execute(
+            "SELECT id FROM current_affairs_sources WHERE source_key='pib_press_releases'"
+        ).fetchone()[0]
+    payload = b"""<?xml version="1.0"?>
+    <rss><channel><item>
+      <title>New tiger conservation and forest habitat programme</title>
+      <link>https://pib.gov.in/PressReleasePage.aspx?PRID=12345</link>
+      <guid>pib-12345</guid>
+      <description>Wildlife protection, biodiversity and forest management initiative.</description>
+      <pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate>
+    </item></channel></rss>"""
+    result = ingest_source(path, source_id, fetcher=lambda _url: payload)
+    assert result["new_items"] == 1
+    assert result["auto_mapped"] == 1
+    ifos = list_items(path, "pending_review", 20, exam_id="upsc_ifos")
+    cse = list_items(path, "pending_review", 20, exam_id="upsc_cse")
+    assert len(ifos) == len(cse) == 1
+    assert any(topic.startswith("ifos.forestry") for topic in ifos[0]["topic_ids"])
+    assert not any(topic.startswith("ifos.forestry") for topic in cse[0]["topic_ids"])
