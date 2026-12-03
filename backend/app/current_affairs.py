@@ -134,6 +134,12 @@ def list_items(path,status="pending_review",limit=50,start_date=None,end_date=No
    item["exam_ids"]=[tag["exam_id"] for tag in item["exam_mappings"]]
    item["topic_ids"]=selected["topic_ids"] if selected else json.loads(item["topic_ids_json"] or "[]")
    item["exam_relevance"]=selected["exam_note"] if selected else ""
+   item["relevance_score"]=selected["relevance_score"] if selected else 0
+   item["relevance_evidence"]=selected["evidence"] if selected else {}
+   item["syllabus_node_ids"]=selected["syllabus_node_ids"] if selected else []
+   item["pyq_support_count"]=selected["pyq_support_count"] if selected else 0
+   item["stage_relevance"]=selected["stage_relevance"] if selected else []
+   item["classifier_version"]=selected["classifier_version"] if selected else "legacy-v0"
    output.append(item)
  return output
 def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
