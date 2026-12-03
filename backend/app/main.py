@@ -33,7 +33,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
-from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, MAX_PDF_BYTES, STORAGE_ROOT)
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, subject_for_topic, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
 from app.semantic_rag import index_semantic_embeddings, semantic_status
 from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
@@ -1478,8 +1478,9 @@ def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(c
         raise HTTPException(status_code=404, detail="Paper record not found")
     if payload.question_type != "mcq" and payload.answer is not None:
         raise HTTPException(status_code=422, detail="Automatic answer scoring is only supported for MCQ records")
+    topic_ids = payload.topic_ids or [item["topic_id"] for item in suggest_topic_ids(payload.question_text)]
     try:
-        validate_topic_ids(payload.topic_ids)
+        validate_topic_ids(topic_ids)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     try:
@@ -1488,11 +1489,16 @@ def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(c
             "options_json": _json.dumps(payload.options), "question_type": payload.question_type,
             "marks": payload.marks, "negative_marks": payload.negative_marks,
             "answer_json": _json.dumps(payload.answer) if payload.answer is not None else None,
-            "answer_status": payload.answer_status, "topic_ids_json": _json.dumps(payload.topic_ids),
+            "answer_status": payload.answer_status, "topic_ids_json": _json.dumps(topic_ids),
             "record_origin": payload.record_origin,
         })
+        subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unclassified"
         with db_connection() as connection:
-            connection.execute("UPDATE pyq_questions SET difficulty_level=? WHERE id=?", (payload.difficulty_level,question_id))
+            connection.execute("""UPDATE pyq_questions SET difficulty_level=?,subject=?,
+                tagging_status=?,classification_status=?,classification_confidence=?
+                WHERE id=?""", (payload.difficulty_level, subject, "suggested" if topic_ids else "untagged",
+                                  "auto_suggested" if topic_ids else "unclassified",
+                                  0.6 if topic_ids else 0.0, question_id))
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="Question number already exists for this paper")
     return {"id": question_id, "review_status": "pending_review"}
@@ -1506,7 +1512,7 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
             raise HTTPException(status_code=404, detail="Paper record not found")
         query = """SELECT id,document_id,question_number,question_text,options_json,question_type,marks,
                    negative_marks,answer_status,topic_ids_json,tagging_status,review_status,record_origin,
-                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source,difficulty_level FROM pyq_questions WHERE document_id=?"""
+                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source,difficulty_level,subject,classification_confidence,classification_status FROM pyq_questions WHERE document_id=?"""
         params = [document_id]
         if review_status:
             if review_status not in {"pending_review", "approved", "rejected", "needs_changes"}:
@@ -1533,11 +1539,15 @@ def edit_pyq_question(question_id: int, payload: QuestionEditInput, user=Depends
             JOIN resource_documents d ON d.id=q.document_id WHERE q.id=?""", (question_id,)).fetchone()
         if not row or row["created_by_user_id"] not in (None, user["id"]):
             raise HTTPException(status_code=404, detail="Question not found")
+        subject = subject_for_topic(payload.topic_ids[0]) if payload.topic_ids else "Unclassified"
         connection.execute("""UPDATE pyq_questions SET question_text=?,options_json=?,question_type=?,
-            topic_ids_json=?,tagging_status=?,page_number=?,marks=?,negative_marks=?,review_status='pending_review',reviewed_at=NULL
+            topic_ids_json=?,tagging_status=?,subject=?,classification_status=?,classification_confidence=?,
+            page_number=?,marks=?,negative_marks=?,review_status='pending_review',reviewed_at=NULL
             WHERE id=?""", (payload.question_text.strip(),_json.dumps(payload.options),payload.question_type,
                             _json.dumps(payload.topic_ids),"tagged" if payload.topic_ids else "untagged",
-                            payload.page_number,payload.marks,payload.negative_marks,question_id))
+                            subject,"user_confirmed" if payload.topic_ids else "unclassified",
+                            1.0 if payload.topic_ids else 0.0,payload.page_number,payload.marks,
+                            payload.negative_marks,question_id))
         connection.execute("UPDATE pyq_questions SET difficulty_level=? WHERE id=?", (payload.difficulty_level,question_id))
     return {"id":question_id,"status":"saved","review_status":"pending_review"}
 
