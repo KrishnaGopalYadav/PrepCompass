@@ -1224,8 +1224,8 @@ def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
         raise HTTPException(status_code=404, detail="Mapped PYQ document not found")
     if mapping["review_status"] != "approved":
         raise HTTPException(status_code=409, detail="Review and approve the paper identity mapping before acquisition")
-    if document["rights_status"] not in {"licensed","public_domain","user_provided"}:
-        raise HTTPException(status_code=403, detail="Acquisition requires an explicit licensed, public-domain or user-provided rights status")
+    if document["rights_status"] not in {"licensed","public_domain"}:
+        raise HTTPException(status_code=403, detail="Official-source acquisition requires a licensed or verified public-domain rights status")
     try:
         validate_official_url(document["source_id"], document["document_url"])
         acquired = download_official_pdf(document["source_id"], document["document_url"])
