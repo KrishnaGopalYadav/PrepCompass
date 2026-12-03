@@ -24,7 +24,9 @@ def _make_db(path):
              'https://example.org/mirror.pdf','https://uppsc.up.nic.in/','2025-02-20',
              'official_notification_copy_mirrored','official_document_copy_mirrored',
              'Confirm official copy','now')""")
-        db.execute("""INSERT INTO syllabus_nodes VALUES
+        db.execute("""INSERT INTO syllabus_nodes
+            (node_id,exam_id,source_id,stage,paper_code,title,node_type,source_locator,sort_order)
+            VALUES
             ('cse-gs1','upsc_cse','cse-2026','preliminary','GS-I',
              'General Studies I','paper','Appendix I',1),
             ('cse-env','upsc_cse','cse-2026','preliminary','GS-I',
