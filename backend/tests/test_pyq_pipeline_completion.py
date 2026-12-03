@@ -63,7 +63,7 @@ def test_acquisition_requires_mapping_review_and_explicit_rights_then_extracts_p
         "source_id": "upsc-pyq-current", "document_url": url,
         "exam_id": "upsc_cse", "cycle_year": 2024, "stage": "preliminary",
         "paper_code": "GS-I", "title": "CSE Prelims General Studies Paper I",
-        "language": "en", "publisher": "UPSC", "rights_status": "user_provided"
+        "language": "en", "publisher": "UPSC", "rights_status": "licensed"
     }
     mapped = client.post("/api/resources/discovered-pdfs/map", json=payload)
     assert mapped.status_code == 201, mapped.text
