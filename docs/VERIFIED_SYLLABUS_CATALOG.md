@@ -100,3 +100,19 @@ These are planning and PYQ-mapping units derived from broad official headings. T
 ### UPPSC source-verification status
 
 The PCS and ACF/RFO 2025 source records remain marked `official_document_copy_mirrored`. The Commission portal and its previous-paper index are verified discovery endpoints. The official index lists PCS 2025 Prelims GS-I/GS-II and Mains GS-I–GS-VI papers. A Commission-hosted ACF/RFO Mains application-instruction PDF was located, but it is not the detailed syllabus notice. The mirrored detailed syllabus PDF has not yet been matched to a Commission-hosted syllabus copy. The catalogue therefore must not upgrade its trust status or present the mirrored file as an official-hosted PDF. Future source acquisition should record the exact Commission URL, retrieval date, checksum and document identity before changing the status.
+
+
+## IFoS Geology granular expansion (2026 official UPSC notice)
+
+The 2026 IFoS official UPSC-hosted notice is the source-cycle authority for the Geology optional. The expanded catalogue separates the two papers.
+
+- **Paper I:** General Geology; Geomorphology and Remote Sensing; Structural Geology; Palaeontology; Stratigraphy and Geology of India; Hydrogeology and Engineering Geology.
+- **Paper II:** Mineralogy; Igneous and Metamorphic Petrology; Sedimentology; Economic Geology; Mining Geology; Geochemistry and Environmental Geology.
+
+Editorial study units decompose these headings into earth origin and geodynamics, seismicity, plate tectonics, landforms, remote sensing/GIS, structural fabrics, fossil groups, Indian stratigraphy, aquifers and groundwater management, crystallography, optical mineralogy, petrology, sedimentary facies, ore genesis, mineral deposits, prospecting, reserve estimation, geochemistry, hazards and pollution. They are planning and PYQ-classification units, not verbatim official subclauses or additional paper headings. The [UPSC-hosted IFoS 2026 notice](https://upsc.gov.in/uploads/2026/05/Indian-Forest-Service-Preliminary-Examination-2026-through-CSP-Examination-2026-Notice-E.pdf) remains the source authority.
+
+## UPPSC evidence record refresh
+
+- The official [UPPSC notifications/advertisements page](https://uppsc.up.nic.in/CandidatePages/Notifications.aspx) is the current advertisement discovery endpoint. A live page check on 3 December 2026 showed other 2026 advertisements, but not a current PCS/ACF-RFO syllabus notice in the visible rows.
+- The official [UPPSC previous-paper index](https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues) lists PCS 2025 Prelims GS-I/GS-II and Mains papers including GS-I–GS-VI. This verifies the question-paper index and paper listings, not detailed syllabus wording.
+- The PCS/ACF-RFO detailed syllabus copies remain marked official_document_copy_mirrored. No official-hosted detailed syllabus PDF was located in this check. No mirrored copy has been promoted to official-hosted status.
