@@ -65,7 +65,7 @@ export default function PyqLibraryPage() {
     try {
       const result = await mapDiscoveredPyq({
         source_id:selected.source_id, document_url:selected.document_url, exam_id:examId,
-        cycle_year:Number(year), stage, paper_code, title, language, publisher:"UPSC / UPPSC",
+        cycle_year:Number(year), stage, paper_code:paperCode, title, language, publisher:"UPSC / UPPSC",
         rights_status:rights
       });
       setNotice(`Paper record #${result.document_id} created. Confirm the metadata before acquisition.`);
