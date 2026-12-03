@@ -115,3 +115,16 @@ def test_ifos_geology_paper_two_parent_nodes_exist(tmp_path):
         "ifos-geology-mining", "ifos-geology-geochemistry",
     ):
         assert by_id[node_id] == "Geology Paper II"
+
+
+def test_ifos_geology_expansion_topic_ids_exist_in_taxonomy():
+    import json
+    from pathlib import Path
+
+    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    taxonomy = json.loads(taxonomy_path.read_text(encoding="utf-8"))
+    domain = next(item for item in taxonomy["domains"] if item["id"] == "ifos.geology")
+    known = {f"ifos.geology.{item[0]}" for item in domain["subtopics"]}
+    geology_rows = [row for row in EXPANSIONS if row[0].startswith("ifos-geology-")]
+    assert len(geology_rows) == 48
+    assert {row[2] for row in geology_rows} <= known
