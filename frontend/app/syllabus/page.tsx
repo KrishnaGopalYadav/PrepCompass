@@ -190,9 +190,9 @@ export default function SyllabusPage() {
         grouped.length===0 ? <div className="syllabus-empty">No syllabus entries found for this filter.</div> :
         grouped.map(([name, nodes])=><section className="syllabus-stage" key={name}>
           <div className="syllabus-stage-title"><span>{name}</span><small>{nodes.length} catalogue entries</small></div>
-          <div className="syllabus-node-list">{nodes.map(node=><article className="syllabus-node" key={node.node_id}>
+          <div className="syllabus-node-list">{nodes.map(node=><article className={`syllabus-node ${node.node_type === "subtopic" ? "syllabus-subtopic" : ""}`} key={node.node_id}>
             <div className="syllabus-node-icon">{node.node_type==="paper"?<FileCheck2 size={17}/>:<BookOpen size={17}/>}</div>
-            <div className="syllabus-node-body"><div className="syllabus-node-meta">{node.paper_code} · {node.node_type.toUpperCase()} · SOURCE CYCLE {node.cycle_year}</div><h3>{node.title}</h3><p>{node.description}</p><small>{node.source_locator}</small>
+            <div className="syllabus-node-body"><div className="syllabus-node-meta">{node.paper_code} · {node.node_type.toUpperCase()} · SOURCE CYCLE {node.cycle_year}</div><h3>{node.title}</h3><p>{node.description}</p><small>{node.source_locator}</small>{node.taxonomy_topic_id && <small className="syllabus-taxonomy-id">Taxonomy ID: {node.taxonomy_topic_id}</small>}
               {node.resources?.length > 0 && <div className="syllabus-resource-links">
                 <b>Recommended source links</b>
                 {node.resources.map(resource => <div key={resource.source_id + resource.topic_id} className="syllabus-resource-link">
