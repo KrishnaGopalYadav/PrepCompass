@@ -43,6 +43,9 @@ def ensure_document_pipeline_schema(database_path: str) -> None:
         for name, declaration in {
             "page_number": "INTEGER", "extraction_confidence": "REAL",
             "source_excerpt": "TEXT", "review_source": "TEXT",
+            "subject": "TEXT NOT NULL DEFAULT 'Unclassified'",
+            "classification_confidence": "REAL",
+            "classification_status": "TEXT NOT NULL DEFAULT 'unclassified'",
         }.items():
             if name not in q_columns:
                 db.execute(f"ALTER TABLE pyq_questions ADD COLUMN {name} {declaration}")
@@ -111,6 +114,28 @@ def suggest_topic_ids(question_text: str, limit: int = 5) -> list[dict]:
             suggestions.append({"topic_id": topic_id, "label": label, "matched_terms": hits,
                                 "confidence": round(min(0.9, 0.45 + 0.1 * len(hits)), 2)})
     return sorted(suggestions, key=lambda x: x["confidence"], reverse=True)[:limit]
+
+
+
+def subject_for_topic(topic_id: str) -> str:
+    """Map stable taxonomy roots to readable subject labels."""
+    root = ".".join(topic_id.split(".")[:2]) if topic_id.startswith(("gs.", "ifos.")) else topic_id
+    return {
+        "gs.history_culture": "History and Culture",
+        "gs.geography": "Geography",
+        "gs.polity_governance": "Polity and Governance",
+        "gs.economy": "Economy",
+        "gs.social_justice": "Social Justice",
+        "gs.international_relations": "International Relations",
+        "gs.science_technology": "Science and Technology",
+        "gs.environment": "Environment and Ecology",
+        "gs.security_disaster": "Internal Security and Disaster Management",
+        "gs.ethics": "Ethics and Integrity",
+        "ifos.forestry": "Forestry",
+        "ifos.geology": "Geology",
+        "up.state_specific": "Uttar Pradesh Specific Studies",
+    }.get(root, "Unclassified")
+
 
 
 def _question_candidates(text: str) -> list[dict[str, Any]]:
@@ -196,12 +221,20 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         inserted = 0
         for item in candidates:
             try:
+                suggestions = suggest_topic_ids(item["question_text"], limit=5)
+                topic_ids = [entry["topic_id"] for entry in suggestions]
+                classification_confidence = suggestions[0]["confidence"] if suggestions else 0.0
+                subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unclassified"
+                classification_status = "auto_suggested" if topic_ids else "unclassified"
                 db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
                     question_type,answer_status,review_status,record_origin,created_at,page_number,
-                    extraction_confidence,source_excerpt,review_source)
-                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction')""",
+                    extraction_confidence,source_excerpt,review_source,topic_ids_json,tagging_status,
+                    subject,classification_confidence,classification_status)
+                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction',?,?,?,?,?)""",
                     (document_id,item["question_number"],item["question_text"],json.dumps(item["options"]),
-                     item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500]))
+                     item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500],
+                     json.dumps(topic_ids), "suggested" if topic_ids else "untagged", subject,
+                     classification_confidence, classification_status))
                 inserted += 1
             except sqlite3.IntegrityError:
                 continue
