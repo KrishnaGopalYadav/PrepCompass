@@ -12,6 +12,8 @@ def make_client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", str(tmp_path / "discovery.db"))
     main.initialise_database()
     ensure_resource_schema(main.DATABASE_PATH)
+    main.ensure_stage2_schema(main.DATABASE_PATH)
+    main.ensure_document_pipeline_schema(main.DATABASE_PATH)
     return TestClient(main.app)
 
 
@@ -107,3 +109,35 @@ def test_discovery_candidate_registry_is_idempotent(tmp_path):
     assert len(first) == len(second) == 1
     assert second[0]["discovery_count"] == 2
     assert list_discovered_pdf_links(database, "upsc-pyq-current")[0]["review_status"] == "pending_mapping"
+
+class AutoMappingResponse(FakeResponse):
+    async def aiter_bytes(self):
+        yield b"""
+          <a href="/uploads/2025/QP-CSP-25-GENERAL-STUDIES-PAPER-I.pdf">
+            Civil Services Preliminary Examination 2025 General Studies Paper I
+          </a>
+        """
+
+
+class AutoMappingClient(FakeAsyncClient):
+    def stream(self, *args, **kwargs):
+        return AutoMappingResponse()
+
+
+def test_discovery_automatically_maps_clear_exam_year_stage_and_paper_metadata(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    register(client)
+    monkeypatch.setattr(main.httpx, "AsyncClient", AutoMappingClient)
+
+    response = client.post("/api/resources/sources/upsc-pyq-current/discover-pdfs")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["auto_mapped"] == 2  # CSE and the shared IFoS screening paper
+    mappings = client.get("/api/resources/discovered-pdfs/mappings").json()["items"]
+    assert {item["exam_id"] for item in mappings} == {"upsc_cse", "upsc_ifos"}
+    assert all(item["cycle_year"] == 2025 for item in mappings)
+    assert all(item["stage"] == "preliminary" for item in mappings)
+    assert all(item["paper_code"] == "GS-I" for item in mappings)
+    assert all(item["review_status"] == "pending_review" for item in mappings)
+    assert all(item["rights_status"] == "permission_pending" for item in mappings)
+
