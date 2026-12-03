@@ -106,7 +106,7 @@ export const getSyllabusCatalog = (params: { exam_id?: string; cycle_year?: numb
   if (params.stage) query.set("stage", params.stage);
   return request<SyllabusCatalogResponse>(`/api/syllabus/catalog?${query.toString()}`);
 };
-export type OptionalSubjectResponse = {
+export type SyllabusCoverageResponse = {\n  target_year: number; overall_status: string; notice: string;\n  exams: Record<string, {\n    exam_name: string; target_year: number; target_cycle_source_available: boolean;\n    target_cycle_status: string; catalogue_status: string; source_count: number;\n    node_count: number; paper_count: number; topic_node_count: number;\n    cycles: { cycle_year: number; source_id: string; source_title: string; source_kind: string;\n      verification_status: string; document_url: string; landing_url: string;\n      node_count: number; paper_count: number; topic_node_count: number;\n      optional_node_count: number; notes: string }[];\n    papers: { source_id: string; cycle_year: number; stage: string; paper_code: string;\n      source_verification_status: string; node_count: number; topic_node_count: number; titles: string[] }[];\n    limitations: string[];\n  }>;\n};\nexport const getSyllabusCoverage = (targetYear = 2028) =>\n  request<SyllabusCoverageResponse>(`/api/syllabus/coverage?target_year=${targetYear}`);\n\nexport type OptionalSubjectResponse = {
   exam_id: string; required_count: number; options: { subject_code: string; subject_name: string }[];
   selected: string[]; prohibited_combinations: { subject_a: string; subject_b: string; reason: string }[];
 };
