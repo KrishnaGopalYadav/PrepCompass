@@ -51,15 +51,15 @@ class _LinkParser(HTMLParser):
         self.links = []
 
     def handle_starttag(self, tag, attrs):
-        if tag.lower() != "a":
-            return
         attributes = dict(attrs)
-        for key in ("href", "data-href", "data-url", "data-file-url"):
+        keys = ("href", "data-href", "data-url", "data-file-url") if tag.lower() == "a" else ("data-href", "data-url", "data-file-url")
+        for key in keys:
             value = attributes.get(key)
             if value:
                 self.links.append(value)
         onclick = attributes.get("onclick", "")
-        self.links.extend(re.findall(r"""["']([^"']+\.pdf(?:\?[^"']*)?)["']""", onclick, re.IGNORECASE))
+        if onclick:
+            self.links.extend(re.findall(r"""["']([^"']+\.pdf(?:\?[^"']*)?)["']""", onclick, re.IGNORECASE))
 
 
 def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
