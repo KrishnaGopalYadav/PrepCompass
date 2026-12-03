@@ -14,7 +14,7 @@ def _make_db(path):
         db.execute("""CREATE TABLE syllabus_nodes (
             node_id TEXT PRIMARY KEY, exam_id TEXT, source_id TEXT, stage TEXT,
             paper_code TEXT, title TEXT, node_type TEXT, source_locator TEXT,
-            sort_order INTEGER
+            sort_order INTEGER, taxonomy_topic_id TEXT
         )""")
         db.execute("""INSERT INTO syllabus_sources VALUES
             ('cse-2026','upsc_cse',2026,'CSE 2026 notice','UPSC',
