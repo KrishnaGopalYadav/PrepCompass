@@ -42,6 +42,8 @@ def test_coverage_report_distinguishes_prior_cycle_from_target_cycle(tmp_path):
     assert cse["target_cycle_status"] == "not_yet_registered"
     assert cse["node_count"] == 2
     assert cse["topic_node_count"] == 1
+    assert cse["subtopic_node_count"] == 0
+    assert cse["taxonomy_linked_node_count"] == 0
     assert cse["cycles"][0]["verification_status"] == "official_publisher"
     assert "not syllabus-completion percentages" in cse["limitations"][0]
 
