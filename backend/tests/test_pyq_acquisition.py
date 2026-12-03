@@ -3,6 +3,7 @@ import pytest
 from app.pyq_acquisition import (
     AcquisitionError,
     discover_pdf_links,
+    discover_pdf_link_details,
     validate_official_url,
 )
 
@@ -56,3 +57,16 @@ def test_pyq_source_catalog_uses_live_official_landing_pages(tmp_path):
     assert sources["upsc-pyq-current"]["landing_url"] == "https://www.upsc.gov.in/exam-documents/question-papers/"
     assert sources["upsc-pyq-archive"]["landing_url"] == "https://www.upsc.gov.in/archived-exam-documents/question-papers/"
     assert sources["uppsc-pyq"]["landing_url"] == "https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues"
+
+def test_discovery_retains_official_anchor_text_for_paper_classification():
+    records = discover_pdf_link_details(
+        "uppsc-pyq",
+        "https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues",
+        """<a href="/Upload_QuestionPaper/paper.pdf">
+        Combined State / Upper Subordinate Services (PCS) Examination-2025
+        Preliminary General Studies Paper-I</a>""",
+    )
+    assert len(records) == 1
+    assert records[0]["url"] == "https://uppsc.up.nic.in/Upload_QuestionPaper/paper.pdf"
+    assert "2025" in records[0]["label"]
+    assert "General Studies Paper-I" in records[0]["label"]
