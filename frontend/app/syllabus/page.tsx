@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, FileCheck2, Filter, Info, Loader2, Save, ShieldCheck } from "lucide-react";
-import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getExamReferenceCatalog, ExamPaperCoverageReport, OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
+import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getSyllabusCoverage, getExamReferenceCatalog, ExamPaperCoverageReport, SyllabusCoverageResponse, OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
 
 const exams = [
   { id: "upsc_cse", label: "UPSC CSE" },
@@ -21,6 +21,7 @@ export default function SyllabusPage() {
   const [stage, setStage] = useState("all");
   const [items, setItems] = useState<SyllabusNode[]>([]);
   const [paperCoverage, setPaperCoverage] = useState<ExamPaperCoverageReport["paper_coverage"]>([]);
+  const [syllabusCoverage, setSyllabusCoverage] = useState<SyllabusCoverageResponse | null>(null);
   const [coverageNotice, setCoverageNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -38,14 +39,16 @@ export default function SyllabusPage() {
   const load = useCallback(async () => {
     setCatalogLoading(true); setError(""); setSuccess("");
     try {
-      const [catalog, overview, references] = await Promise.all([
+      const [catalog, overview, references, coverage] = await Promise.all([
         getSyllabusCatalog({ exam_id: examId, stage: stage === "all" ? undefined : stage }),
         getPlannerOverview(),
         getExamReferenceCatalog(),
+        getSyllabusCoverage(2028),
       ]);
       setItems(catalog.items);
       setNotice(catalog.notice);
       setPaperCoverage(references.paper_coverage || []);
+      setSyllabusCoverage(coverage);
       setCoverageNotice(references.notice || "");
       const target = overview.exam_targets.some(t => t.exam_id === examId);
       setIsTarget(target);
@@ -109,6 +112,41 @@ export default function SyllabusPage() {
       </div>
 
       <div className="syllabus-alert"><AlertTriangle size={18}/><div><b>Historical source baseline — not yet a complete 2028 syllabus</b><p>{notice}</p></div></div>
+      {syllabusCoverage && (() => {
+        const coverage = syllabusCoverage.exams[examId];
+        if (!coverage) return null;
+        return <section className="pc-panel" style={{ margin: "16px 0" }}>
+          <div className="pc-settings-heading"><span className="pc-action-icon"><ShieldCheck size={18}/></span><div>
+            <h2>2028 syllabus source coverage</h2>
+            <p>Cycle-aware inventory for {coverage.exam_name}; counts describe registered outline records, not syllabus completion.</p>
+          </div></div>
+          <div className="pc-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", marginBottom: 12 }}>
+            <div className="pc-stat-card"><span>Source cycles</span><strong>{coverage.source_count}</strong></div>
+            <div className="pc-stat-card"><span>Represented papers</span><strong>{coverage.paper_count}</strong></div>
+            <div className="pc-stat-card"><span>Outline nodes</span><strong>{coverage.node_count}</strong></div>
+            <div className="pc-stat-card"><span>Topic nodes</span><strong>{coverage.topic_node_count}</strong></div>
+          </div>
+          <div className="pc-stat-note" style={{ marginBottom: 10 }}>
+            2028 source status: <b>{coverage.target_cycle_status.replaceAll("_"," ")}</b> · Catalogue status: {coverage.catalogue_status.replaceAll("_"," ")}
+          </div>
+          {coverage.cycles.map(cycle => <article key={cycle.source_id} style={{ borderTop: "1px solid var(--pc-line)", padding: "10px 0" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <b>{cycle.cycle_year} · {cycle.source_title}</b><span className="pc-status-pill">{cycle.verification_status.replaceAll("_"," ")}</span>
+            </div>
+            <p className="pc-stat-note">{cycle.paper_count} papers · {cycle.node_count} nodes · {cycle.topic_node_count} topic nodes · {cycle.optional_node_count} optional nodes</p>
+            <p className="pc-stat-note">{cycle.notes}</p>
+            <a className="pc-inline-link" href={cycle.document_url} target="_blank" rel="noreferrer">Open source document <ExternalLink size={13}/></a>
+          </article>)}
+          <details style={{ marginTop: 8 }}>
+            <summary style={{ cursor: "pointer" }}>View represented papers and audit limitations</summary>
+            <div style={{ paddingTop: 8 }}>
+              {coverage.papers.map((paper, index) => <p key={paper.source_id + paper.stage + paper.paper_code + index} className="pc-stat-note">{paper.cycle_year} · {paper.stage} · {paper.paper_code}: {paper.node_count} entries ({paper.topic_node_count} topic nodes)</p>)}
+              {coverage.limitations.map((item, index) => <p key={index} className="pc-stat-note">• {item}</p>)}
+            </div>
+          </details>
+          <p className="pc-stat-note" style={{ marginTop: 10 }}>{syllabusCoverage.notice}</p>
+        </section>;
+      })()}
       {(() => {
         const coverage = paperCoverage.find(item => item.exam_id === examId);
         if (!coverage) return null;

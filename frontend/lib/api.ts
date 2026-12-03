@@ -106,6 +106,24 @@ export const getSyllabusCatalog = (params: { exam_id?: string; cycle_year?: numb
   if (params.stage) query.set("stage", params.stage);
   return request<SyllabusCatalogResponse>(`/api/syllabus/catalog?${query.toString()}`);
 };
+export type SyllabusCoverageResponse = {
+  target_year: number; overall_status: string; notice: string;
+  exams: Record<string, {
+    exam_name: string; target_year: number; target_cycle_source_available: boolean;
+    target_cycle_status: string; catalogue_status: string; source_count: number;
+    node_count: number; paper_count: number; topic_node_count: number;
+    cycles: { cycle_year: number; source_id: string; source_title: string; source_kind: string;
+      verification_status: string; document_url: string; landing_url: string;
+      node_count: number; paper_count: number; topic_node_count: number;
+      optional_node_count: number; notes: string }[];
+    papers: { source_id: string; cycle_year: number; stage: string; paper_code: string;
+      source_verification_status: string; node_count: number; topic_node_count: number; titles: string[] }[];
+    limitations: string[];
+  }>;
+};
+export const getSyllabusCoverage = (targetYear = 2028) =>
+  request<SyllabusCoverageResponse>(`/api/syllabus/coverage?target_year=${targetYear}`);
+
 export type OptionalSubjectResponse = {
   exam_id: string; required_count: number; options: { subject_code: string; subject_name: string }[];
   selected: string[]; prohibited_combinations: { subject_a: string; subject_b: string; reason: string }[];
