@@ -27,7 +27,8 @@ from app.diagnostics_engine import (
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
-from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, validate_official_url, download_official_pdf
+from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, discover_pdf_link_details, validate_official_url, download_official_pdf
+from app.pyq_intelligence import infer_paper_metadata
 from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
@@ -1123,14 +1124,66 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
                         raise HTTPException(status_code=413, detail="Official landing page exceeded the 2 MB discovery limit")
                     chunks.append(chunk)
         html = b"".join(chunks).decode("utf-8", errors="replace")
-        links = discover_pdf_links(source_id, landing_url, html)
+        details = discover_pdf_link_details(source_id, landing_url, html)
+        links = [item["url"] for item in details]
         items = record_discovered_pdf_links(DATABASE_PATH, source_id, links)
+        auto_mapped = 0
+        for candidate in details:
+            metadata = infer_paper_metadata(source_id, candidate["url"], candidate["label"])
+            if not metadata or metadata["confidence"] < 0.78:
+                continue
+            for exam_id in metadata["exam_ids"]:
+                values = {
+                    "source_id": source_id, "exam_id": exam_id,
+                    "cycle_year": metadata["cycle_year"], "stage": metadata["stage"],
+                    "paper_code": metadata["paper_code"], "title": metadata["title"],
+                    "language": metadata["language"], "document_url": candidate["url"],
+                    "publisher": source["title"], "rights_status": "permission_pending",
+                }
+                try:
+                    document_id = create_document(DATABASE_PATH, values)
+                except sqlite3.IntegrityError:
+                    with db_connection() as connection:
+                        existing = connection.execute(
+                            """SELECT id FROM resource_documents WHERE source_id=? AND exam_id=?
+                               AND cycle_year=? AND stage=? AND paper_code=? AND document_url=?""",
+                            (source_id, exam_id, metadata["cycle_year"], metadata["stage"],
+                             metadata["paper_code"], candidate["url"]),
+                        ).fetchone()
+                    document_id = existing["id"] if existing else None
+                if not document_id:
+                    continue
+                with db_connection() as connection:
+                    already_mapped = connection.execute(
+                        "SELECT 1 FROM pyq_link_mappings WHERE document_id=?", (document_id,)
+                    ).fetchone()
+                    if already_mapped:
+                        continue
+                    connection.execute(
+                        """INSERT INTO pyq_link_mappings(source_id,document_url,document_id,user_id,exam_id,
+                           cycle_year,stage,paper_code,title,language,rights_status,review_status,reviewer_note,created_at)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_review',?,?)""",
+                        (source_id, candidate["url"], document_id, user["id"], exam_id,
+                         metadata["cycle_year"], metadata["stage"], metadata["paper_code"],
+                         metadata["title"], metadata["language"], "permission_pending",
+                         "Automatically inferred from the official PDF link label and URL; confirm identity before acquisition.",
+                         utc_now().isoformat()),
+                    )
+                    connection.execute(
+                        "UPDATE discovered_pdf_links SET review_status='auto_mapped_pending_review' WHERE source_id=? AND document_url=?",
+                        (source_id, candidate["url"]),
+                    )
+                    auto_mapped += 1
+        items = list_discovered_pdf_links(DATABASE_PATH, source_id=source_id)
+        unresolved = max(0, len(items) - len({item["document_url"] for item in details if infer_paper_metadata(source_id, item["url"], item["label"])}))
         return {
             "source_id": source_id,
             "discovered_this_check": len(links),
             "total_candidates": len(items),
+            "auto_mapped": auto_mapped,
+            "needs_metadata_review": unresolved,
             "items": items,
-            "notice": "Links are unclassified candidates. Review exam, year, stage, paper identity, language and rights before registration or download."
+            "notice": "PrepCompass automatically classifies links when the official label and URL identify exam, year, stage and paper. Every inferred mapping remains pending identity review; storage rights are not assumed."
         }
     except HTTPException:
         raise
