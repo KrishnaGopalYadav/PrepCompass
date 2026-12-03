@@ -110,4 +110,6 @@ def test_relevance_status_reports_per_exam_evidence_coverage(tmp_path):
     assert result["classifier_version"] == CLASSIFIER_VERSION
     assert result["exams"]["upsc_cse"]["syllabus_node_count"] == 2
     assert result["exams"]["upsc_cse"]["approved_pyq_question_count"] == 2
+    assert result["exams"]["upsc_cse"]["approved_topic_tagged_pyq_question_count"] == 2
+    assert result["exams"]["upsc_cse"]["registered_pyq_paper_count"] == 2
     assert result["exams"]["upsc_ifos"]["approved_pyq_question_count"] == 0
