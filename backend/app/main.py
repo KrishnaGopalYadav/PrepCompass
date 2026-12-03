@@ -25,7 +25,7 @@ from app.diagnostics_engine import (
     list_diagnostics,
     save_diagnostic,
 )
-from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog, syllabus_coverage_report
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
 from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, discover_pdf_link_details, validate_official_url, download_official_pdf
 from app.pyq_intelligence import infer_paper_metadata
@@ -528,6 +528,13 @@ def create_study_session(payload: StudySessionCreate, user=Depends(current_user)
             (session_id, user["id"]),
         ).fetchone()
     return dict(row)
+
+
+@app.get("/api/syllabus/coverage")
+def syllabus_coverage(target_year: int = 2028, user=Depends(current_user)):
+    if target_year < 2026 or target_year > 2035:
+        raise HTTPException(status_code=422, detail="Target year must be between 2026 and 2035")
+    return syllabus_coverage_report(DATABASE_PATH, target_year)
 
 
 @app.get("/api/syllabus/catalog")
