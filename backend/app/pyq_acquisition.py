@@ -70,7 +70,7 @@ def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
     # Official portals may place PDF URLs in Drupal accordion data or inline JSON.
     embedded = re.findall(
         r"""(?:(?:https?:)?//[^\s"'<>]+|/[^\s"'<>]*)\.pdf(?:\?[^\s"'<>]*)?""",
-        html,
+        html.replace(r"\\/", "/"),
         re.IGNORECASE,
     )
     raw_links = [*parser.links, *embedded]
