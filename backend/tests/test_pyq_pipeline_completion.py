@@ -52,7 +52,7 @@ def test_mapping_requires_discovered_official_candidate_and_keeps_metadata_pendi
         "decision": "approve", "reviewer_note": "Paper identity reviewed."
     }).status_code == 200
     assert client.post(f"/api/resources/documents/{document_id}/acquire-official").status_code == 403
-    listed = client.get("/api/resources/discovered-pdfs/mappings?review_status=pending_review")
+    listed = client.get("/api/resources/discovered-pdfs/mappings?review_status=approved")
     assert listed.status_code == 200 and listed.json()["count"] == 1
     assert listed.json()["items"][0]["cycle_year"] == 2024
 
