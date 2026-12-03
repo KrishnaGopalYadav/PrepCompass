@@ -63,18 +63,19 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
     if re.search(r"\b(cs(at)?|civil services aptitude test)\b", evidence):
         paper_code = "CSAT"
     else:
-        paper = re.search(r"(?:general studies|gs)\s*(?:paper\s*)?(i{1,3}|iv|1|2|3|4)\b", evidence)
-        if paper:
-            roman = paper.group(1).upper()
-            paper_code = "GS-" + ({"I":"I","II":"II","III":"III","IV":"IV","1":"I","2":"II","3":"III","4":"IV"}[roman])
-        elif re.search(r"\bessay\b", evidence):
-            paper_code = "ESSAY"
-        elif re.search(r"\bgeography\b", evidence):
-            paper_code = "GEOGRAPHY"
-        elif re.search(r"\bforestry\b", evidence):
-            paper_code = "FORESTRY"
-        elif re.search(r"\bgeology\b", evidence):
-            paper_code = "GEOLOGY"
+        optional = re.search(r"\b(forestry|geology|agriculture|mathematics|statistics|botany|zoology|chemistry|physics|agricultural engineering|civil engineering|mechanical engineering|electrical engineering|animal husbandry)\s+paper\s*(ii|i|2|1)\b", evidence)
+        if optional:
+            subject = re.sub(r"\s+", "-", optional.group(1)).upper()
+            paper_no = {"I":"I","II":"II","1":"I","2":"II"}[optional.group(2).upper()]
+            paper_code = f"{subject}-{paper_no}"
+        else:
+            paper = re.search(r"(?:general studies|gs)\s*(?:paper\s*)?(vi|iv|v|iii|ii|i|[1-6])\b", evidence)
+            if paper:
+                roman = paper.group(1).upper()
+                paper_code = "GS-" + ({"I":"I","II":"II","III":"III","IV":"IV","V":"V","VI":"VI",
+                                       "1":"I","2":"II","3":"III","4":"IV","5":"V","6":"VI"}[roman])
+            elif re.search(r"\bessay\b", evidence):
+                paper_code = "ESSAY"
 
     if not (exam_ids and year and stage and paper_code):
         return None
