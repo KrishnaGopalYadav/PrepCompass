@@ -41,8 +41,12 @@ def ensure_current_affairs_schema(path):
   cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_items)")}
   for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL"}.items():
    if n not in cols: db.execute(f"ALTER TABLE current_affairs_items ADD COLUMN {n} {d}")
-  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_exam_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,exam_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,PRIMARY KEY(item_id,exam_id))""")
+  db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_exam_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,exam_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,relevance_level TEXT NOT NULL DEFAULT 'medium',exam_note TEXT NOT NULL DEFAULT '',topic_ids_json TEXT NOT NULL DEFAULT '[]',PRIMARY KEY(item_id,exam_id))""")
+  exam_tag_cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_exam_tags)")}
+  for col,definition in {"relevance_level":"TEXT NOT NULL DEFAULT 'medium'","exam_note":"TEXT NOT NULL DEFAULT ''","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'"}.items():
+   if col not in exam_tag_cols: db.execute(f"ALTER TABLE current_affairs_exam_tags ADD COLUMN {col} {definition}")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_topic_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,topic_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,PRIMARY KEY(item_id,topic_id))""")
+  now=datetime.now(timezone.utc).isoformat()
   for item in db.execute("SELECT id,exam_ids_json,topic_ids_json,mapping_status,mapping_confidence FROM current_affairs_items").fetchall():
    try: exams=json.loads(item[1] or "[]"); topics=json.loads(item[2] or "[]")
    except (TypeError,ValueError): exams=[]; topics=[]
@@ -54,11 +58,14 @@ def ensure_current_affairs_schema(path):
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_user_item_state(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,is_saved INTEGER NOT NULL DEFAULT 0,is_read INTEGER NOT NULL DEFAULT 0,revision_status TEXT NOT NULL DEFAULT 'new',updated_at TEXT NOT NULL,PRIMARY KEY(user_id,item_id))""")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,job_type TEXT NOT NULL,status TEXT NOT NULL,started_at TEXT NOT NULL,finished_at TEXT,discovered_count INTEGER NOT NULL DEFAULT 0,new_item_count INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '')""")
 
-  now=datetime.now(timezone.utc).isoformat()
   for s in SOURCES:
    db.execute("""INSERT OR IGNORE INTO current_affairs_sources(source_key,name,publisher,source_type,base_url,feed_url,allowed_host,trust_tier,exam_ids_json,enabled,created_at,archive_url,archive_allowed_host) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",(s["source_key"],s["name"],s["publisher"],s["source_type"],s["base_url"],s["feed_url"],s["allowed_host"],s["trust_tier"],json.dumps(s["exam_ids"]),int(s["enabled"]),now,s.get("archive_url"),s.get("archive_allowed_host")))
    db.execute("UPDATE current_affairs_sources SET archive_url=?,archive_allowed_host=? WHERE source_key=?",(s.get("archive_url"),s.get("archive_allowed_host"),s["source_key"]))
   db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
+ with sqlite3.connect(path) as db:
+  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status IN ('unmapped','source_default') OR mapping_status IS NULL").fetchall()]
+ for item_id in pending_ids:
+  suggest_mapping(path,item_id)
 def _safe_url(url,host):
  p=urlparse(url); return p.scheme=="https" and p.hostname==host and not p.username and not p.password
 def _fetch(url):
