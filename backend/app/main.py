@@ -1037,6 +1037,12 @@ class MappingReviewInput(BaseModel):
     reviewer_note: str = Field(default="", max_length=1000)
 
 
+class PyqRightsInput(BaseModel):
+    rights_status: str = Field(pattern="^(link_only|licensed|public_domain|user_provided|permission_pending)$")
+    rights_confirmed: bool
+    reviewer_note: str = Field(min_length=10, max_length=1200)
+
+
 class QuestionInput(BaseModel):
     question_number: str = Field(min_length=1, max_length=30)
     question_text: str = Field(min_length=5, max_length=12000)
@@ -1154,6 +1160,8 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
                 if not document_id:
                     continue
                 with db_connection() as connection:
+                    connection.execute("UPDATE resource_documents SET created_by_user_id=COALESCE(created_by_user_id,?) WHERE id=?",
+                                       (user["id"], document_id))
                     already_mapped = connection.execute(
                         "SELECT 1 FROM pyq_link_mappings WHERE document_id=?", (document_id,)
                     ).fetchone()
@@ -1272,6 +1280,30 @@ def review_discovered_pyq_mapping(document_id: int, payload: MappingReviewInput,
         connection.execute("UPDATE discovered_pdf_links SET review_status=? WHERE source_id=? AND document_url=?",
                            (status,mapping["source_id"],mapping["document_url"]))
     return {"document_id":document_id,"mapping_status":status,"reviewer_note":payload.reviewer_note.strip()}
+
+
+@app.patch("/api/resources/documents/{document_id}/rights")
+def update_pyq_rights(document_id: int, payload: PyqRightsInput, user=Depends(current_user)):
+    """Record an explicit user assertion about the rights basis for a paper copy."""
+    if not payload.rights_confirmed:
+        raise HTTPException(status_code=422, detail="Confirm the stated rights basis before saving it")
+    with db_connection() as connection:
+        document = connection.execute(
+            "SELECT id FROM resource_documents WHERE id=? AND created_by_user_id=?",
+            (document_id, user["id"]),
+        ).fetchone()
+        mapping = connection.execute(
+            "SELECT 1 FROM pyq_link_mappings WHERE document_id=? AND user_id=?",
+            (document_id, user["id"]),
+        ).fetchone()
+        if not document or not mapping:
+            raise HTTPException(status_code=404, detail="PYQ paper mapping not found")
+        connection.execute("UPDATE resource_documents SET rights_status=? WHERE id=?",
+                           (payload.rights_status, document_id))
+        connection.execute("UPDATE pyq_link_mappings SET rights_status=?,reviewer_note=? WHERE document_id=? AND user_id=?",
+                           (payload.rights_status, payload.reviewer_note.strip(), document_id, user["id"]))
+    return {"document_id": document_id, "rights_status": payload.rights_status,
+            "notice": "Rights status is a user assertion, not legal advice or an independent licence verification."}
 
 
 @app.post("/api/resources/documents/{document_id}/acquire-official")
