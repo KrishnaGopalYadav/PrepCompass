@@ -293,3 +293,92 @@ def seed_syllabus_catalog(database_path: str) -> None:
                 (left, right, relation, rationale),
             )
         conn.commit()
+
+
+def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dict:
+    """Return an honest, cycle-aware audit of syllabus source and outline coverage.
+
+    Node counts describe what is currently represented in PrepCompass. They are
+    not percentages of an official syllabus: the catalogue does not yet contain
+    a complete, independently verified topic-by-topic transcription.
+    """
+    exam_labels = {
+        "upsc_cse": "UPSC Civil Services Examination",
+        "upsc_ifos": "UPSC Indian Forest Service",
+        "uppsc_pcs": "UPPSC Combined State / Upper Subordinate Services",
+        "uppsc_acf_rfo": "UPPSC Assistant Conservator of Forest / Range Forest Officer",
+    }
+    with sqlite3.connect(database_path) as conn:
+        conn.row_factory = sqlite3.Row
+        sources = [dict(row) for row in conn.execute(
+            """SELECT source_id, exam_id, cycle_year, title, issuing_body,
+                      document_url, landing_url, publication_date, source_kind,
+                      verification_status, notes
+               FROM syllabus_sources ORDER BY exam_id, cycle_year DESC"""
+        )]
+        nodes = [dict(row) for row in conn.execute(
+            """SELECT n.node_id, n.exam_id, n.source_id, n.stage, n.paper_code,
+                      n.title, n.node_type, n.source_locator, s.cycle_year,
+                      s.verification_status
+               FROM syllabus_nodes n JOIN syllabus_sources s ON s.source_id=n.source_id
+               ORDER BY n.exam_id, s.cycle_year DESC, n.stage, n.paper_code, n.sort_order"""
+        )]
+    by_exam = {}
+    for exam_id, exam_name in exam_labels.items():
+        exam_sources = [source for source in sources if source["exam_id"] == exam_id]
+        exam_nodes = [node for node in nodes if node["exam_id"] == exam_id]
+        cycles = []
+        for source in exam_sources:
+            source_nodes = [node for node in exam_nodes if node["source_id"] == source["source_id"]]
+            cycles.append({
+                "cycle_year": source["cycle_year"],
+                "source_id": source["source_id"],
+                "source_title": source["title"],
+                "source_kind": source["source_kind"],
+                "verification_status": source["verification_status"],
+                "document_url": source["document_url"],
+                "landing_url": source["landing_url"],
+                "node_count": len(source_nodes),
+                "paper_count": len({(node["stage"], node["paper_code"]) for node in source_nodes}),
+                "topic_node_count": sum(node["node_type"] == "topic" for node in source_nodes),
+                "optional_node_count": sum(node["node_type"] == "optional" for node in source_nodes),
+                "notes": source["notes"],
+            })
+        paper_map = {}
+        for node in exam_nodes:
+            key = (node["source_id"], node["cycle_year"], node["stage"], node["paper_code"])
+            paper_map.setdefault(key, {
+                "source_id": node["source_id"], "cycle_year": node["cycle_year"],
+                "stage": node["stage"], "paper_code": node["paper_code"],
+                "source_verification_status": node["verification_status"],
+                "node_count": 0, "topic_node_count": 0, "titles": [],
+            })
+            paper_map[key]["node_count"] += 1
+            paper_map[key]["topic_node_count"] += int(node["node_type"] == "topic")
+            paper_map[key]["titles"].append(node["title"])
+        has_target_source = any(source["cycle_year"] == target_year for source in exam_sources)
+        by_exam[exam_id] = {
+            "exam_name": exam_name,
+            "target_year": target_year,
+            "target_cycle_source_available": has_target_source,
+            "target_cycle_status": "source_registered" if has_target_source else "not_yet_registered",
+            "catalogue_status": "baseline_incomplete",
+            "source_count": len(exam_sources),
+            "node_count": len(exam_nodes),
+            "paper_count": len({(node["source_id"], node["stage"], node["paper_code"]) for node in exam_nodes}),
+            "topic_node_count": sum(node["node_type"] == "topic" for node in exam_nodes),
+            "cycles": cycles,
+            "papers": list(paper_map.values()),
+            "limitations": [
+                "Node and paper counts are inventory counts, not syllabus-completion percentages.",
+                "A source from an earlier cycle is not automatically valid for the target year.",
+                "UPPSC source copies mirrored outside the Commission domain require confirmation against the official portal.",
+                "The catalogue currently represents an outline; missing subtopics and optional-paper detail must not be assumed complete.",
+            ],
+        }
+    return {
+        "target_year": target_year,
+        "overall_status": "baseline_incomplete",
+        "exams": by_exam,
+        "notice": "This report audits registered sources and represented outline nodes. It does not claim full syllabus coverage or certify that a prior-cycle syllabus applies to the target year.",
+    }
