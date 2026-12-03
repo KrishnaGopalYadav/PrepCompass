@@ -45,3 +45,14 @@ def test_discovery_keeps_only_unique_official_pdf_links():
 def test_discovery_rejects_untrusted_landing_page():
     with pytest.raises(AcquisitionError):
         discover_pdf_links("upsc-pyq-current", "https://example.com/", "<a href='/paper.pdf'>")
+
+
+def test_pyq_source_catalog_uses_live_official_landing_pages(tmp_path):
+    from app.resource_catalog import ensure_resource_schema, list_sources
+
+    database = str(tmp_path / "sources.db")
+    ensure_resource_schema(database)
+    sources = {item["source_id"]: item for item in list_sources(database)}
+    assert sources["upsc-pyq-current"]["landing_url"] == "https://www.upsc.gov.in/exam-documents/question-papers/"
+    assert sources["upsc-pyq-archive"]["landing_url"] == "https://www.upsc.gov.in/archived-exam-documents/question-papers/"
+    assert sources["uppsc-pyq"]["landing_url"] == "https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues"
