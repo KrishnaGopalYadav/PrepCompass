@@ -295,7 +295,8 @@ def approved_items_for_period(path,start,end,exam_id,limit=80):
   db.row_factory=sqlite3.Row
   rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.exam_ids_json,i.topic_ids_json,
     s.name source_name,s.publisher,s.trust_tier,et.mapping_status exam_mapping_status,et.confidence exam_mapping_confidence,
-    et.relevance_level,et.exam_note,et.topic_ids_json exam_topic_ids_json
+    et.relevance_level,et.exam_note,et.topic_ids_json exam_topic_ids_json,et.relevance_score,et.evidence_json,
+    et.syllabus_node_ids_json,et.pyq_support_count,et.stage_relevance_json,et.classifier_version
     FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id
     JOIN current_affairs_exam_tags et ON et.item_id=i.id AND et.exam_id=?
     WHERE i.review_status='approved' AND date(COALESCE(i.published_at,i.discovered_at)) BETWEEN date(?) AND date(?)
@@ -308,6 +309,12 @@ def approved_items_for_period(path,start,end,exam_id,limit=80):
   item["topic_ids"]=json.loads(item.pop("exam_topic_ids_json") or "[]")
   item["exam_id"]=exam_id
   item["exam_relevance"]=item.pop("exam_note") or EXAM_NOTES[exam_id]
+  item["relevance_score"]=item.pop("relevance_score") or 0
+  item["relevance_evidence"]=json.loads(item.pop("evidence_json") or "{}")
+  item["syllabus_node_ids"]=json.loads(item.pop("syllabus_node_ids_json") or "[]")
+  item["pyq_support_count"]=item.pop("pyq_support_count") or 0
+  item["stage_relevance"]=json.loads(item.pop("stage_relevance_json") or "[]")
+  item["classifier_version"]=item.pop("classifier_version") or "legacy-v0"
   out.append(item)
  return out
 
