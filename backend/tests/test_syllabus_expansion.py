@@ -63,3 +63,22 @@ def test_csat_science_and_forestry_detail_is_present_and_taxonomy_linked():
     assert expected <= ids
     assert all(row[2] for row in EXPANSIONS)
     assert len(EXPANSIONS) >= 70
+
+
+def test_new_taxonomy_domains_are_crosswalked_to_shared_screening_exams():
+    import json
+    from pathlib import Path
+
+    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    taxonomy = json.loads(taxonomy_path.read_text(encoding="utf-8"))
+    domains = {domain["id"]: domain for domain in taxonomy["domains"]}
+    assert len(domains["gs.csat"]["subtopics"]) == 6
+    assert len(domains["gs.general_science"]["subtopics"]) == 7
+    for exam_id, stage in (
+        ("upsc_cse", "prelims"),
+        ("upsc_ifos", "prelims"),
+        ("uppsc_pcs", "prelims"),
+        ("uppsc_acf_rfo", "common_prelims"),
+    ):
+        assert "gs.csat" in taxonomy["exam_crosswalks"][exam_id][stage]
+        assert "gs.general_science" in taxonomy["exam_crosswalks"][exam_id][stage]
