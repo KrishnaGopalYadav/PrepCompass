@@ -4,7 +4,7 @@ import {useRouter} from "next/navigation";
 import {Check,ExternalLink,Newspaper,RefreshCw,ShieldCheck,X,Bookmark,BookOpen,FileText,Sparkles} from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {getCurrentUser,getCurrentAffairsSources,getCurrentAffairsItems,discoverCurrentAffairsSource,reviewCurrentAffairsItem,
- suggestCurrentAffairsMapping,confirmCurrentAffairsMapping,generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
+ generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
  updateCurrentAffairsState,getCurrentAffairsEdition,getCurrentAffairsRevision,getCurrentAffairsArchiveCoverage,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
 
 const EXAMS=[["upsc_cse","UPSC CSE"],["upsc_ifos","UPSC IFoS"],["uppsc_pcs","UPPCS PCS"],["uppsc_acf_rfo","UPPSC ACF/RFO"]];
@@ -18,22 +18,13 @@ export default function CurrentAffairsPage(){
  const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]),[revision,setRevision]=useState<any[]>([]),[archiveCoverage,setArchiveCoverage]=useState<any[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [exam,setExam]=useState("upsc_cse"),[kind,setKind]=useState("daily"),[start,setStart]=useState(today),[end,setEnd]=useState(today);
- const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null),[mapping,setMapping]=useState<{id:number;exam_ids:string[];topic_ids:string[]}|null>(null);
+ const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null);
  async function refresh(filters:{start_date?:string;end_date?:string;exam_id?:string}={start_date:filterStart,end_date:filterEnd,exam_id:filterExam}){
   const [s,p,a,e,j,v,c]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review",300,filters),getCurrentAffairsItems("approved",500,filters),getCurrentAffairsEditions(),getCurrentAffairsJobs(),getCurrentAffairsRevision(),getCurrentAffairsArchiveCoverage()]);
   setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);setRevision(v.items);setArchiveCoverage(c.sources||[]);
  }
  useEffect(()=>{getCurrentUser().then(async u=>{setUser(u);try{await refresh()}catch(e){setError(e instanceof Error?e.message:"Unable to load current affairs.")}}).catch(()=>router.replace("/login"))},[router]);
  async function act(fn:()=>Promise<any>,message?:string){setBusy(true);setError("");setNotice("");try{const result=await fn();await refresh();if(message)setNotice(message);return result}catch(e){setError(e instanceof Error?e.message:"Operation failed.");return null}finally{setBusy(false)}}
- async function mapItem(item:CurrentAffairsItem){
-  const result=await act(()=>suggestCurrentAffairsMapping(item.id));
-  if(result)setMapping({id:item.id,exam_ids:result.exam_ids||item.exam_ids||[],topic_ids:result.topic_ids||[]});
- }
- async function confirmMap(){
-  if(!mapping)return;
-  const result=await act(()=>confirmCurrentAffairsMapping(mapping.id,mapping.exam_ids,mapping.topic_ids),"Exam and topic mapping confirmed.");
-  if(result)setMapping(null);
- }
  async function generate(){
   const result=await act(()=>generateCurrentAffairsEdition({edition_type:kind,exam_id:exam,period_start:start,period_end:end}),"Cited edition generated and saved.");
   if(result)setActiveEdition(result);
@@ -41,7 +32,7 @@ export default function CurrentAffairsPage(){
  async function openEdition(id:number){const r=await act(()=>getCurrentAffairsEdition(id));if(r)setActiveEdition(r)}
  if(!user)return <main className="auth-loading">Loading current affairs…</main>;
  return <AppShell userName={user.display_name} title="Current affairs">
-  <div className="pc-page-heading"><div><div className="pc-kicker">STAGE 4 · CURRENT AFFAIRS INTELLIGENCE</div><h1>Current affairs</h1><p>Official-source discovery, editorial review, exam mapping, cited GS briefs and revision.</p></div></div>
+  <div className="pc-page-heading"><div><div className="pc-kicker">STAGE 4 · CURRENT AFFAIRS INTELLIGENCE</div><h1>Current affairs</h1><p>One verified source record, automatically linked to relevant exams with a different syllabus lens, explanation and practice focus for each.</p></div></div>
   <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",marginBottom:16}}>
    <div className="pc-stat-card"><span>Pending review</span><strong>{pending.length}</strong><small>Candidate items awaiting verification</small></div>
    <div className="pc-stat-card"><span>Approved records</span><strong>{approved.length}</strong><small>Eligible for mapping and briefs</small></div>
@@ -77,7 +68,6 @@ export default function CurrentAffairsPage(){
     {pending.length===0?<p className="pc-stat-note">No pending records. New items appear after feed polling.</p>:pending.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.published_at||"Date unavailable"}</p><p>{item.summary}</p><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Verify at publisher <ExternalLink size={13}/></a><div style={{display:"flex",gap:8,marginTop:10}}><button className="pc-primary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"approved"),"Item approved.")}><Check size={13}/> Approve</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"rejected"))}><X size={13}/> Reject</button></div></article>)}
    </section>
   </div>
-  {mapping&&<section className="pc-panel" style={{marginTop:16}}><h2>Confirm exam and syllabus mapping</h2><p className="pc-stat-note">Suggestions are rule-based; check the story and correct these values before confirming.</p><label className="pc-field-label">Exams (comma-separated IDs)<input className="pc-input" value={mapping.exam_ids.join(",")} onChange={e=>setMapping({...mapping,exam_ids:e.target.value.split(",").map(x=>x.trim()).filter(Boolean)})}/></label><label className="pc-field-label">Topic IDs (comma-separated)<input className="pc-input" value={mapping.topic_ids.join(",")} onChange={e=>setMapping({...mapping,topic_ids:e.target.value.split(",").map(x=>x.trim()).filter(Boolean)})}/></label><button className="pc-primary" disabled={busy} onClick={confirmMap}>Confirm mapping</button></section>}
   <section className="pc-panel" style={{marginTop:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><BookOpen size={19}/></span><div><h2>Approved current affairs</h2><p>Filter the source archive by publication date and target examination.</p></div></div>
    <div className="pc-filter-row">
