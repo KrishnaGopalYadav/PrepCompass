@@ -43,7 +43,7 @@ export default function CurrentAffairsPage(){
   <section className="pc-panel" style={{marginBottom:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><BookOpen size={19}/></span><div><h2>Syllabus + PYQ relevance engine</h2><p>{relevanceStatus?.method||"Loading classifier coverage…"}</p></div></div>
    <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",marginTop:12}}>
-    {EXAMS.map(([id,label])=>{const coverage=relevanceStatus?.exams[id];return <div key={id} className="pc-stat-card"><span>{label}</span><strong>{coverage?.approved_pyq_question_count??"—"}</strong><small>{coverage?.syllabus_node_count??0} syllabus nodes · {coverage?.indexed_pyq_paper_count??0} indexed papers</small></div>})}
+    {EXAMS.map(([id,label])=>{const coverage=relevanceStatus?.exams[id];return <div key={id} className="pc-stat-card"><span>{label}</span><strong>{coverage?.approved_topic_tagged_pyq_question_count??"—"}</strong><small>Topic-tagged approved PYQs · {coverage?.approved_pyq_question_count??0} approved total · {coverage?.registered_pyq_paper_count??0} registered papers</small></div>})}
    </div>
    <p className="pc-stat-note" style={{marginTop:10}}>Only approved and topic-tagged PYQs contribute learning evidence. Historical frequency is descriptive, not a forecast. Unreviewed questions and unverified syllabus cycles are excluded from the evidence score.</p>
   </section>
