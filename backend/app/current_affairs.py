@@ -63,9 +63,18 @@ def ensure_current_affairs_schema(path):
    db.execute("UPDATE current_affairs_sources SET archive_url=?,archive_allowed_host=? WHERE source_key=?",(s.get("archive_url"),s.get("archive_allowed_host"),s["source_key"]))
   db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
  with sqlite3.connect(path) as db:
-  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status IN ('unmapped','source_default') OR mapping_status IS NULL").fetchall()]
+  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL").fetchall()]
  for item_id in pending_ids:
   suggest_mapping(path,item_id)
+ with sqlite3.connect(path) as db:
+  confirmed=db.execute("SELECT id,exam_ids_json,topic_ids_json FROM current_affairs_items WHERE mapping_status='confirmed'").fetchall()
+  for item in confirmed:
+   try: exams=json.loads(item[1] or "[]"); topics=json.loads(item[2] or "[]")
+   except (TypeError,ValueError): exams=[]; topics=[]
+   for exam in exams:
+    if exam in EXAM_NOTES:
+     db.execute("UPDATE current_affairs_exam_tags SET exam_note=?,topic_ids_json=? WHERE item_id=? AND exam_id=?",
+      (EXAM_NOTES[exam],json.dumps(topics),item[0],exam))
 def _safe_url(url,host):
  p=urlparse(url); return p.scheme=="https" and p.hostname==host and not p.username and not p.password
 def _fetch(url):
