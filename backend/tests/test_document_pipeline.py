@@ -180,3 +180,7 @@ def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypa
     assert item["review_status"] == "pending_review"
     assert item["page_number"] == 1
     assert item["extraction_confidence"] < 1
+    assert item["subject"] == "Polity and Governance"
+    assert "gs.polity_governance.constitution" in item["topic_ids"]
+    assert item["classification_status"] == "auto_suggested"
+    assert item["classification_confidence"] > 0
