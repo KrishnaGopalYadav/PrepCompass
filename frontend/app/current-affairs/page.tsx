@@ -40,6 +40,14 @@ export default function CurrentAffairsPage(){
    <div className="pc-stat-card"><span>Source feeds</span><strong>{sources.filter(s=>s.enabled&&s.has_feed).length}</strong><small>Configured for automated polling</small></div>
   </div>
   <section className="pc-panel" style={{marginBottom:16}}>
+   <div className="pc-kicker">EXAM-SPECIFIC CURRENT AFFAIRS</div>
+   <p className="pc-stat-note">A single verified story can appear in multiple exam sections. Each section receives its own syllabus topics, relevance notes and generated practice material.</p>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
+    <button className={!filterExam?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam("");refresh({start_date:filterStart,end_date:filterEnd,exam_id:""}).catch(e=>setError(e instanceof Error?e.message:"Unable to load all exams."))}}>All exams</button>
+    {EXAMS.map(([id,label])=><button key={id} className={filterExam===id?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam(id);refresh({start_date:filterStart,end_date:filterEnd,exam_id:id}).catch(e=>setError(e instanceof Error?e.message:"Unable to load exam section."))}}>{label}</button>)}
+   </div>
+  </section>
+  <section className="pc-panel" style={{marginBottom:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited GS edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
    <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",alignItems:"end"}}>
     <label className="pc-field-label">Edition type<select className="pc-input" value={kind} onChange={e=>{const v=e.target.value;setKind(v);if(v==="daily"){setStart(today);setEnd(today)}else if(v==="weekly"){const from=new Date();from.setDate(from.getDate()-6);setStart(localDateString(from));setEnd(today)}else{const now=new Date();setStart(localDateString(new Date(now.getFullYear(),now.getMonth(),1)));setEnd(today)}}}><option value="daily">Daily brief</option><option value="weekly">Weekly magazine</option><option value="monthly">Monthly magazine</option></select></label>
