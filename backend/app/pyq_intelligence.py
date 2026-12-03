@@ -80,8 +80,8 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
     if not (exam_ids and year and stage and paper_code):
         return None
 
-    if source_id.startswith("upsc") and stage == "preliminary" and paper_code in {"GS-I", "CSAT"} and exam_ids == ["upsc_cse"]:
-        exam_ids = ["upsc_cse", "upsc_ifos"]
+    # UPSC CSE Prelims is also the IFoS screening paper. Store one canonical
+    # paper identity here; avoid duplicate per-user mappings for the same URL.
 
     raw_title = re.sub(r"\s+", " ", link_text).strip(" -|\t\r\n")
     if len(raw_title) < 3:
