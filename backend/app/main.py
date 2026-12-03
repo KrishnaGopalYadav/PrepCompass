@@ -1022,6 +1022,15 @@ class DiscoveredPdfMappingInput(BaseModel):
     rights_status: str = Field(default="permission_pending", pattern="^(link_only|licensed|public_domain|user_provided|permission_pending)$")
 
 
+class PyqDocumentVerificationInput(BaseModel):
+    identity_confirmed: bool
+    page_count_confirmed: bool
+    completeness_confirmed: bool
+    source_authority_confirmed: bool
+    rights_confirmed: bool
+    reviewer_note: str = Field(min_length=10, max_length=1200)
+
+
 class MappingReviewInput(BaseModel):
     decision: str = Field(pattern="^(approve|reject|needs_changes)$")
     reviewer_note: str = Field(default="", max_length=1000)
@@ -1246,11 +1255,49 @@ def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+@app.post("/api/resources/documents/{document_id}/verify")
+def verify_pyq_document(document_id: int, payload: PyqDocumentVerificationInput, user=Depends(current_user)):
+    """Record a human paper-level completeness and provenance review."""
+    checklist = payload.model_dump(exclude={"reviewer_note"})
+    if not all(checklist.values()):
+        raise HTTPException(status_code=422, detail="Every verification checklist item must be explicitly confirmed")
+    with db_connection() as connection:
+        document = connection.execute("SELECT * FROM resource_documents WHERE id=? AND created_by_user_id=?",
+                                      (document_id,user["id"])).fetchone()
+    if not document or not document["storage_path"] or not document["document_hash"] or not document["page_count"]:
+        raise HTTPException(status_code=409, detail="Acquire or upload the PDF and complete extraction before paper verification")
+    if document["rights_status"] not in {"licensed","public_domain","user_provided"}:
+        raise HTTPException(status_code=403, detail="Paper verification requires a confirmed storage-rights status")
+    try:
+        validate_official_url(document["source_id"],document["document_url"])
+    except AcquisitionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    with db_connection() as connection:
+        connection.execute("""INSERT INTO pyq_document_reviews(document_id,user_id,checklist_json,reviewer_note,reviewed_at)
+            VALUES(?,?,?,?,?)""",(document_id,user["id"],_json.dumps(checklist),payload.reviewer_note.strip(),utc_now().isoformat()))
+        connection.execute("UPDATE resource_documents SET verification_status='verified' WHERE id=?",(document_id,))
+    return {"document_id":document_id,"verification_status":"verified","checklist":checklist,
+            "notice":"Verified means the reviewer confirmed identity, pages, completeness, source authority and storage rights. It is not an independent certification by UPSC or UPPSC."}
+
+
+@app.get("/api/resources/documents/{document_id}/verification-history")
+def pyq_document_verification_history(document_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        document = connection.execute("SELECT id FROM resource_documents WHERE id=? AND created_by_user_id=?",
+                                      (document_id,user["id"])).fetchone()
+        if not document:
+            raise HTTPException(status_code=404, detail="PYQ document not found")
+        rows = connection.execute("SELECT checklist_json,reviewer_note,reviewed_at FROM pyq_document_reviews WHERE document_id=? ORDER BY id DESC",
+                                  (document_id,)).fetchall()
+    return {"items":[{"checklist":_json.loads(row["checklist_json"]),"reviewer_note":row["reviewer_note"],
+                      "reviewed_at":row["reviewed_at"]} for row in rows]}
+
+
 @app.get("/api/resources/pyq-coverage-matrix")
 def pyq_coverage_matrix(user=Depends(current_user)):
     with db_connection() as connection:
-        rows = connection.execute("""SELECT d.exam_id,d.cycle_year,d.stage,d.paper_code,d.title,
-            d.verification_status,d.extraction_status,d.rights_status,
+        rows = connection.execute("""SELECT d.id,d.exam_id,d.cycle_year,d.stage,d.paper_code,d.title,
+            d.verification_status,d.extraction_status,d.rights_status,d.page_count,d.file_size,
             COUNT(q.id) AS extracted_questions,
             SUM(CASE WHEN q.review_status='approved' THEN 1 ELSE 0 END) AS approved_questions
             FROM resource_documents d LEFT JOIN pyq_questions q ON q.document_id=d.id
