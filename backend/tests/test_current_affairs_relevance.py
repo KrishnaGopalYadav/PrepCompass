@@ -67,7 +67,8 @@ def test_classifier_uses_official_syllabus_nodes_and_approved_pyq_evidence(tmp_p
     assert result["classifier_version"] == CLASSIFIER_VERSION
     assert {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"} <= set(result["exam_ids"])
     ifos = result["exam_contexts"]["upsc_ifos"]
-    biodiversity = next(x for x in ifos["evidence"]["topics"] if x["topic_id"] == "gs.environment.biodiversity")
+    cse = result["exam_contexts"]["upsc_cse"]
+    biodiversity = next(x for x in cse["evidence"]["topics"] if x["topic_id"] == "gs.environment.biodiversity")
     assert biodiversity["pyq_support_count"] == 2
     assert biodiversity["pyq_year_counts"] == {2024: 1, 2025: 1}
     assert "ifos-pre-gs1" in ifos["syllabus_node_ids"]
