@@ -59,6 +59,9 @@ def test_catalog_is_authenticated_source_linked_and_cycle_scoped(tmp_path, monke
     assert ancient["node_type"] == "subtopic"
     assert any(resource["source_id"] == "ncert-textbooks" for resource in ancient["resources"])
     assert data["resource_mapping_status"] == "curated_partial"
+    coverage = client.get("/api/syllabus/coverage?target_year=2028").json()["exams"]["upsc_cse"]
+    assert coverage["subtopic_node_count"] >= 35
+    assert coverage["taxonomy_linked_node_count"] >= 35
     assert client.get("/api/syllabus/catalog?stage=invalid").status_code == 422
 
 
