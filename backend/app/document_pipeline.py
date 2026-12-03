@@ -333,7 +333,9 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 topic_ids = classification["topic_ids"]
                 classification_confidence = classification["confidence"]
                 subject = classification["subject"]
-                classification_status = classification["mapping_status"]
+                # Preserve the persisted status vocabulary consumed by existing review screens.
+                # The richer mapping_status remains available from classify_question().
+                classification_status = "auto_suggested" if topic_ids else "unclassified"
                 db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
                     question_type,answer_status,review_status,record_origin,created_at,page_number,
                     extraction_confidence,source_excerpt,review_source,topic_ids_json,tagging_status,
