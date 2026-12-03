@@ -107,8 +107,18 @@ def list_sources(path):
 def list_items(path,status="pending_review",limit=50,start_date=None,end_date=None,exam_id=None):
  with sqlite3.connect(path) as db:
   db.row_factory=sqlite3.Row
-  rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.discovered_at,i.review_status,i.review_note,s.name source_name,s.publisher,s.trust_tier,s.exam_ids_json,i.exam_ids_json AS mapped_exam_ids_json,i.topic_ids_json,i.mapping_status,i.mapping_confidence FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE (?='all' OR i.review_status=?) AND (CAST(? AS TEXT) IS NULL OR date(COALESCE(i.published_at,i.discovered_at))>=date(?)) AND (CAST(? AS TEXT) IS NULL OR date(COALESCE(i.published_at,i.discovered_at))<=date(?)) AND (CAST(? AS TEXT) IS NULL OR i.exam_ids_json LIKE ?) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(status,status,start_date,start_date,end_date,end_date,exam_id,("%"+exam_id+"%") if exam_id else None,max(1,min(limit,500)))).fetchall()
- return [{**dict(r),"exam_ids":json.loads(r["mapped_exam_ids_json"] or r["exam_ids_json"]),"topic_ids":json.loads(r["topic_ids_json"] or "[]")} for r in rows]
+  rows=db.execute("""SELECT i.id,i.title,i.summary,i.canonical_url,i.published_at,i.discovered_at,i.review_status,i.review_note,s.name source_name,s.publisher,s.trust_tier,i.exam_ids_json AS mapped_exam_ids_json,i.topic_ids_json,i.mapping_status,i.mapping_confidence FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE (?='all' OR i.review_status=?) AND (CAST(? AS TEXT) IS NULL OR date(COALESCE(i.published_at,i.discovered_at))>=date(?)) AND (CAST(? AS TEXT) IS NULL OR date(COALESCE(i.published_at,i.discovered_at))<=date(?)) AND (CAST(? AS TEXT) IS NULL OR EXISTS(SELECT 1 FROM current_affairs_exam_tags et WHERE et.item_id=i.id AND et.exam_id=?)) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC LIMIT ?""",(status,status,start_date,start_date,end_date,end_date,exam_id,exam_id,max(1,min(limit,500)))).fetchall()
+  output=[]
+  for row in rows:
+   item=dict(row)
+   tags=db.execute("SELECT exam_id,mapping_status,confidence,relevance_level,exam_note,topic_ids_json FROM current_affairs_exam_tags WHERE item_id=? ORDER BY exam_id",(item["id"],)).fetchall()
+   item["exam_mappings"]=[{"exam_id":tag[0],"mapping_status":tag[1],"confidence":tag[2],"relevance_level":tag[3],"exam_note":tag[4],"topic_ids":json.loads(tag[5] or "[]")} for tag in tags]
+   selected=next((tag for tag in item["exam_mappings"] if tag["exam_id"]==exam_id),None) if exam_id else None
+   item["exam_ids"]=[tag["exam_id"] for tag in item["exam_mappings"]]
+   item["topic_ids"]=selected["topic_ids"] if selected else json.loads(item["topic_ids_json"] or "[]")
+   item["exam_relevance"]=selected["exam_note"] if selected else ""
+   output.append(item)
+ return output
 def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
  now=datetime.now(timezone.utc).isoformat()
  with sqlite3.connect(path) as db:
