@@ -55,6 +55,15 @@ def ensure_document_pipeline_schema(database_path: str) -> None:
             version_number INTEGER NOT NULL, status TEXT NOT NULL, source_url TEXT NOT NULL, publisher TEXT NOT NULL,
             answers_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
             created_by_user_id INTEGER, UNIQUE(document_id,version_number))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS pyq_document_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id INTEGER NOT NULL REFERENCES resource_documents(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            checklist_json TEXT NOT NULL,
+            reviewer_note TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_pyq_document_reviews_doc ON pyq_document_reviews(document_id,reviewed_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_document_pages_doc ON document_pages(document_id,page_number)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_answer_key_doc ON answer_key_versions(document_id,version_number)")
         db.commit()
