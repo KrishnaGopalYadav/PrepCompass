@@ -1511,12 +1511,12 @@ def list_resource_documents(exam_id: Optional[str] = None, stage: Optional[str] 
 @app.post("/api/resources/documents/{document_id}/questions", status_code=201)
 def create_pyq_question(document_id: int, payload: QuestionInput, user=Depends(current_user)):
     with db_connection() as connection:
-        doc = connection.execute("SELECT id,created_by_user_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        doc = connection.execute("SELECT id,created_by_user_id,exam_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
     if not doc or doc["created_by_user_id"] not in (None, user["id"]):
         raise HTTPException(status_code=404, detail="Paper record not found")
     if payload.question_type != "mcq" and payload.answer is not None:
         raise HTTPException(status_code=422, detail="Automatic answer scoring is only supported for MCQ records")
-    topic_ids = payload.topic_ids or [item["topic_id"] for item in suggest_topic_ids(payload.question_text)]
+    topic_ids = payload.topic_ids or [item["topic_id"] for item in suggest_topic_ids(payload.question_text, exam_id=doc["exam_id"])]
     try:
         validate_topic_ids(topic_ids)
     except ValueError as exc:
