@@ -142,7 +142,7 @@ export default function PyqLibraryPage() {
         <div style={{minWidth:0,flex:1}}><b>{m.title}</b><div className="pc-stat-note">{m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code} · rights: {m.rights_status}</div><small style={{wordBreak:"break-all"}}>{m.document_url}</small></div>
         <span className="pc-count">{m.review_status}</span>
         {m.review_status==="pending_review" && <><button className="pc-secondary" disabled={busy} onClick={()=>review(m.document_id,"reject")}>Reject</button><button className="pc-primary" disabled={busy} onClick={()=>review(m.document_id,"approve")}><Check size={14}/> Approve</button></>}
-        {m.review_status==="approved" && <button className="pc-primary" disabled={busy || !["licensed","public_domain","user_provided"].includes(m.rights_status)} onClick={()=>acquire(m)}><Download size={14}/> Acquire & extract</button>}
+        {m.review_status==="approved" && <button className="pc-primary" disabled={busy || !["licensed","public_domain"].includes(m.rights_status)} onClick={()=>acquire(m)}><Download size={14}/> Acquire & extract</button>}
       </div>) : <div className="pc-empty"><p>No paper mappings yet. Map a discovered link to begin review.</p></div>}
       <div className="pc-form-actions"><button className="pc-secondary" onClick={()=>router.push("/pyq-review")}><Check size={14}/> Open question review queue</button></div>
     </section>
