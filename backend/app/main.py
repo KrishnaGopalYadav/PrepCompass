@@ -1205,8 +1205,8 @@ def review_discovered_pyq_mapping(document_id: int, payload: MappingReviewInput,
                                      (document_id,user["id"])).fetchone()
         if not mapping:
             raise HTTPException(status_code=404, detail="PYQ mapping not found")
-        connection.execute("UPDATE pyq_link_mappings SET review_status=? WHERE document_id=? AND user_id=?",
-                           (status,document_id,user["id"]))
+        connection.execute("UPDATE pyq_link_mappings SET review_status=?,reviewer_note=?,reviewed_at=? WHERE document_id=? AND user_id=?",
+                           (status,payload.reviewer_note.strip(),utc_now().isoformat(),document_id,user["id"]))
         connection.execute("UPDATE discovered_pdf_links SET review_status=? WHERE source_id=? AND document_url=?",
                            (status,mapping["source_id"],mapping["document_url"]))
     return {"document_id":document_id,"mapping_status":status,"reviewer_note":payload.reviewer_note.strip()}
@@ -1230,6 +1230,9 @@ def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
         validate_official_url(document["source_id"], document["document_url"])
         acquired = download_official_pdf(document["source_id"], document["document_url"])
         result = ingest_pdf(DATABASE_PATH, document_id, user["id"], f"pyq-{document_id}.pdf", acquired["bytes"])
+        source_check_record(DATABASE_PATH, document["source_id"], 200, acquired["final_url"],
+                            acquired["content_type"], acquired["content_length"], acquired["sha256"],
+                            "downloaded_unreviewed", "PDF bytes verified; paper completeness and rights remain subject to review.")
         with db_connection() as connection:
             connection.execute("UPDATE resource_documents SET content_hash=?,verification_status='downloaded_unreviewed' WHERE id=?",
                                (acquired["sha256"],document_id))
