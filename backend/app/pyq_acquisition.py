@@ -6,6 +6,8 @@ rights policy: callers must explicitly approve storage rights before persisting 
 from __future__ import annotations
 
 import hashlib
+from html import unescape as html_unescape
+import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
@@ -49,11 +51,15 @@ class _LinkParser(HTMLParser):
         self.links = []
 
     def handle_starttag(self, tag, attrs):
-        if tag.lower() != "a":
-            return
-        href = dict(attrs).get("href")
-        if href:
-            self.links.append(href)
+        attributes = dict(attrs)
+        keys = ("href", "data-href", "data-url", "data-file-url") if tag.lower() == "a" else ("data-href", "data-url", "data-file-url")
+        for key in keys:
+            value = attributes.get(key)
+            if value:
+                self.links.append(value)
+        onclick = attributes.get("onclick", "")
+        if onclick:
+            self.links.extend(re.findall(r"""["']([^"']+\.pdf(?:\?[^"']*)?)["']""", onclick, re.IGNORECASE))
 
 
 def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
@@ -61,10 +67,17 @@ def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
     validate_official_url(source_id, page_url)
     parser = _LinkParser()
     parser.feed(html)
+    # Official portals may place PDF URLs in Drupal accordion data or inline JSON.
+    embedded = re.findall(
+        r"""(?:(?:https?:)?//[^\s"'<>]+|/[^\s"'<>]*)\.pdf(?:\?[^\s"'<>]*)?""",
+        html.replace(r"\\/", "/"),
+        re.IGNORECASE,
+    )
+    raw_links = [*parser.links, *embedded]
     found = []
     seen = set()
-    for href in parser.links:
-        candidate = urljoin(page_url, href.strip())
+    for href in raw_links:
+        candidate = urljoin(page_url, html_unescape(href.strip()).replace(r"\/", "/"))
         if not candidate.lower().split("?", 1)[0].endswith(".pdf"):
             continue
         try:

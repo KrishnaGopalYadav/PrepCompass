@@ -128,7 +128,9 @@ export default function PyqLibraryPage() {
       <div className="pc-section-head"><div><div className="pc-kicker">STEP 1</div><h2 className="pc-section-title">Discover official PDF links</h2></div><ShieldCheck size={22}/></div>
       <p className="pc-stat-note">Automated discovery is restricted to registered UPSC and UPPSC hosts. It records links only; it does not guess exam, year or paper metadata.</p>
       <div className="pc-grid">
-        <label className="pc-form">OFFICIAL SOURCE<select value={sourceId} onChange={e=>setSourceId(e.target.value)}>{sources.map(s=><option key={s.source_id} value={s.source_id}>{s.title}</option>)}</select></label>
+        <label className="pc-form">OFFICIAL SOURCE<select value={sourceId} onChange={e=>setSourceId(e.target.value)}>{sources.map(s=><option key={s.source_id} value={s.source_id}>{s.title}</option>)}</select>
+          {sources.find(s=>s.source_id===sourceId)?.landing_url && <a href={sources.find(s=>s.source_id===sourceId)!.landing_url} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:8}}>Open official source listing ↗</a>}
+        </label>
         <div className="pc-form-actions" style={{alignItems:"end"}}><button className="pc-primary" disabled={busy} onClick={discover}><FileSearch size={15}/> Discover PDFs</button></div>
       </div>
       <div className="pc-review-source"><span>Registered sources: {sources.length}</span><span>Discovered candidates: {links.length}</span></div>
