@@ -93,6 +93,9 @@ export type SyllabusNode = {
   source_id: string; cycle_year: number; source_title: string; issuing_body: string;
   document_url: string; landing_url: string; publication_date: string;
   verification_status: string; source_notes: string;
+  resources: { node_id: string; topic_id: string; relevance: "low" | "medium" | "high";
+    rationale: string; source_id: string; title: string; source_type: string;
+    canonical_url: string; landing_url: string; authority_level: string }[];
 };
 export type SyllabusCatalogResponse = {
   items: SyllabusNode[];
