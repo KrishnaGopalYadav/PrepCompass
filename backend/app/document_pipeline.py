@@ -173,6 +173,58 @@ def suggest_topic_ids(question_text: str, limit: int = 5, exam_id: str | None = 
 
 
 
+
+def classify_question(question_text: str, exam_id: str | None = None, *,
+                      stage: str | None = None, paper_code: str | None = None,
+                      cycle_year: int | None = None) -> dict:
+    """Combine question text with available paper context; retain review provenance.
+
+    A high score means a strong *suggestion*, never an approved or verified tag.
+    Missing paper context is explicitly represented rather than guessed.
+    """
+    suggestions = suggest_topic_ids(question_text, limit=8, exam_id=exam_id)
+    code = re.sub(r"[^A-Z0-9]+", "-", (paper_code or "").upper()).strip("-")
+    subject_hint = None
+    if code.startswith(("GEOLOGY", "GEO-")):
+        subject_hint = "Geology"
+    elif code.startswith("FORESTRY"):
+        subject_hint = "Forestry"
+    elif code.startswith(("AGRICULTURE", "AGRI-")):
+        subject_hint = "Agriculture"
+    elif code.startswith(("BOTANY", "ZOOLOGY", "CHEMISTRY", "PHYSICS", "MATHEMATICS", "STATISTICS")):
+        subject_hint = code.split("-")[0].title()
+
+    if subject_hint == "Geology":
+        suggestions = [item for item in suggestions if item["topic_id"].startswith("ifos.geology.")]
+    elif subject_hint == "Forestry":
+        suggestions = [item for item in suggestions if item["topic_id"].startswith("ifos.forestry.")]
+    elif code.startswith(("GS-", "GENERAL-")):
+        suggestions = [item for item in suggestions
+                       if not item["topic_id"].startswith(("ifos.geology.", "ifos.forestry."))]
+
+    for item in suggestions:
+        context_match = bool(subject_hint and subject_for_topic(item["topic_id"]).lower() == subject_hint.lower())
+        item["context_match"] = context_match
+        item["confidence"] = round(min(0.98, item["confidence"] + (0.08 if context_match else 0.0)), 2)
+
+    suggestions.sort(key=lambda item: (item["confidence"], item["context_match"]), reverse=True)
+    confidence = suggestions[0]["confidence"] if suggestions else 0.0
+    status = ("auto_mapped_pending_review" if confidence >= 0.70 else
+              "suggested_pending_review" if suggestions else "unmapped")
+    subject = subject_hint or (subject_for_topic(suggestions[0]["topic_id"]) if suggestions else "Unclassified")
+    return {
+        "exam_id": exam_id, "cycle_year": cycle_year, "stage": stage,
+        "paper_code": code or None, "subject": subject,
+        "topic_ids": [item["topic_id"] for item in suggestions[:5]],
+        "suggestions": suggestions[:5], "confidence": confidence,
+        "mapping_status": status,
+        "review_required": True,
+        "context_dimensions": [name for name, value in (
+            ("exam_id", exam_id), ("cycle_year", cycle_year), ("stage", stage), ("paper_code", code)
+        ) if value is not None],
+    }
+
+
 def subject_for_topic(topic_id: str) -> str:
     """Map stable taxonomy roots to readable subject labels."""
     root = ".".join(topic_id.split(".")[:2]) if topic_id.startswith(("gs.", "ifos.")) else topic_id
@@ -277,11 +329,11 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         inserted = 0
         for item in candidates:
             try:
-                suggestions = suggest_topic_ids(item["question_text"], limit=5, exam_id=existing[1])
-                topic_ids = [entry["topic_id"] for entry in suggestions]
-                classification_confidence = suggestions[0]["confidence"] if suggestions else 0.0
-                subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unclassified"
-                classification_status = "auto_suggested" if topic_ids else "unclassified"
+                classification = classify_question(item["question_text"], exam_id=existing[1])
+                topic_ids = classification["topic_ids"]
+                classification_confidence = classification["confidence"]
+                subject = classification["subject"]
+                classification_status = classification["mapping_status"]
                 db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
                     question_type,answer_status,review_status,record_origin,created_at,page_number,
                     extraction_confidence,source_excerpt,review_source,topic_ids_json,tagging_status,
