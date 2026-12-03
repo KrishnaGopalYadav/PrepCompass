@@ -129,7 +129,7 @@ def ensure_resource_schema(database_path: str) -> None:
         connection.execute("""CREATE TABLE IF NOT EXISTS pyq_link_mappings (
             source_id TEXT NOT NULL,
             document_url TEXT NOT NULL,
-            document_id INTEGER NOT NULL UNIQUE REFERENCES resource_documents(id) ON DELETE CASCADE,
+            document_id INTEGER NOT NULL UNIQUE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             exam_id TEXT NOT NULL,
             cycle_year INTEGER NOT NULL,
