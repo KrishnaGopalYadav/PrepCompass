@@ -192,7 +192,16 @@ export default function SyllabusPage() {
           <div className="syllabus-stage-title"><span>{name}</span><small>{nodes.length} catalogue entries</small></div>
           <div className="syllabus-node-list">{nodes.map(node=><article className="syllabus-node" key={node.node_id}>
             <div className="syllabus-node-icon">{node.node_type==="paper"?<FileCheck2 size={17}/>:<BookOpen size={17}/>}</div>
-            <div className="syllabus-node-body"><div className="syllabus-node-meta">{node.paper_code} · {node.node_type.toUpperCase()} · SOURCE CYCLE {node.cycle_year}</div><h3>{node.title}</h3><p>{node.description}</p><small>{node.source_locator}</small></div>
+            <div className="syllabus-node-body"><div className="syllabus-node-meta">{node.paper_code} · {node.node_type.toUpperCase()} · SOURCE CYCLE {node.cycle_year}</div><h3>{node.title}</h3><p>{node.description}</p><small>{node.source_locator}</small>
+              {node.resources?.length > 0 && <div className="syllabus-resource-links">
+                <b>Recommended source links</b>
+                {node.resources.map(resource => <div key={resource.source_id + resource.topic_id} className="syllabus-resource-link">
+                  <a href={resource.canonical_url} target="_blank" rel="noreferrer">{resource.title} <ExternalLink size={12}/></a>
+                  <span>{resource.relevance} relevance · {resource.authority_level}</span>
+                  <small>{resource.rationale}</small>
+                </div>)}
+              </div>}
+            </div>
             <a href={node.document_url} target="_blank" rel="noreferrer" aria-label="Open source document"><ExternalLink size={16}/></a>
           </article>)}</div>
           {nodes[0] && <div className="syllabus-source-line"><Info size={14}/><span>{nodes[0].source_title} · {nodes[0].verification_status.replaceAll("_"," ")}</span><a href={nodes[0].landing_url} target="_blank" rel="noreferrer">Publisher portal</a></div>}
