@@ -26,7 +26,8 @@ from app.diagnostics_engine import (
     save_diagnostic,
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
-from app.resource_catalog import ensure_resource_schema, list_sources, list_pyq_collections
+from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
+from app.pyq_acquisition import AcquisitionError, SOURCE_HOSTS, discover_pdf_links, validate_official_url
 from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
@@ -1061,6 +1062,66 @@ class MainsEvaluationInput(BaseModel):
 @app.get("/api/resources/coverage")
 def resources_coverage(user=Depends(current_user)):
     return coverage_report(DATABASE_PATH, user["id"])
+
+
+@app.post("/api/resources/sources/{source_id}/discover-pdfs")
+async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
+    """Inspect one curated official landing page and persist only candidate PDF links."""
+    with db_connection() as connection:
+        source = connection.execute(
+            "SELECT * FROM resource_sources WHERE source_id=? AND enabled=1", (source_id,)
+        ).fetchone()
+    if not source:
+        raise HTTPException(status_code=404, detail="Enabled source not found")
+    if source_id not in SOURCE_HOSTS:
+        raise HTTPException(status_code=422, detail="This source is not approved for automated PDF-link discovery")
+    landing_url = validate_official_url(source_id, source["landing_url"])
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0), follow_redirects=False,
+            headers={"User-Agent": "PrepCompass-PYQ-Discovery/1.0 (polite official metadata discovery)"}
+        ) as client:
+            async with client.stream("GET", landing_url) as response:
+                if response.status_code in {301, 302, 303, 307, 308}:
+                    raise HTTPException(status_code=502, detail="Official source redirected; discovery stopped without following it")
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail=f"Official source returned HTTP {response.status_code}")
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if content_type not in {"text/html", "application/xhtml+xml"}:
+                    raise HTTPException(status_code=415, detail="Official landing page did not return HTML")
+                chunks, total = [], 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > 2_000_000:
+                        raise HTTPException(status_code=413, detail="Official landing page exceeded the 2 MB discovery limit")
+                    chunks.append(chunk)
+        html = b"".join(chunks).decode("utf-8", errors="replace")
+        links = discover_pdf_links(source_id, landing_url, html)
+        items = record_discovered_pdf_links(DATABASE_PATH, source_id, links)
+        return {
+            "source_id": source_id,
+            "discovered_this_check": len(links),
+            "total_candidates": len(items),
+            "items": items,
+            "notice": "Links are unclassified candidates. Review exam, year, stage, paper identity, language and rights before registration or download."
+        }
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, AcquisitionError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"Official PDF discovery failed: {str(exc)[:240]}")
+
+
+@app.get("/api/resources/discovered-pdfs")
+def get_discovered_resource_pdfs(source_id: Optional[str] = None, limit: int = 100, user=Depends(current_user)):
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    if source_id:
+        with db_connection() as connection:
+            exists = connection.execute("SELECT 1 FROM resource_sources WHERE source_id=? AND enabled=1", (source_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Enabled source not found")
+    items = list_discovered_pdf_links(DATABASE_PATH, source_id=source_id, limit=limit)
+    return {"items": items, "count": len(items), "notice": "Candidate links only; no paper metadata or question content is inferred."}
 
 
 @app.get("/api/resources/source-checks")
