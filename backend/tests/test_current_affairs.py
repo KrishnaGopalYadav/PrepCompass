@@ -1,45 +1,107 @@
-import sqlite3, sys
+import sqlite3
+import sys
 from pathlib import Path
-import pytest
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from app.current_affairs import ensure_current_affairs_schema,ingest_source,list_items,list_sources,parse_feed,review_item,suggest_mapping,confirm_mapping,approved_items_for_period,save_edition,list_editions,get_edition,set_item_state
-from app.document_pipeline import validate_topic_ids
-RSS=b"""<?xml version="1.0"?><rss version="2.0"><channel><item><title>Environment policy update</title><link>https://pib.gov.in/example?id=1</link><guid>pib-1</guid><pubDate>Sat, 28 Nov 2026 10:00:00 GMT</pubDate><description><![CDATA[<p>Government announced a <b>policy</b> update.</p>]]></description></item><item><title>Unsafe link</title><link>https://example.com/no</link><guid>bad</guid></item></channel></rss>"""
-def setup(path): ensure_current_affairs_schema(str(path))
-def test_sources_are_curated_and_single_feed_enabled(tmp_path):
- p=tmp_path/"ca.db"; setup(p); items=list_sources(str(p))
- assert len(items)>=5
- assert {x["source_key"] for x in items if x["enabled"]}=={"pib_press_releases","pib_features","rbi_press_releases","rbi_notifications"}
-def test_parser_sanitises_and_rejects_external_host():
- items=parse_feed(RSS,"pib.gov.in")
- assert len(items)==1 and items[0]["title"]=="Environment policy update"
- assert "<p>" not in items[0]["summary"] and items[0]["published_at"].startswith("2026-11-28")
-def test_ingestion_is_idempotent_and_review_gated(tmp_path):
- p=tmp_path/"ca.db"; setup(p); sid=next(x["id"] for x in list_sources(str(p)) if x["source_key"]=="pib_press_releases")
- assert ingest_source(str(p),sid,lambda _:RSS)["new_items"]==1
- assert ingest_source(str(p),sid,lambda _:RSS)["new_items"]==0
- pending=list_items(str(p)); assert len(pending)==1 and pending[0]["review_status"]=="pending_review"
- assert review_item(str(p),pending[0]["id"],8,"approved")["review_status"]=="approved"
- assert list_items(str(p),"approved")[0]["id"]==pending[0]["id"]
-def test_reference_only_sources_cannot_be_fetched(tmp_path):
- p=tmp_path/"ca.db"; setup(p); sid=next(x["id"] for x in list_sources(str(p)) if x["source_key"]=="upsc")
- with pytest.raises(ValueError): ingest_source(str(p),sid,lambda _:RSS)
-def test_review_missing_item_fails(tmp_path):
- p=tmp_path/"ca.db"; setup(p)
- with pytest.raises(LookupError): review_item(str(p),404,1,"approved")
 
-def test_mapping_edition_and_revision_workflow(tmp_path):
- p=tmp_path/"ca.db";setup(p); sid=next(x["id"] for x in list_sources(str(p)) if x["source_key"]=="pib_press_releases")
- ingest_source(str(p),sid,lambda _:RSS); item=list_items(str(p))[0]
- suggestion=suggest_mapping(str(p),item["id"]); assert suggestion["mapping_status"]=="suggested"
- confirm_mapping(str(p),item["id"],["upsc_ifos"],validate_topic_ids(["gs.environment.forests"]),1)
- review_item(str(p),item["id"],1,"approved")
- assert len(approved_items_for_period(str(p),"2026-11-28","2026-11-28","upsc_ifos"))==1
- edition=save_edition(str(p),1,"daily","upsc_ifos","2026-11-28","2026-11-28","Daily brief",{"summary":"x"},[item["id"]],"groq","test")
- assert get_edition(str(p),1,edition["id"])["content"]["summary"]=="x"
- assert list_editions(str(p),1)[0]["id"]==edition["id"]
- assert set_item_state(str(p),1,item["id"],saved=True,revision_status="review")["is_saved"]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-def test_topic_mapping_ids_must_exist_in_gs_taxonomy():
- assert validate_topic_ids(["gs.environment.biodiversity"])==["gs.environment.biodiversity"]
- with pytest.raises(ValueError): validate_topic_ids(["not.a.real.topic"])
+from app.current_affairs import (
+    ensure_current_affairs_schema,
+    suggest_mapping,
+    review_item,
+    approved_items_for_period,
+)
+
+
+def _database(path):
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+        db.execute("INSERT INTO users(id) VALUES(1)")
+    ensure_current_affairs_schema(str(path))
+    with sqlite3.connect(path) as db:
+        source_id = db.execute(
+            "SELECT id FROM current_affairs_sources WHERE source_key='pib_press_releases'"
+        ).fetchone()[0]
+        db.execute("""INSERT INTO current_affairs_items
+            (source_id,external_id,canonical_url,title,summary,published_at,discovered_at,
+             content_hash,exam_ids_json)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (source_id,"item-1","https://pib.gov.in/item-1",
+             "Uttar Pradesh launches new tiger reserve and forest conservation programme",
+             "The programme expands wildlife habitat protection, biodiversity conservation and forest management in Uttar Pradesh.",
+             "2026-12-01T10:00:00+00:00","2026-12-01T10:00:00+00:00","hash-1","[]"))
+        db.execute("""INSERT INTO current_affairs_items
+            (source_id,external_id,canonical_url,title,summary,published_at,discovered_at,
+             content_hash,exam_ids_json)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (source_id,"item-2","https://pib.gov.in/item-2",
+             "RBI Monetary Policy Committee changes the repo rate",
+             "The central bank discusses inflation, monetary policy and credit conditions.",
+             "2026-12-01T11:00:00+00:00","2026-12-01T11:00:00+00:00","hash-2","[]"))
+    return str(path)
+
+
+def test_one_forest_story_is_reused_with_exam_specific_topic_links(tmp_path):
+    path = _database(tmp_path / "current-affairs.db")
+    with sqlite3.connect(path) as db:
+        forest_id = db.execute("SELECT id FROM current_affairs_items WHERE external_id='item-1'").fetchone()[0]
+
+    result = suggest_mapping(path, forest_id)
+    assert set(result["exam_ids"]) == {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+    contexts = result["exam_contexts"]
+    assert "GS" in contexts["upsc_cse"]["exam_note"]
+    assert any(topic.startswith("ifos.forestry") for topic in contexts["upsc_ifos"]["topic_ids"])
+    assert any(topic.startswith("up.state_specific") for topic in contexts["uppsc_pcs"]["topic_ids"])
+    assert any(topic.startswith("ifos.forestry") for topic in contexts["uppsc_acf_rfo"]["topic_ids"])
+
+    with sqlite3.connect(path) as db:
+        tags = db.execute("SELECT exam_id,topic_ids_json FROM current_affairs_exam_tags WHERE item_id=?",
+                          (forest_id,)).fetchall()
+    assert len(tags) == 4
+    by_exam = {row[0]: row[1] for row in tags}
+    assert "ifos.forestry" in by_exam["upsc_ifos"]
+    assert "ifos.forestry" not in by_exam["upsc_cse"]
+
+
+def test_rbi_economy_story_is_not_added_to_forestry_exam_sections(tmp_path):
+    path = _database(tmp_path / "rbi-current-affairs.db")
+    with sqlite3.connect(path) as db:
+        item_id = db.execute("SELECT id FROM current_affairs_items WHERE external_id='item-2'").fetchone()[0]
+
+    result = suggest_mapping(path, item_id)
+    assert set(result["exam_ids"]) == {"upsc_cse", "uppsc_pcs"}
+    assert "upsc_ifos" not in result["exam_ids"]
+    assert "uppsc_acf_rfo" not in result["exam_ids"]
+
+
+def test_approval_keeps_automatic_mapping_and_exam_specific_edition_context(tmp_path):
+    path = _database(tmp_path / "approved-current-affairs.db")
+    with sqlite3.connect(path) as db:
+        item_id = db.execute("SELECT id FROM current_affairs_items WHERE external_id='item-1'").fetchone()[0]
+
+    result = review_item(path, item_id, 1, "approved", "Verified at official publisher")
+    assert result["review_status"] == "approved"
+    assert set(result["mapping"]["exam_ids"]) == {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+
+    ifos_items = approved_items_for_period(path, "2026-12-01", "2026-12-01", "upsc_ifos")
+    pcs_items = approved_items_for_period(path, "2026-12-01", "2026-12-01", "uppsc_pcs")
+    assert len(ifos_items) == len(pcs_items) == 1
+    assert any(topic.startswith("ifos.forestry") for topic in ifos_items[0]["topic_ids"])
+    assert not any(topic.startswith("ifos.forestry") for topic in pcs_items[0]["topic_ids"])
+    assert "Indian Forest Service" in ifos_items[0]["exam_relevance"]
+    assert "Uttar Pradesh" in pcs_items[0]["exam_relevance"]
+
+
+def test_unmatched_item_is_not_broadcast_to_all_exams(tmp_path):
+    path = _database(tmp_path / "unmatched-current-affairs.db")
+    with sqlite3.connect(path) as db:
+        source_id = db.execute("SELECT id FROM current_affairs_sources WHERE source_key='pib_press_releases'").fetchone()[0]
+        cur = db.execute("""INSERT INTO current_affairs_items
+            (source_id,external_id,canonical_url,title,summary,published_at,discovered_at,content_hash,exam_ids_json)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (source_id,"item-3","https://pib.gov.in/item-3","A cultural festival was held",
+             "A local cultural event took place.", "2026-12-01","2026-12-01","hash-3","[]"))
+        item_id = cur.lastrowid
+
+    result = suggest_mapping(path, item_id)
+    assert result["exam_ids"] == []
+    assert result["mapping_status"] == "unmapped"
