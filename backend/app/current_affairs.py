@@ -40,7 +40,7 @@ def ensure_current_affairs_schema(path):
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_items(id INTEGER PRIMARY KEY AUTOINCREMENT,source_id INTEGER NOT NULL REFERENCES current_affairs_sources(id),external_id TEXT NOT NULL,canonical_url TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL DEFAULT '',published_at TEXT,discovered_at TEXT NOT NULL,content_hash TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK(review_status IN ('pending_review','approved','rejected')),reviewed_by_user_id INTEGER,reviewed_at TEXT,review_note TEXT NOT NULL DEFAULT '',UNIQUE(source_id,external_id))""")
   db.execute("CREATE INDEX IF NOT EXISTS idx_current_affairs_review_date ON current_affairs_items(review_status,published_at DESC)")
   cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_items)")}
-  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL"}.items():
+  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL","classifier_version":"TEXT NOT NULL DEFAULT 'legacy-v0'}.items():
    if n not in cols: db.execute(f"ALTER TABLE current_affairs_items ADD COLUMN {n} {d}")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_exam_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,exam_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,relevance_level TEXT NOT NULL DEFAULT 'medium',exam_note TEXT NOT NULL DEFAULT '',topic_ids_json TEXT NOT NULL DEFAULT '[]',PRIMARY KEY(item_id,exam_id))""")
   exam_tag_cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_exam_tags)")}
@@ -64,7 +64,7 @@ def ensure_current_affairs_schema(path):
    db.execute("UPDATE current_affairs_sources SET archive_url=?,archive_allowed_host=? WHERE source_key=?",(s.get("archive_url"),s.get("archive_allowed_host"),s["source_key"]))
   db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
  with sqlite3.connect(path) as db:
-  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL").fetchall()]
+  pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status!='confirmed' AND (mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL OR classifier_version!=?)",(CLASSIFIER_VERSION,)).fetchall()]
  for item_id in pending_ids:
   suggest_mapping(path,item_id)
  with sqlite3.connect(path) as db:
@@ -263,7 +263,7 @@ def suggest_mapping(path,item_id):
   result=classify_current_affairs(path,row["title"],row["summary"],source_exams)
   exams=result["exam_ids"]; topics=result["topic_ids"]; confidence=result["confidence"]
   state="suggested" if exams else "unmapped"
-  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,item_id))
+  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=?,classifier_version=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,result["classifier_version"],item_id))
   db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
   db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
   now=datetime.now(timezone.utc).isoformat()
