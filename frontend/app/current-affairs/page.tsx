@@ -4,7 +4,7 @@ import {useRouter} from "next/navigation";
 import {Check,ExternalLink,Newspaper,RefreshCw,ShieldCheck,X,Bookmark,BookOpen,FileText,Sparkles} from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {getCurrentUser,getCurrentAffairsSources,getCurrentAffairsItems,discoverCurrentAffairsSource,reviewCurrentAffairsItem,
- suggestCurrentAffairsMapping,confirmCurrentAffairsMapping,generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
+ generateCurrentAffairsEdition,getCurrentAffairsEditions,getCurrentAffairsJobs,
  updateCurrentAffairsState,getCurrentAffairsEdition,getCurrentAffairsRevision,getCurrentAffairsArchiveCoverage,type CurrentAffairsSource,type CurrentAffairsItem,type CurrentAffairsEdition,type User} from "@/lib/api";
 
 const EXAMS=[["upsc_cse","UPSC CSE"],["upsc_ifos","UPSC IFoS"],["uppsc_pcs","UPPCS PCS"],["uppsc_acf_rfo","UPPSC ACF/RFO"]];
@@ -18,22 +18,13 @@ export default function CurrentAffairsPage(){
  const [editions,setEditions]=useState<CurrentAffairsEdition[]>([]),[jobs,setJobs]=useState<any[]>([]),[revision,setRevision]=useState<any[]>([]),[archiveCoverage,setArchiveCoverage]=useState<any[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [exam,setExam]=useState("upsc_cse"),[kind,setKind]=useState("daily"),[start,setStart]=useState(today),[end,setEnd]=useState(today);
- const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null),[mapping,setMapping]=useState<{id:number;exam_ids:string[];topic_ids:string[]}|null>(null);
+ const [activeEdition,setActiveEdition]=useState<CurrentAffairsEdition|null>(null);
  async function refresh(filters:{start_date?:string;end_date?:string;exam_id?:string}={start_date:filterStart,end_date:filterEnd,exam_id:filterExam}){
   const [s,p,a,e,j,v,c]=await Promise.all([getCurrentAffairsSources(),getCurrentAffairsItems("pending_review",300,filters),getCurrentAffairsItems("approved",500,filters),getCurrentAffairsEditions(),getCurrentAffairsJobs(),getCurrentAffairsRevision(),getCurrentAffairsArchiveCoverage()]);
   setSources(s.items);setPending(p.items);setApproved(a.items);setEditions(e.items);setJobs(j.items);setRevision(v.items);setArchiveCoverage(c.sources||[]);
  }
  useEffect(()=>{getCurrentUser().then(async u=>{setUser(u);try{await refresh()}catch(e){setError(e instanceof Error?e.message:"Unable to load current affairs.")}}).catch(()=>router.replace("/login"))},[router]);
  async function act(fn:()=>Promise<any>,message?:string){setBusy(true);setError("");setNotice("");try{const result=await fn();await refresh();if(message)setNotice(message);return result}catch(e){setError(e instanceof Error?e.message:"Operation failed.");return null}finally{setBusy(false)}}
- async function mapItem(item:CurrentAffairsItem){
-  const result=await act(()=>suggestCurrentAffairsMapping(item.id));
-  if(result)setMapping({id:item.id,exam_ids:result.exam_ids||item.exam_ids||[],topic_ids:result.topic_ids||[]});
- }
- async function confirmMap(){
-  if(!mapping)return;
-  const result=await act(()=>confirmCurrentAffairsMapping(mapping.id,mapping.exam_ids,mapping.topic_ids),"Exam and topic mapping confirmed.");
-  if(result)setMapping(null);
- }
  async function generate(){
   const result=await act(()=>generateCurrentAffairsEdition({edition_type:kind,exam_id:exam,period_start:start,period_end:end}),"Cited edition generated and saved.");
   if(result)setActiveEdition(result);
@@ -41,7 +32,7 @@ export default function CurrentAffairsPage(){
  async function openEdition(id:number){const r=await act(()=>getCurrentAffairsEdition(id));if(r)setActiveEdition(r)}
  if(!user)return <main className="auth-loading">Loading current affairs…</main>;
  return <AppShell userName={user.display_name} title="Current affairs">
-  <div className="pc-page-heading"><div><div className="pc-kicker">STAGE 4 · CURRENT AFFAIRS INTELLIGENCE</div><h1>Current affairs</h1><p>Official-source discovery, editorial review, exam mapping, cited GS briefs and revision.</p></div></div>
+  <div className="pc-page-heading"><div><div className="pc-kicker">STAGE 4 · CURRENT AFFAIRS INTELLIGENCE</div><h1>Current affairs</h1><p>One verified source record, automatically linked to relevant exams with a different syllabus lens, explanation and practice focus for each.</p></div></div>
   <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",marginBottom:16}}>
    <div className="pc-stat-card"><span>Pending review</span><strong>{pending.length}</strong><small>Candidate items awaiting verification</small></div>
    <div className="pc-stat-card"><span>Approved records</span><strong>{approved.length}</strong><small>Eligible for mapping and briefs</small></div>
@@ -49,7 +40,15 @@ export default function CurrentAffairsPage(){
    <div className="pc-stat-card"><span>Source feeds</span><strong>{sources.filter(s=>s.enabled&&s.has_feed).length}</strong><small>Configured for automated polling</small></div>
   </div>
   <section className="pc-panel" style={{marginBottom:16}}>
-   <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited GS edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
+   <div className="pc-kicker">EXAM-SPECIFIC CURRENT AFFAIRS</div>
+   <p className="pc-stat-note">A single verified story can appear in multiple exam sections. Each section receives its own syllabus topics, relevance notes and generated practice material.</p>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
+    <button className={!filterExam?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam("");refresh({start_date:filterStart,end_date:filterEnd,exam_id:""}).catch(e=>setError(e instanceof Error?e.message:"Unable to load all exams."))}}>All exams</button>
+    {EXAMS.map(([id,label])=><button key={id} className={filterExam===id?"pc-primary":"pc-secondary"} onClick={()=>{setFilterExam(id);setExam(id);refresh({start_date:filterStart,end_date:filterEnd,exam_id:id}).catch(e=>setError(e instanceof Error?e.message:"Unable to load exam section."))}}>{label}</button>)}
+   </div>
+  </section>
+  <section className="pc-panel" style={{marginBottom:16}}>
+   <div className="pc-settings-heading"><span className="pc-action-icon"><Sparkles size={19}/></span><div><h2>Generate a cited exam-specific edition</h2><p>Uses only approved items mapped to the selected exam and date window. Requires a configured free/local AI provider.</p></div></div>
    <div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",alignItems:"end"}}>
     <label className="pc-field-label">Edition type<select className="pc-input" value={kind} onChange={e=>{const v=e.target.value;setKind(v);if(v==="daily"){setStart(today);setEnd(today)}else if(v==="weekly"){const from=new Date();from.setDate(from.getDate()-6);setStart(localDateString(from));setEnd(today)}else{const now=new Date();setStart(localDateString(new Date(now.getFullYear(),now.getMonth(),1)));setEnd(today)}}}><option value="daily">Daily brief</option><option value="weekly">Weekly magazine</option><option value="monthly">Monthly magazine</option></select></label>
     <label className="pc-field-label">Exam<select className="pc-input" value={exam} onChange={e=>setExam(e.target.value)}>{EXAMS.map(x=><option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></label>
@@ -57,7 +56,7 @@ export default function CurrentAffairsPage(){
     <label className="pc-field-label">To<input className="pc-input" type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
     <button className="pc-primary" disabled={busy} onClick={generate}>{busy?<RefreshCw className="pc-spin" size={14}/>:<FileText size={14}/>} Generate edition</button>
    </div>
-   <p className="pc-stat-note">Daily: one date. Weekly: seven-day window. Monthly: calendar-month window. You can set a custom range; the server validates the dates and evidence.</p>
+   <p className="pc-stat-note">Daily, weekly and monthly editions are tailored to the selected exam and use only approved stories mapped to that exam. You can set a custom range; the server validates the dates and evidence.</p>
   </section>
   {activeEdition&&<section className="pc-panel" style={{marginBottom:16}}>
    <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><div className="pc-kicker">SAVED · VERSION {activeEdition.version}</div><h2>{activeEdition.title}</h2><p className="pc-stat-note">{activeEdition.edition_type} · {activeEdition.exam_id} · {activeEdition.period_start} to {activeEdition.period_end} · {activeEdition.source_count} cited sources</p></div><button className="pc-secondary" onClick={()=>setActiveEdition(null)}>Close</button></div>
@@ -74,10 +73,9 @@ export default function CurrentAffairsPage(){
    </section>
    <section className="pc-panel">
     <div className="pc-settings-heading"><span className="pc-action-icon"><ShieldCheck size={19}/></span><div><h2>Editorial review queue</h2><p>{pending.length} items await verification against their publisher source.</p></div></div>
-    {pending.length===0?<p className="pc-stat-note">No pending records. New items appear after feed polling.</p>:pending.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.published_at||"Date unavailable"}</p><p>{item.summary}</p><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Verify at publisher <ExternalLink size={13}/></a><div style={{display:"flex",gap:8,marginTop:10}}><button className="pc-primary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"approved"),"Item approved.")}><Check size={13}/> Approve</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"rejected"))}><X size={13}/> Reject</button></div></article>)}
+    {pending.length===0?<p className="pc-stat-note">No pending records. New items appear after feed polling.</p>:pending.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.published_at||"Date unavailable"}</p><p>{item.summary}</p><p className="pc-stat-note">Automatically suggested for: {(item.exam_ids||[]).map(id=>EXAMS.find(x=>x[0]===id)?.[1]||id).join(" · ")||"No confident exam match yet"}</p><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Verify at publisher <ExternalLink size={13}/></a><div style={{display:"flex",gap:8,marginTop:10}}><button className="pc-primary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"approved"),"Item approved.")}><Check size={13}/> Approve</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>reviewCurrentAffairsItem(item.id,"rejected"))}><X size={13}/> Reject</button></div></article>)}
    </section>
   </div>
-  {mapping&&<section className="pc-panel" style={{marginTop:16}}><h2>Confirm exam and syllabus mapping</h2><p className="pc-stat-note">Suggestions are rule-based; check the story and correct these values before confirming.</p><label className="pc-field-label">Exams (comma-separated IDs)<input className="pc-input" value={mapping.exam_ids.join(",")} onChange={e=>setMapping({...mapping,exam_ids:e.target.value.split(",").map(x=>x.trim()).filter(Boolean)})}/></label><label className="pc-field-label">Topic IDs (comma-separated)<input className="pc-input" value={mapping.topic_ids.join(",")} onChange={e=>setMapping({...mapping,topic_ids:e.target.value.split(",").map(x=>x.trim()).filter(Boolean)})}/></label><button className="pc-primary" disabled={busy} onClick={confirmMap}>Confirm mapping</button></section>}
   <section className="pc-panel" style={{marginTop:16}}>
    <div className="pc-settings-heading"><span className="pc-action-icon"><BookOpen size={19}/></span><div><h2>Approved current affairs</h2><p>Filter the source archive by publication date and target examination.</p></div></div>
    <div className="pc-filter-row">
@@ -87,7 +85,7 @@ export default function CurrentAffairsPage(){
     <div className="pc-filter-actions"><button className="pc-primary" disabled={busy} onClick={()=>{setError("");refresh().catch(e=>setError(e instanceof Error?e.message:"Unable to apply filters."))}}>Apply filters</button><button className="pc-secondary" disabled={busy} onClick={()=>{setFilterStart("");setFilterEnd("");setFilterExam("");refresh({}).catch(e=>setError(e instanceof Error?e.message:"Unable to clear filters."))}}>Clear</button></div>
    </div>
    <div className="pc-review-source"><span>{approved.length} matching approved records</span><span>Records remain linked to their original publisher</span></div>
-   {approved.length===0?<p className="pc-stat-note">Approved source records will appear here.</p>:approved.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.mapping_status||"unmapped"} · {(item.topic_ids||[]).join(", ")}</p><p>{item.summary}</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="pc-secondary" disabled={busy} onClick={()=>mapItem(item)}>Suggest mapping</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(item.id,{saved:true,revision_status:"review"}),"Saved for revision.")}><Bookmark size={13}/> Save for revision</button><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Source <ExternalLink size={13}/></a></div></article>)}
+   {approved.length===0?<p className="pc-stat-note">Approved source records for the selected exam and date range will appear here. A story is shown only when automatic classification finds a relevant syllabus connection.</p>:approved.map(item=><article key={item.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"12px 0"}}><b>{item.title}</b><p className="pc-stat-note">{item.source_name} · {item.mapping_status||"automatically mapped"} · {(item.topic_ids||[]).join(", ")}</p><p>{item.summary}</p>{item.exam_relevance&&<div style={{margin:"8px 0",padding:12,borderRadius:10,background:"var(--pc-surface-soft,var(--pc-panel))"}}><b>{filterExam?EXAMS.find(x=>x[0]===filterExam)?.[1]||filterExam:"Exam relevance"}</b><p style={{margin:"5px 0 0"}}>{item.exam_relevance}</p></div>}<p className="pc-stat-note">Also relevant to: {(item.exam_mappings||[]).map(x=>EXAMS.find(e=>e[0]===x.exam_id)?.[1]||x.exam_id).join(" · ")||"This exam only"}</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(item.id,{saved:true,revision_status:"review"}),"Saved for revision.")}><Bookmark size={13}/> Save for revision</button><a className="pc-inline-link" href={item.canonical_url} target="_blank" rel="noreferrer">Source <ExternalLink size={13}/></a></div></article>)}
   </section>
   <section className="pc-panel" style={{marginTop:16}}><div className="pc-settings-heading"><span className="pc-action-icon"><Bookmark size={19}/></span><div><h2>Revision queue</h2><p>Items saved for later review are stored per account.</p></div></div>{revision.length===0?<p className="pc-stat-note">Save approved items above to build your revision queue.</p>:revision.map((r:any)=><article key={r.id} style={{borderBottom:"1px solid var(--pc-line)",padding:"10px 0"}}><b>{r.title}</b><p className="pc-stat-note">{r.source_name} · {r.revision_status}</p><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><select className="pc-input" value={r.revision_status} onChange={async e=>{await act(()=>updateCurrentAffairsState(r.id,{revision_status:e.target.value}));}}><option value="new">New</option><option value="learning">Learning</option><option value="review">Review</option><option value="mastered">Mastered</option></select><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(r.id,{read:!r.is_read}))}>{r.is_read?"Mark unread":"Mark read"}</button><button className="pc-secondary" disabled={busy} onClick={()=>act(()=>updateCurrentAffairsState(r.id,{saved:false}))}>Remove saved</button><a className="pc-inline-link" href={r.canonical_url} target="_blank" rel="noreferrer">Source <ExternalLink size={13}/></a></div></article>)}</section>
   <section className="pc-panel" style={{marginTop:16}}>
