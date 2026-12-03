@@ -11,6 +11,8 @@ from app.current_affairs import (
     approved_items_for_period,
     ingest_source,
     list_items,
+    refresh_suggested_mappings,
+    confirm_mapping,
 )
 
 
@@ -131,3 +133,27 @@ def test_new_feed_items_are_mapped_to_relevant_exams_during_ingestion(tmp_path):
     assert len(ifos) == len(cse) == 1
     assert any(topic.startswith("ifos.forestry") for topic in ifos[0]["topic_ids"])
     assert not any(topic.startswith("ifos.forestry") for topic in cse[0]["topic_ids"])
+
+
+def test_daily_refresh_reclassifies_auto_mappings_but_preserves_confirmed_items(tmp_path):
+    path = _database(tmp_path / "relevance-refresh.db")
+    with sqlite3.connect(path) as db:
+        first = db.execute("SELECT id FROM current_affairs_items WHERE external_id='item-1'").fetchone()[0]
+        second = db.execute("SELECT id FROM current_affairs_items WHERE external_id='item-2'").fetchone()[0]
+
+    confirm_mapping(path, first, ["upsc_cse"], ["gs.environment.biodiversity"], 1)
+    result = refresh_suggested_mappings(path, limit=20)
+
+    assert result["items_refreshed"] == 1
+    assert result["mapped"] == 1
+    with sqlite3.connect(path) as db:
+        first_state = db.execute(
+            "SELECT mapping_status,classified_at FROM current_affairs_items WHERE id=?", (first,)
+        ).fetchone()
+        second_state = db.execute(
+            "SELECT mapping_status,classified_at FROM current_affairs_items WHERE id=?", (second,)
+        ).fetchone()
+    assert first_state[0] == "confirmed"
+    assert first_state[1] is None
+    assert second_state[0] == "suggested"
+    assert second_state[1]
