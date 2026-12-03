@@ -22,6 +22,7 @@ from app.current_affairs import (
     list_sources,
     record_job,
     approved_items_for_period,
+    refresh_suggested_mappings,
 )
 
 DATABASE = os.getenv("DATABASE_URL") or os.getenv(
@@ -29,6 +30,8 @@ DATABASE = os.getenv("DATABASE_URL") or os.getenv(
 )
 FEED_INTERVAL = max(900, int(os.getenv("CURRENT_AFFAIRS_POLL_SECONDS", "21600")))
 ARCHIVE_INTERVAL = max(3600, int(os.getenv("CURRENT_AFFAIRS_ARCHIVE_POLL_SECONDS", "86400")))
+RELEVANCE_REFRESH_INTERVAL = max(3600, int(os.getenv("CURRENT_AFFAIRS_RELEVANCE_REFRESH_SECONDS", "86400")))
+RELEVANCE_REFRESH_BATCH_SIZE = max(50, min(2000, int(os.getenv("CURRENT_AFFAIRS_RELEVANCE_REFRESH_BATCH_SIZE", "500"))))
 ARCHIVE_MONTHS = max(1, min(36, int(os.getenv("CURRENT_AFFAIRS_ARCHIVE_MONTHS", "12"))))
 ARCHIVE_ENABLED = os.getenv("CURRENT_AFFAIRS_ARCHIVE_BACKFILL_ENABLED", "true").lower() in {
     "1", "true", "yes", "on"
@@ -133,6 +136,37 @@ def run_archive_poll(
                 "discovered": 0, "inserted": 0, "sources": [], "error": type(exc).__name__}
 
 
+def run_relevance_refresh(
+    database_path: str = DATABASE,
+    refresh_fn: Callable | None = None,
+    record_fn: Callable | None = None,
+    batch_size: int = RELEVANCE_REFRESH_BATCH_SIZE,
+) -> dict:
+    """Re-score auto-mapped stories after the approved PYQ corpus or syllabus changes."""
+    started = datetime.now(timezone.utc).isoformat()
+    refresh = refresh_fn or refresh_suggested_mappings
+    save_job = record_fn or record_job
+    try:
+        result = refresh(database_path, batch_size)
+        status = "completed"
+        error = ""
+    except Exception as exc:
+        result = {"items_refreshed": 0, "mapped": 0, "unmapped": 0}
+        status = "failed"
+        error = type(exc).__name__ + ": " + str(exc)[:300]
+    save_job(
+        database_path, "relevance_refresh", status, started,
+        datetime.now(timezone.utc).isoformat(),
+        int(result.get("items_refreshed", 0)), int(result.get("mapped", 0)), error,
+    )
+    print(
+        f"Current affairs relevance refresh {status}: "
+        f"{result.get('items_refreshed', 0)} items re-scored against approved PYQs",
+        flush=True,
+    )
+    return {"status": status, **result, "error": error}
+
+
 def scheduled_edition_periods(today: date) -> list[tuple[str, date, date]]:
     """Return recent daily catch-up days plus the latest completed week/month."""
     periods = []
@@ -223,7 +257,7 @@ def run_scheduled_editions(
                  datetime.now(timezone.utc).isoformat(), attempted, generated, "; ".join(errors)[:1500])
     result = {"status": status, "attempted": attempted, "generated": generated,
               "skipped": skipped, "errors": errors}
-    print(f"Scheduled GS editions {status}: {generated} generated, {skipped} skipped, {len(errors)} errors", flush=True)
+    print(f"Scheduled exam-specific editions {status}: {generated} generated, {skipped} skipped, {len(errors)} errors", flush=True)
     return result
 
 
@@ -236,8 +270,10 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     run_feed_poll()
+    run_relevance_refresh()
     next_archive = 0.0
     next_feed = time.monotonic() + FEED_INTERVAL
+    next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
     next_editions = 0.0
     while running:
         now = time.monotonic()
@@ -252,6 +288,9 @@ def main():
         if now >= next_feed:
             run_feed_poll()
             next_feed = time.monotonic() + FEED_INTERVAL
+        if now >= next_relevance:
+            run_relevance_refresh()
+            next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)

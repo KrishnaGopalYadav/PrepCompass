@@ -256,14 +256,31 @@ def _exam_allows_topic(exam_id: str, domain_id: str) -> bool:
     return domain_id in DOMAIN_NODES.get(exam_id, {})
 
 
-def classify_current_affairs(database_path: str, title: str, summary: str, source_exam_ids: list[str]) -> dict:
+def build_relevance_context(database_path: str, exam_ids: list[str] | None = None) -> dict:
+    """Load reusable syllabus and approved-PYQ evidence once for a batch of stories."""
+    selected_exams = list(exam_ids or EXAMS)
+    return {
+        "taxonomy": _taxonomy(),
+        "syllabus_nodes": _load_syllabus_nodes(database_path),
+        "exam_profiles": {
+            exam_id: _load_pyq_profiles(database_path, exam_id)
+            for exam_id in EXAMS if exam_id in selected_exams
+        },
+    }
+
+
+def classify_current_affairs(
+    database_path: str, title: str, summary: str, source_exam_ids: list[str],
+    context: dict | None = None,
+) -> dict:
     """Return evidence-backed, per-exam topic mappings with transparent scores."""
-    taxonomy = _taxonomy()
-    syllabus_nodes = _load_syllabus_nodes(database_path)
+    context = context or build_relevance_context(database_path, source_exam_ids)
+    taxonomy = context["taxonomy"]
+    syllabus_nodes = context["syllabus_nodes"]
     contexts = {}
     all_domains = []
     all_topics = []
-    exam_profiles = {exam_id: _load_pyq_profiles(database_path, exam_id) for exam_id in EXAMS if exam_id in source_exam_ids}
+    exam_profiles = context["exam_profiles"]
     for exam_id in EXAMS:
         if exam_id not in source_exam_ids:
             continue

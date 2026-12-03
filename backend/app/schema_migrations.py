@@ -11,6 +11,7 @@ MIGRATIONS = [
     ("0006_exam_references_and_normalised_tags", "Create official exam references and normalised current-affairs tags"),
     ("0007_postgresql_runtime_and_exam_structure", "Enable PostgreSQL runtime, exam paper structure and source-backed archive ingestion"),
     ("0008_syllabus_pyq_current_affairs_relevance", "Persist explainable current-affairs relevance evidence from versioned syllabi and approved PYQs"),
+    ("0009_daily_current_affairs_relevance_refresh", "Track classification timestamps and refresh suggested mappings as approved PYQ evidence grows"),
 ]
 
 def apply_schema_migrations(database_path):

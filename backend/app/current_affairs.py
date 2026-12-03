@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 from typing import Callable
 import httpx
-from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, CLASSIFIER_VERSION
+from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, build_relevance_context, CLASSIFIER_VERSION
 
 MAX_FEED_BYTES=2_000_000
 MAX_ITEMS_PER_RUN=100
@@ -40,7 +40,7 @@ def ensure_current_affairs_schema(path):
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_items(id INTEGER PRIMARY KEY AUTOINCREMENT,source_id INTEGER NOT NULL REFERENCES current_affairs_sources(id),external_id TEXT NOT NULL,canonical_url TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL DEFAULT '',published_at TEXT,discovered_at TEXT NOT NULL,content_hash TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending_review' CHECK(review_status IN ('pending_review','approved','rejected')),reviewed_by_user_id INTEGER,reviewed_at TEXT,review_note TEXT NOT NULL DEFAULT '',UNIQUE(source_id,external_id))""")
   db.execute("CREATE INDEX IF NOT EXISTS idx_current_affairs_review_date ON current_affairs_items(review_status,published_at DESC)")
   cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_items)")}
-  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL","classifier_version":"TEXT NOT NULL DEFAULT 'legacy-v0'"}.items():
+  for n,d in {"exam_ids_json":"TEXT NOT NULL DEFAULT '[]'","topic_ids_json":"TEXT NOT NULL DEFAULT '[]'","mapping_status":"TEXT NOT NULL DEFAULT 'unmapped'","mapping_confidence":"REAL","classifier_version":"TEXT NOT NULL DEFAULT 'legacy-v0'","classified_at":"TEXT"}.items():
    if n not in cols: db.execute(f"ALTER TABLE current_affairs_items ADD COLUMN {n} {d}")
   db.execute("""CREATE TABLE IF NOT EXISTS current_affairs_exam_tags(item_id INTEGER NOT NULL REFERENCES current_affairs_items(id) ON DELETE CASCADE,exam_id TEXT NOT NULL,mapping_status TEXT NOT NULL,confidence REAL NOT NULL DEFAULT 0,created_at TEXT NOT NULL,relevance_level TEXT NOT NULL DEFAULT 'medium',exam_note TEXT NOT NULL DEFAULT '',topic_ids_json TEXT NOT NULL DEFAULT '[]',PRIMARY KEY(item_id,exam_id))""")
   exam_tag_cols={r[1] for r in db.execute("PRAGMA table_info(current_affairs_exam_tags)")}
@@ -65,8 +65,9 @@ def ensure_current_affairs_schema(path):
   db.execute("UPDATE current_affairs_items SET exam_ids_json=(SELECT exam_ids_json FROM current_affairs_sources WHERE current_affairs_sources.id=current_affairs_items.source_id) WHERE exam_ids_json='[]'")
  with sqlite3.connect(path) as db:
   pending_ids=[row[0] for row in db.execute("SELECT id FROM current_affairs_items WHERE mapping_status!='confirmed' AND (mapping_status IN ('unmapped','source_default','suggested') OR mapping_status IS NULL OR classifier_version!=?)",(CLASSIFIER_VERSION,)).fetchall()]
+ relevance_context=build_relevance_context(path)
  for item_id in pending_ids:
-  suggest_mapping(path,item_id)
+  suggest_mapping(path,item_id,relevance_context)
  with sqlite3.connect(path) as db:
   confirmed=db.execute("SELECT id,exam_ids_json,topic_ids_json FROM current_affairs_items WHERE mapping_status='confirmed'").fetchall()
   for item in confirmed:
@@ -166,8 +167,9 @@ def ingest_source(path,source_id,fetcher:Callable[[str],bytes]|None=None):
    if isinstance(exc,(ValueError,LookupError)): raise
    return {"source_id":source_id,"discovered":0,"new_items":0,"status":"failed","error":str(exc)[:300]}
  mapped_count=0
+ relevance_context=build_relevance_context(path) if inserted_ids else None
  for item_id in inserted_ids:
-  if suggest_mapping(path,item_id)["exam_ids"]: mapped_count+=1
+  if suggest_mapping(path,item_id,relevance_context)["exam_ids"]: mapped_count+=1
  return {"source_id":source_id,"discovered":len(entries),"new_items":len(inserted_ids),"auto_mapped":mapped_count,"status":"completed"}
 
 
@@ -260,16 +262,16 @@ def _classify_current_affairs(title,summary,source_exam_ids):
   contexts[exam]={"topic_ids":topics,"exam_note":note,"relevance_level":"high" if (forest_focus and exam in {"upsc_ifos","uppsc_acf_rfo"}) or (up_state and exam in {"uppsc_pcs","uppsc_acf_rfo"}) else "medium","confidence":confidence}
  return {"domains":domains,"topic_ids":global_topics,"exam_contexts":contexts,"exam_ids":list(contexts),"confidence":confidence}
 
-def suggest_mapping(path,item_id):
+def suggest_mapping(path,item_id,relevance_context=None):
  with sqlite3.connect(path) as db:
   db.row_factory=sqlite3.Row
   row=db.execute("SELECT i.*,s.exam_ids_json source_exam_ids FROM current_affairs_items i JOIN current_affairs_sources s ON s.id=i.source_id WHERE i.id=?",(item_id,)).fetchone()
   if not row: raise LookupError("Item not found.")
   source_exams=json.loads(row["source_exam_ids"] or "[]")
-  result=classify_current_affairs(path,row["title"],row["summary"],source_exams)
+  result=classify_current_affairs(path,row["title"],row["summary"],source_exams,relevance_context)
   exams=result["exam_ids"]; topics=result["topic_ids"]; confidence=result["confidence"]
   state="suggested" if exams else "unmapped"
-  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=?,classifier_version=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,result["classifier_version"],item_id))
+  db.execute("UPDATE current_affairs_items SET topic_ids_json=?,exam_ids_json=?,mapping_status=?,mapping_confidence=?,classifier_version=?,classified_at=? WHERE id=?",(json.dumps(topics),json.dumps(exams),state,confidence,result["classifier_version"],datetime.now(timezone.utc).isoformat(),item_id))
   db.execute("DELETE FROM current_affairs_exam_tags WHERE item_id=?",(item_id,))
   db.execute("DELETE FROM current_affairs_topic_tags WHERE item_id=?",(item_id,))
   now=datetime.now(timezone.utc).isoformat()
@@ -279,6 +281,30 @@ def suggest_mapping(path,item_id):
   for topic in topics:
    db.execute("INSERT OR IGNORE INTO current_affairs_topic_tags(item_id,topic_id,mapping_status,confidence,created_at) VALUES(?,?,?,?,?)",(item_id,topic,state,confidence,now))
  return {"item_id":item_id,"domains":result["domains"],"topic_ids":topics,"exam_ids":exams,"exam_contexts":result["exam_contexts"],"confidence":confidence,"mapping_status":state,"classifier_version":result["classifier_version"]}
+
+def refresh_suggested_mappings(path,limit=500):
+ """Refresh auto-mapped stories against the latest approved, topic-tagged PYQ corpus.
+
+ Explicitly confirmed mappings and rejected stories are never rewritten. Oldest
+ classifications are refreshed first so large libraries rotate through bounded batches.
+ """
+ limit=max(1,min(int(limit),2000))
+ with sqlite3.connect(path) as db:
+  rows=db.execute("""SELECT id FROM current_affairs_items
+   WHERE mapping_status!='confirmed' AND review_status!='rejected'
+     AND mapping_status IN ('suggested','unmapped')
+   ORDER BY CASE WHEN classified_at IS NULL THEN 0 ELSE 1 END,classified_at ASC,id ASC
+   LIMIT ?""",(limit,)).fetchall()
+ relevance_context=build_relevance_context(path)
+ refreshed=mapped=unmapped=0
+ for row in rows:
+  result=suggest_mapping(path,int(row[0]),relevance_context)
+  refreshed+=1
+  if result["exam_ids"]: mapped+=1
+  else: unmapped+=1
+ return {"status":"completed","items_refreshed":refreshed,"mapped":mapped,"unmapped":unmapped,
+         "classifier_version":CLASSIFIER_VERSION}
+
 
 def confirm_mapping(path,item_id,exam_ids,topic_ids,user_id):
  allowed={"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}
