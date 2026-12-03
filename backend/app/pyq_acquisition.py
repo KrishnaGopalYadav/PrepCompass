@@ -6,7 +6,7 @@ rights policy: callers must explicitly approve storage rights before persisting 
 from __future__ import annotations
 
 import hashlib
-import html
+from html import unescape as html_unescape
 import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
@@ -77,7 +77,7 @@ def discover_pdf_links(source_id: str, page_url: str, html: str) -> list[str]:
     found = []
     seen = set()
     for href in raw_links:
-        candidate = urljoin(page_url, html.unescape(href.strip()).replace(r"\/", "/"))
+        candidate = urljoin(page_url, html_unescape(href.strip()).replace(r"\/", "/"))
         if not candidate.lower().split("?", 1)[0].endswith(".pdf"):
             continue
         try:
