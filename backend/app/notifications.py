@@ -6,6 +6,10 @@ notifications are persisted independently of email/SMS/WhatsApp provider status.
 from __future__ import annotations
 
 import json
+import hashlib
+import hmac
+import re
+import secrets
 import os
 import smtplib
 import time
@@ -84,6 +88,19 @@ def ensure_notifications_schema(database_path=DATABASE):
         )""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id,created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_notification_delivery_due ON notification_deliveries(status,next_attempt_at)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS notification_contacts (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            phone_e164 TEXT NOT NULL DEFAULT '',
+            phone_verified_at TEXT,
+            consent_sms INTEGER NOT NULL DEFAULT 0,
+            consent_whatsapp INTEGER NOT NULL DEFAULT 0,
+            verification_hash TEXT NOT NULL DEFAULT '',
+            verification_expires_at TEXT,
+            verification_requested_at TEXT,
+            verification_attempts INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        )""")
+
 
 
 def get_preferences(database_path, user_id):
@@ -100,12 +117,94 @@ def get_preferences(database_path, user_id):
             "quiet_end": row["quiet_end"], "deadline_reminders": json.loads(row["deadline_reminders_json"]), "paused": bool(row["paused"])}
 
 
+
+def get_notification_contact(database_path, user_id):
+    ensure_notifications_schema(database_path)
+    with _connect_rows(database_path) as conn:
+        row=conn.execute("SELECT * FROM notification_contacts WHERE user_id=?",(user_id,)).fetchone()
+    if not row:
+        return {"phone_e164":"","phone_verified_at":None,"consent_sms":False,"consent_whatsapp":False}
+    return {"phone_e164":row["phone_e164"],"phone_verified_at":row["phone_verified_at"],
+            "consent_sms":bool(row["consent_sms"]),"consent_whatsapp":bool(row["consent_whatsapp"])}
+
+
+def request_phone_verification(database_path, user_id, phone_e164, consent_sms, consent_whatsapp=False):
+    if not isinstance(phone_e164,str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}",phone_e164):
+        raise ValueError("Enter a valid phone number in international E.164 format, e.g. +919876543210")
+    if not consent_sms:
+        raise ValueError("SMS consent is required to send a phone verification code")
+    secret=os.getenv("NOTIFICATION_OTP_SECRET","")
+    if len(secret)<32:
+        raise RuntimeError("Set NOTIFICATION_OTP_SECRET to a random value of at least 32 characters")
+    ensure_notifications_schema(database_path)
+    with _connect_rows(database_path) as conn:
+        row=conn.execute("SELECT verification_requested_at FROM notification_contacts WHERE user_id=?",(user_id,)).fetchone()
+    if row and row["verification_requested_at"]:
+        try:
+            last=datetime.fromisoformat(row["verification_requested_at"])
+            if (datetime.now(timezone.utc)-last).total_seconds()<60:
+                raise ValueError("Wait at least 60 seconds before requesting another verification code")
+        except ValueError as exc:
+            if "Wait at least" in str(exc): raise
+    code=f"{secrets.randbelow(1000000):06d}"
+    digest=hmac.new(secret.encode(),f"{user_id}:{phone_e164}:{code}".encode(),hashlib.sha256).hexdigest()
+    stamp=datetime.now(timezone.utc)
+    with _connect_rows(database_path) as conn:
+        conn.execute("""INSERT INTO notification_contacts
+            (user_id,phone_e164,phone_verified_at,consent_sms,consent_whatsapp,
+             verification_hash,verification_expires_at,verification_requested_at,
+             verification_attempts,updated_at)
+            VALUES(?,?,NULL,?,?,?, ?,?,0,?)
+            ON CONFLICT(user_id) DO UPDATE SET phone_e164=excluded.phone_e164,
+            phone_verified_at=NULL,consent_sms=excluded.consent_sms,
+            consent_whatsapp=excluded.consent_whatsapp,verification_hash=excluded.verification_hash,
+            verification_expires_at=excluded.verification_expires_at,
+            verification_requested_at=excluded.verification_requested_at,
+            verification_attempts=0,updated_at=excluded.updated_at""",
+            (user_id,phone_e164,int(bool(consent_sms)),int(bool(consent_whatsapp)),digest,
+             (stamp+timedelta(minutes=10)).isoformat(),stamp.isoformat(),stamp.isoformat()))
+    _send_sms(phone_e164,f"Your PrepCompass verification code is {code}. It expires in 10 minutes. Do not share this code.")
+    return {"status":"sent","expires_in_seconds":600,"resend_after_seconds":60}
+
+
+def verify_phone_number(database_path, user_id, code):
+    if not isinstance(code,str) or not re.fullmatch(r"\d{6}",code):
+        raise ValueError("Enter the six-digit verification code")
+    secret=os.getenv("NOTIFICATION_OTP_SECRET","")
+    if len(secret)<32:
+        raise RuntimeError("Phone verification is not configured")
+    with _connect_rows(database_path) as conn:
+        row=conn.execute("SELECT * FROM notification_contacts WHERE user_id=?",(user_id,)).fetchone()
+        if not row or not row["verification_hash"]:
+            raise ValueError("Request a verification code first")
+        if row["verification_expires_at"] and row["verification_expires_at"]<=now_iso():
+            raise ValueError("Verification code expired; request a new one")
+        if int(row["verification_attempts"])>=5:
+            raise ValueError("Too many incorrect codes; request a new one")
+        digest=hmac.new(secret.encode(),f"{user_id}:{row['phone_e164']}:{code}".encode(),hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(digest,row["verification_hash"]):
+            conn.execute("UPDATE notification_contacts SET verification_attempts=verification_attempts+1 WHERE user_id=?",(user_id,))
+            raise ValueError("Incorrect verification code")
+        conn.execute("""UPDATE notification_contacts SET phone_verified_at=?,verification_hash='',
+            verification_expires_at=NULL,verification_attempts=0,updated_at=? WHERE user_id=?""",
+            (now_iso(),now_iso(),user_id))
+    return get_notification_contact(database_path,user_id)
+
+
 def save_preferences(database_path, user_id, payload):
     ensure_notifications_schema(database_path)
     channels = dict(DEFAULT_CHANNELS)
     channels.update({key: bool(value) for key, value in (payload.get("channels") or {}).items() if key in CHANNELS})
-    if channels["sms"] or channels["whatsapp"] or channels["push"]:
-        raise ValueError("SMS, WhatsApp and push delivery are not enabled until phone verification or push subscription setup is complete")
+    if channels["sms"] or channels["whatsapp"]:
+        contact = get_notification_contact(database_path,user_id)
+        if not contact["phone_verified_at"]:
+            raise ValueError("Verify a phone number before enabling SMS or WhatsApp")
+        if channels["sms"] and not contact["consent_sms"]:
+            raise ValueError("Explicit SMS consent is required")
+        if channels["whatsapp"] and not contact["consent_whatsapp"]:
+            raise ValueError("Explicit WhatsApp consent is required")
+    if channels["push"]:
+        raise ValueError("Browser/native push subscription setup is not yet enabled")
     exams = sorted(set(str(x) for x in payload.get("exam_ids", []) if str(x) in
                        {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}))
     reminders = sorted(set(int(x) for x in payload.get("deadline_reminders", [30,14,7,3,1])
@@ -390,9 +489,9 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     senders.update(sender_overrides or {})
     with _connect_rows(database_path) as conn:
         due = conn.execute("""SELECT d.id,d.notification_id,d.channel,d.attempt_count,
-            n.user_id,n.title,n.body,n.priority,u.email
+            n.user_id,n.title,n.body,n.priority,u.email,c.phone_e164,c.consent_sms,c.consent_whatsapp
             FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id
-            JOIN users u ON u.id=n.user_id
+            JOIN users u ON u.id=n.user_id LEFT JOIN notification_contacts c ON c.user_id=n.user_id
             WHERE d.status IN ('queued','retry') AND d.next_attempt_at<=?
             ORDER BY d.id LIMIT ?""",(now_iso(),max(1,min(200,limit)))).fetchall()
     sent = failed = skipped = 0
@@ -426,9 +525,16 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
         try:
             recipient = item["email"] if channel == "email" else ""
             if channel in {"sms","whatsapp"}:
-                # Contact details are deliberately not inferred from email or user profile.
-                raise RuntimeError("Add and verify a phone number before enabling this channel")
-            senders[channel](recipient,item["title"],item["body"])
+                recipient=item["phone_e164"] or ""
+                consent_key="consent_sms" if channel=="sms" else "consent_whatsapp"
+                if not recipient or not item[consent_key]:
+                    raise RuntimeError("Verified phone number and channel consent are required")
+                if channel=="sms":
+                    senders[channel](recipient,item["body"])
+                else:
+                    senders[channel](recipient,item["title"],item["body"])
+            else:
+                senders[channel](recipient,item["title"],item["body"])
             with _connect_rows(database_path) as conn:
                 conn.execute("UPDATE notification_deliveries SET status='delivered',attempt_count=attempt_count+1,delivered_at=?,last_error='' WHERE id=?",
                              (now_iso(),item["id"]))
