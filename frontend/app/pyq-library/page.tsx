@@ -1,13 +1,13 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Download, ExternalLink, FileSearch, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import { Check, ExternalLink, FileSearch, RefreshCw, ShieldCheck } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {
-  acquireMappedOfficialPyq, getCurrentUser, getDiscoveredPyqMappings,
+  getCurrentUser, getDiscoveredPyqMappings,
   getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources,
-  uploadResourcePdf, DiscoveredPyqLink, PyqLinkMapping,
+  DiscoveredPyqLink, PyqLinkMapping,
   PyqCoverageMatrix, ResourceSource, User
 } from "@/lib/api";
 
@@ -46,34 +46,12 @@ export default function PyqLibraryPage() {
     if(user) refresh().catch(e => setError(e instanceof Error ? e.message : "Could not load PYQ registry"));
   },[user,sourceId]);
 
-  async function uploadUserCopy(documentId:number) {
-    const file = (document.getElementById(`pdf-${documentId}`) as HTMLInputElement).files?.[0];
-    if(!file) { setError("Choose the PDF copy you are entitled to use."); return; }
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await uploadResourcePdf(documentId,file);
-      setNotice(`Your PDF was processed: ${result.page_count} pages and ${result.questions_extracted} question candidates. Extracted questions remain pending review.`);
-      await refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : "PDF upload failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function acquire(mapping:PyqLinkMapping) {
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await acquireMappedOfficialPyq(mapping.document_id);
-      setNotice(`PDF acquired and processed: ${result.page_count} pages, ${result.questions_extracted} question candidates. Topic classification ran automatically; extraction quality and answer-key checks remain separate.`);
-      await refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : "Acquisition failed"); }
-    finally { setBusy(false); }
-  }
-
   if(!user) return <main className="auth-loading">Loading official PYQ pipeline…</main>;
 
   return <AppShell userName={user.display_name} title="Official PYQ pipeline">
     <div className="pc-page-heading">
       <div><div className="pc-kicker">OFFICIAL SOURCES · AUTOMATIC CLASSIFICATION</div><h1>PYQ acquisition pipeline</h1>
-      <p>Discover official papers. PrepCompass automatically identifies exam, year, stage and paper from the official link context, then classifies extracted questions by subject and syllabus topic.</p></div>
+      <p>PrepCompass discovers official papers, identifies exam/year/stage/paper, maps them to your selected exams and classifies eligible extracted questions in the background.</p></div>
       <button className="pc-secondary" disabled={busy} onClick={()=>refresh()}><RefreshCw size={15}/> Refresh</button>
     </div>
     {error && <div className="pc-alert">{error}</div>}
@@ -98,12 +76,12 @@ export default function PyqLibraryPage() {
             <td style={{maxWidth:390,wordBreak:"break-all"}}><a href={link.document_url} target="_blank" rel="noreferrer">{link.document_url}</a></td>
             <td>{new Date(link.last_seen_at).toLocaleDateString()}</td><td>{link.discovery_count}</td>
             <td>{matched.length ? matched.map(m=><div key={m.document_id}>{examLabel[m.exam_id]||m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code}</div>)
-              : link.metadata_status==="suggested" ? <div><b>{link.inferred_title||"Suggested paper identity"}</b><div className="pc-stat-note">{inferredExams.map(id=>examLabel[id]||id).join(", ")} · {link.inferred_cycle_year||"Year pending"} · {link.inferred_stage||"Stage pending"} · {link.inferred_paper_code||"Paper pending"}</div><div className="pc-stat-note">AI confidence {Math.round((link.inference_confidence||0)*100)}% · still awaiting identity review</div></div>
-              : link.metadata_status==="needs_review" ? <span className="pc-stat-note">Metadata suggestion needs review; no paper identity has been approved</span>
+              : link.metadata_status==="suggested" ? <div><b>{link.inferred_title||"Suggested paper identity"}</b><div className="pc-stat-note">{inferredExams.map(id=>examLabel[id]||id).join(", ")} · {link.inferred_cycle_year||"Year pending"} · {link.inferred_stage||"Stage pending"} · {link.inferred_paper_code||"Paper pending"}</div><div className="pc-stat-note">AI confidence {Math.round((link.inference_confidence||0)*100)}% · awaiting automatic confidence validation</div></div>
+              : link.metadata_status==="needs_review" ? <span className="pc-stat-note">Low-confidence metadata is queued for automatic reprocessing; no candidate review is required</span>
               : <span className="pc-stat-note">Awaiting enough official metadata; no details have been invented</span>}</td>
           </tr>;
         })}
-      </tbody></table></div> : <div className="pc-empty"><FileSearch size={22}/><p>No links are recorded for this source yet. Run discovery to populate the registry from its official listing.</p></div>}
+      </tbody></table></div> : <div className="pc-empty"><FileSearch size={22}/><p>No links are recorded for this source yet. The background worker will check the publisher listing on its next scheduled run.</p></div>}
     </section>
 
     <section className="pc-panel" style={{marginBottom:16}}>
@@ -118,16 +96,11 @@ export default function PyqLibraryPage() {
             <small style={{wordBreak:"break-all"}}>{m.document_url}</small>
           </div>
           {m.review_status==="pending_review" && <p className="pc-stat-note">This record did not reach the automatic metadata-confidence threshold. It remains a source candidate; PrepCompass will retry classification on a later source refresh. No manual topic tagging is required.</p>}{m.review_status==="auto_classified" && <span className="pc-count"><Check size={13}/> Metadata auto-classified</span>}
-          {m.rights_status==="permission_pending" && <p className="pc-stat-note">Publisher-hosted copy only. PrepCompass will not download or redistribute a document unless its reuse rights are established; this does not require any candidate action.</p>}
-          {(m.review_status==="approved" || m.review_status==="auto_classified") && m.rights_status==="user_provided" && (!paper?.file_size || paper.file_size===0) && <div style={{minWidth:240}}>
-            <label className="pc-form">YOUR PERMITTED PDF COPY<input id={`pdf-${m.document_id}`} type="file" accept="application/pdf,.pdf"/></label>
-            <button className="pc-primary" disabled={busy} onClick={()=>uploadUserCopy(m.document_id)}><Upload size={14}/> Upload and extract</button>
-          </div>}
-          {(m.review_status==="approved" || m.review_status==="auto_classified") && ["licensed","public_domain"].includes(m.rights_status) && (!paper?.file_size || paper.file_size===0) && <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire and extract</button>}
+          {m.rights_status==="link_only" && <p className="pc-stat-note">Publisher-hosted source link. PrepCompass keeps this as a searchable reference and will only ingest the file if its reuse terms permit it.</p>}
           {paper?.file_size && paper.file_size>0 && paper.verification_status!=="verified" && <p className="pc-stat-note">Automated extraction is available; the document remains excluded from scored mocks until integrity and source checks pass.</p>}
           {paper?.verification_status==="verified" && <span className="pc-count"><Check size={13}/> Paper verified</span>}
         </article>;
-      }) : <div className="pc-empty"><p>Paper records appear here automatically when the official link contains a clear exam, year, stage and paper identity. Discover a source above to begin; ambiguous links remain visible rather than being assigned guessed metadata.</p></div>}
+      }) : <div className="pc-empty"><p>Paper records appear automatically as the scheduled source worker discovers and classifies official links. Ambiguous records are retried automatically; no candidate tagging or review is required.</p></div>}
 
     </section>
 
@@ -136,7 +109,7 @@ export default function PyqLibraryPage() {
       {coverage?.notice && <p className="pc-stat-note">{coverage.notice}</p>}
       {coverage?.papers.length ? <div style={{overflowX:"auto"}}><table className="pc-table"><thead><tr><th>Exam</th><th>Year</th><th>Stage</th><th>Paper</th><th>File status</th><th>Questions</th><th>Approved</th></tr></thead><tbody>
         {coverage.papers.map(p=><tr key={p.id}><td>{examLabel[p.exam_id]||p.exam_id}</td><td>{p.cycle_year}</td><td>{p.stage}</td><td>{p.paper_code} · {p.title}</td><td>{p.verification_status} / {p.extraction_status}</td><td>{p.extracted_questions}</td><td>{p.approved_questions}</td></tr>)}
-      </tbody></table></div> : <div className="pc-empty"><p>No papers have been acquired or uploaded yet. Automatic metadata mapping is independent of file storage; add a permitted copy to begin extraction and question-level subject/topic classification.</p></div>}
+      </tbody></table></div> : <div className="pc-empty"><p>No source documents are currently eligible for local extraction. Official links and metadata continue to be collected automatically; files are only ingested when reuse rights allow it.</p></div>}
       <div className="pc-review-source">{coverage?.discovery_candidates.map((x,i)=><span key={i}>{x.source_id}: {x.review_status} — {x.count}</span>)}</div>
     </section>
   </AppShell>;
