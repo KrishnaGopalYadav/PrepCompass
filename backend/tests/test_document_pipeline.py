@@ -184,6 +184,11 @@ def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypa
     assert "gs.polity_governance.constitution" in item["topic_ids"]
     assert item["classification_status"] == "auto_suggested"
     assert item["classification_confidence"] > 0
+    assert item["classification_context"]["exam_id"] == "upsc_cse"
+    assert item["classification_context"]["cycle_year"] == 2024
+    assert item["classification_context"]["stage"] == "preliminary"
+    assert item["classification_context"]["paper_code"] == "GS-1"
+    assert item["classification_context"]["review_required"] is True
 
 def test_topic_classifier_uses_exam_context_for_forestry():
     gs = document_pipeline.suggest_topic_ids("Forest conservation and forest cover in protected areas", exam_id="upsc_cse")
@@ -245,3 +250,40 @@ def test_context_aware_classifier_does_not_invent_missing_paper_metadata():
     assert result["stage"] is None
     assert result["paper_code"] is None
     assert result["review_required"] is True
+
+
+def test_gs_paper_code_normalization_and_preliminary_context():
+    result = document_pipeline.classify_question(
+        "Explain the role of the Constitution and fundamental rights.",
+        "upsc_cse", cycle_year=2024, stage="preliminary", paper_code="GS1",
+    )
+    assert result["paper_code"] == "GS-1"
+    assert result["stage"] == "preliminary"
+    assert "gs.polity_governance.constitution" in result["topic_ids"]
+    assert all(not topic.startswith(("ifos.geology.", "ifos.forestry.")) for topic in result["topic_ids"])
+    assert set(result["context_dimensions"]) == {"exam_id", "cycle_year", "stage", "paper_code"}
+
+
+def test_syllabus_pyq_coverage_reports_mapped_and_unmapped_questions_and_missing_keys(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    document_id = paper(client)
+    created = client.post(f"/api/resources/documents/{document_id}/questions", json={
+        "question_number": "1",
+        "question_text": "Explain the constitutional framework and fundamental rights in India.",
+        "topic_ids": ["gs.polity_governance.constitution"],
+        "answer_status": "not_available",
+    })
+    assert created.status_code == 201
+    report = client.get(
+        "/api/syllabus/pyq-coverage?exam_id=upsc_cse&cycle_year=2024&stage=preliminary"
+    )
+    assert report.status_code == 200
+    payload = report.json()
+    assert payload["summary"]["documents"] == 1
+    assert payload["summary"]["questions"] == 1
+    assert payload["summary"]["questions_with_taxonomy_mapping"] == 1
+    assert payload["summary"]["unmapped_questions"] == 0
+    assert payload["summary"]["documents_missing_answer_keys"] == 1
+    assert payload["summary"]["taxonomy_linked_nodes"] > 0
+    assert any(item["has_pyq"] for item in payload["topics"])
+    assert "does not prove that no official PYQ exists" in payload["notice"]
