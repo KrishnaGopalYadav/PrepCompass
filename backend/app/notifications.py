@@ -255,6 +255,72 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
     return {"status":"completed","reports_queued":queued}
 
 
+
+def run_daily_and_monthly_progress_notifications(database_path=DATABASE, now=None):
+    """Queue opted-in daily and month-end progress summaries in India local time."""
+    local_now = now or datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    if local_now.tzinfo is None:
+        local_now = local_now.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    if local_now.hour < 20:
+        return {"status":"not_due","daily_queued":0,"monthly_queued":0}
+    today = local_now.date()
+    month_start = today.replace(day=1)
+    last_day = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    with _connect_rows(database_path) as conn:
+        profiles = conn.execute("""SELECT p.user_id,p.daily_hours,p.selected_days
+            FROM planner_profiles p JOIN users u ON u.id=p.user_id""").fetchall()
+    daily_queued = monthly_queued = 0
+    for profile in profiles:
+        user_id = int(profile["user_id"])
+        prefs = get_preferences(database_path,user_id)
+        if not prefs["daily_digest"] and not (prefs["monthly_digest"] and today == last_day):
+            continue
+        try:
+            selected_days = set(int(x) for x in json.loads(profile["selected_days"] or "[]"))
+        except (TypeError,ValueError):
+            selected_days = set()
+        daily_start = today.isoformat()
+        with _connect_rows(database_path) as conn:
+            today_row = conn.execute("""SELECT COALESCE(SUM(duration_minutes),0) AS minutes,
+                COUNT(*) AS sessions FROM study_sessions WHERE user_id=? AND studied_on=?""",
+                (user_id,daily_start)).fetchone()
+            today_subjects = conn.execute("""SELECT subject,SUM(duration_minutes) AS minutes
+                FROM study_sessions WHERE user_id=? AND studied_on=? GROUP BY subject
+                ORDER BY minutes DESC LIMIT 3""",(user_id,daily_start)).fetchall()
+        actual_today = int(today_row["minutes"] or 0)
+        planned_today = int(round(float(profile["daily_hours"] or 0)*60)) if today.weekday() in selected_days else 0
+        if prefs["daily_digest"]:
+            top = ", ".join(f"{row['subject']}: {int(row['minutes'])} min" for row in today_subjects) or "No logged study sessions"
+            percent = round(actual_today/planned_today*100) if planned_today else 0
+            enqueue_notification(database_path,user_id,"preparation_progress","Your daily preparation summary",
+                f"{daily_start}: {actual_today} of {planned_today} planned minutes ({percent}%). "
+                f"Sessions: {int(today_row['sessions'] or 0)}. Subjects: {top}.",
+                f"daily-progress:{daily_start}","normal")
+            daily_queued += 1
+        if prefs["monthly_digest"] and today == last_day:
+            with _connect_rows(database_path) as conn:
+                month_row = conn.execute("""SELECT COALESCE(SUM(duration_minutes),0) AS minutes,
+                    COUNT(*) AS sessions FROM study_sessions WHERE user_id=? AND studied_on BETWEEN ? AND ?""",
+                    (user_id,month_start.isoformat(),today.isoformat())).fetchone()
+                month_subjects = conn.execute("""SELECT subject,SUM(duration_minutes) AS minutes
+                    FROM study_sessions WHERE user_id=? AND studied_on BETWEEN ? AND ?
+                    GROUP BY subject ORDER BY minutes DESC LIMIT 5""",
+                    (user_id,month_start.isoformat(),today.isoformat())).fetchall()
+            planned_days = sum(1 for offset in range((today-month_start).days+1)
+                               if (month_start+timedelta(days=offset)).weekday() in selected_days)
+            planned_month = int(round(float(profile["daily_hours"] or 0)*60*planned_days))
+            actual_month = int(month_row["minutes"] or 0)
+            month_percent = round(actual_month/planned_month*100) if planned_month else 0
+            month_top = ", ".join(f"{row['subject']}: {int(row['minutes'])} min" for row in month_subjects) or "No logged study sessions"
+            enqueue_notification(database_path,user_id,"preparation_progress","Your monthly preparation report",
+                f"{month_start.isoformat()} to {today.isoformat()}: {actual_month} of {planned_month} planned minutes "
+                f"({month_percent}%). Sessions: {int(month_row['sessions'] or 0)}. "
+                f"Most-studied subjects: {month_top}. Review weak topics and set next month's targets.",
+                f"monthly-progress:{today.strftime('%Y-%m')}","normal")
+            monthly_queued += 1
+    return {"status":"completed","daily_queued":daily_queued,"monthly_queued":monthly_queued}
+
+
 def _send_email(recipient, title, body):
     host = os.getenv("SMTP_HOST", "")
     if not host: raise RuntimeError("SMTP_HOST is not configured")
