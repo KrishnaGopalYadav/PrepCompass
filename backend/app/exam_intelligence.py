@@ -162,6 +162,22 @@ def _extract_proposals(text: str, source_url: str, links: list[dict]) -> list[di
     return events[:80]
 
 
+
+def _date_supported(value: str, evidence: str) -> bool:
+    """Require the date to appear in the same source excerpt as the proposed event."""
+    formats = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+               "%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y")
+    for fmt in formats:
+        try:
+            parsed = datetime.strptime(value, "%Y-%m-%d")
+            rendered = parsed.strftime(fmt)
+        except ValueError:
+            continue
+        if rendered.casefold() in evidence.casefold():
+            return True
+    return False
+
+
 def _valid_event(raw: dict, source: dict, snapshot_id: int, page_text: str) -> dict | None:
     exam_id = str(raw.get("exam_id", ""))
     event_type = str(raw.get("event_type", "other"))
@@ -185,7 +201,7 @@ def _valid_event(raw: dict, source: dict, snapshot_id: int, page_text: str) -> d
         elif isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             try:
                 datetime.strptime(value, "%Y-%m-%d")
-                dates[field] = value
+                dates[field] = value if _date_supported(value, evidence) else None
             except ValueError:
                 dates[field] = None
         else:
