@@ -373,4 +373,17 @@ def review_exam_notice(database_path: str, notice_id: int, decision: str, note: 
         if result.rowcount != 1:
             raise ValueError("Pending exam notice not found")
         row = db.execute("SELECT * FROM exam_intelligence_notices WHERE id=?", (notice_id,)).fetchone()
-        return dict(row)
+        item = dict(row)
+        if decision == "approved" and item.get("syllabus_change"):
+            # Flag existing syllabus records as potentially stale; never rewrite syllabus text automatically.
+            try:
+                source_ids = [source[0] for source in db.execute(
+                    "SELECT DISTINCT source_id FROM syllabus_nodes WHERE exam_id=? AND source_id IS NOT NULL",
+                    (item["exam_id"],)).fetchall()]
+                if source_ids:
+                    placeholders = ",".join("?" for _ in source_ids)
+                    db.execute(f"UPDATE syllabus_sources SET verification_status='update_detected_needs_review' WHERE source_id IN ({placeholders})",
+                               source_ids)
+            except sqlite3.OperationalError:
+                pass
+        return item
