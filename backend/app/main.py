@@ -688,7 +688,8 @@ def get_planner_setup(user=Depends(current_user)):
 
 @app.get("/api/planner/roadmap")
 def planner_long_range_roadmap(user=Depends(current_user)):
-    return build_long_range_roadmap(DATABASE_PATH, user["id"])
+    india_today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    return build_long_range_roadmap(DATABASE_PATH, user["id"], india_today)
 
 
 @app.post("/api/planner/setup")
