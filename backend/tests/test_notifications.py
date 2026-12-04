@@ -191,3 +191,25 @@ def test_phone_verification_rejects_bad_code_and_persists_attempt(tmp_path,monke
     with db.connect(path) as conn:
         attempts=conn.execute("SELECT verification_attempts FROM notification_contacts WHERE user_id=1").fetchone()[0]
     assert attempts == 1
+
+
+def test_messaging_delivery_uses_verified_contact_and_channel_consent(tmp_path,monkeypatch):
+    import re
+    from app.notifications import request_phone_verification,verify_phone_number
+    monkeypatch.setenv("NOTIFICATION_OTP_SECRET","test-secret-that-is-at-least-32-characters-long")
+    otp_sms=[]
+    monkeypatch.setattr("app.notifications._send_sms",lambda phone,body:otp_sms.append((phone,body)))
+    path=setup_db(tmp_path)
+    request_phone_verification(path,1,"+919876543210",True,True)
+    code=re.search(r"code is (\d{6})",otp_sms[0][1]).group(1)
+    verify_phone_number(path,1,code)
+    save_preferences(path,1,{"channels":{"sms":True,"whatsapp":True},"quiet_start":"00:00","quiet_end":"00:00"})
+    enqueue_notification(path,1,"exam","Notice","A verified exam update","verified-channel-event")
+    sent=[]
+    result=process_delivery_queue(path,sender_overrides={
+        "sms":lambda phone,body:sent.append(("sms",phone,body)),
+        "whatsapp":lambda phone,title,body:sent.append(("whatsapp",phone,title,body)),
+    })
+    assert result["sent"] == 2
+    assert {entry[0] for entry in sent} == {"sms","whatsapp"}
+    assert all(entry[1] == "+919876543210" for entry in sent)
