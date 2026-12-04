@@ -15,6 +15,7 @@ MIGRATIONS = [
     ("0010_official_exam_intelligence_and_automation", "Track official examination notices, application deadlines, review status and recurring source refresh"),
     ("0011_automated_pyq_candidate_metadata", "Persist AI-inferred exam, year, stage and paper metadata for scheduled official PDF discovery candidates"),
     ("0012_syllabus_change_proposals", "Persist evidence-backed proposed syllabus topic changes from official examination notices"),
+    ("0013_exam_source_registry_identity", "Add an insert-returning compatible identifier to the official exam source registry"),
 ]
 
 def apply_schema_migrations(database_path):
