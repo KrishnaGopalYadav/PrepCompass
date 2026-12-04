@@ -6,6 +6,7 @@ safe to restart: both ingestion paths are idempotent and record job outcomes.
 from __future__ import annotations
 
 import asyncio
+import httpx
 import os
 import signal
 import time
