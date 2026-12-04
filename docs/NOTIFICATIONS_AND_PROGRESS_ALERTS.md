@@ -32,10 +32,11 @@
 1. Copy `backend/.env.example` to `backend/.env` if it does not already exist.
 2. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` to a test/transactional SMTP account.
 3. Set `NOTIFICATION_OTP_SECRET` for phone verification. Configure Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`) for OTP and SMS. Configure Meta WhatsApp Cloud API credentials and an approved template for WhatsApp.
-4. For browser push, generate a VAPID key pair and configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`.
-5. Restart the API, frontend and worker with `docker compose up -d --build api frontend current-affairs-worker`.
-6. In PrepCompass open **Settings → Notifications & reminders**, verify your phone before opting into SMS/WhatsApp, enable browser push on each browser, select target exams and reminder offsets, then save.
-7. Open **Notification inbox** to see in-app events and per-channel delivery status. The delivery worker records successful sends and failures in `notification_deliveries`.
+4. Generate `NOTIFICATION_OTP_SECRET` with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Configure Twilio credentials for OTP/SMS and WhatsApp Cloud API credentials plus a pre-approved template with two body parameters (title and body) for WhatsApp.
+5. For browser push, generate a VAPID key pair (for example, with the `web-push` CLI) and configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`.
+6. Restart the API, frontend and worker with `docker compose up -d --build api frontend current-affairs-worker`.
+7. In PrepCompass open **Settings → Notifications & reminders**, verify your phone before opting into SMS/WhatsApp, enable browser push on each browser, select target exams and reminder offsets, then save.
+8. Open **Notification inbox** to see in-app events and per-channel delivery status. The delivery worker records successful sends and failures in `notification_deliveries`.
 
 Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery and unsubscribe/consent policies are reviewed for production.
 
