@@ -27,6 +27,8 @@ from app.resource_catalog import (ensure_resource_schema, list_sources as list_r
                                   record_discovered_pdf_links)
 from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
 from app.pyq_intelligence import infer_paper_metadata
+from app.source_acquisition import ensure_source_acquisition_schema, run_source_acquisition
+from app.ai_question_classifier import classify_document_questions_with_ai
 from app.current_affairs import (
     ensure_current_affairs_schema,
     ingest_source,
@@ -55,6 +57,8 @@ EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SE
 EXAM_MONITOR_INTERVAL = max(3600, int(os.getenv("EXAM_INTELLIGENCE_POLL_SECONDS", "43200")))
 KNOWLEDGE_REFRESH_INTERVAL = max(3600, int(os.getenv("KNOWLEDGE_INDEX_REFRESH_SECONDS", "86400")))
 PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS", "86400")))
+SOURCE_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_ACQUISITION_SECONDS", "86400")))
+AUTO_CLASSIFICATION_INTERVAL = max(900, int(os.getenv("PYQ_AUTO_CLASSIFICATION_SECONDS", "3600")))
 NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
 NOTIFICATION_INTELLIGENCE_INTERVAL = max(900, int(os.getenv("NOTIFICATION_INTELLIGENCE_SECONDS", "900")) )
 try:
@@ -268,6 +272,65 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
             "pending_candidates": inserted, "failed_sources": failed, "errors": errors}
 
 
+def run_official_source_acquisition(database_path: str = DATABASE,
+                                    acquisition_fn: Callable | None = None,
+                                    record_fn: Callable | None = None) -> dict:
+    """Refresh the allowlisted source registry and persist bounded, classified excerpts."""
+    started = datetime.now(timezone.utc).isoformat()
+    acquire = acquisition_fn or run_source_acquisition
+    save_job = record_fn or record_job
+    try:
+        result = acquire(database_path)
+        status = result.get("status", "completed")
+        discovered = int(result.get("documents_indexable", 0))
+        inserted = int(result.get("sources_succeeded", 0))
+        error = "; ".join(result.get("errors", []))[:1500]
+    except Exception as exc:
+        result = {"status": "failed", "sources_checked": 0, "sources_succeeded": 0,
+                  "sources_failed": 0, "documents_indexable": 0, "errors": [str(exc)[:300]]}
+        status, discovered, inserted = "failed", 0, 0
+        error = type(exc).__name__ + ": " + str(exc)[:300]
+    save_job(database_path, "official_source_acquisition", status, started,
+             datetime.now(timezone.utc).isoformat(), discovered, inserted, error)
+    return result
+
+
+def run_pending_pyq_classification(database_path: str = DATABASE,
+                                   classifier: Callable | None = None,
+                                   document_limit: int = 100) -> dict:
+    """Automatically classify extracted PYQs for each eligible account in the background."""
+    classify = classifier or classify_document_questions_with_ai
+    processed_documents = processed_questions = classified_questions = failures = 0
+    errors = []
+    try:
+        with sqlite3.connect(database_path) as connection:
+            users = [int(row[0]) for row in connection.execute("SELECT id FROM users ORDER BY id").fetchall()]
+        for user_id in users:
+            with sqlite3.connect(database_path) as connection:
+                documents = [int(row[0]) for row in connection.execute("""SELECT DISTINCT d.id
+                    FROM resource_documents d JOIN pyq_questions q ON q.document_id=d.id
+                    WHERE (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
+                      AND q.review_source='pdf_extraction' AND q.review_status='pending_review'
+                      AND COALESCE(q.classification_status,'') NOT IN ('user_confirmed','ai_auto_classified')
+                    ORDER BY d.id LIMIT ?""", (user_id, document_limit)).fetchall()]
+            for document_id in documents:
+                try:
+                    result = asyncio.run(classify(database_path, document_id, user_id, limit=100))
+                    processed_documents += 1
+                    processed_questions += int(result.get("processed", 0))
+                    classified_questions += int(result.get("ai_classified", 0))
+                    failures += len(result.get("provider_failures", []))
+                except Exception as exc:
+                    failures += 1
+                    errors.append(f"document={document_id}: {type(exc).__name__}")
+    except Exception as exc:
+        errors.append(type(exc).__name__ + ": " + str(exc)[:250])
+    return {"status": "completed_with_warnings" if errors or failures else "completed",
+            "documents_processed": processed_documents, "questions_processed": processed_questions,
+            "questions_classified": classified_questions, "provider_failures": failures,
+            "errors": errors[:30]}
+
+
 def _fetch_official_landing_page(source_id: str, landing_url: str) -> str:
     from app.pyq_acquisition import validate_official_url
     url = validate_official_url(source_id, landing_url)
@@ -399,6 +462,7 @@ def main():
     delivery_result = process_delivery_queue(DATABASE)
     print(f"Notification delivery queue: {delivery_result}", flush=True)
     ensure_resource_schema(DATABASE)
+    ensure_source_acquisition_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
@@ -411,9 +475,15 @@ def main():
     print(f"Grounded RAG index refresh: {knowledge_result}", flush=True)
     pyq_result = run_pyq_source_discovery(DATABASE)
     print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
+    source_result = run_official_source_acquisition(DATABASE)
+    print(f"Official study-source acquisition: {source_result}", flush=True)
+    classification_result = run_pending_pyq_classification(DATABASE)
+    print(f"Automatic PYQ classification: {classification_result}", flush=True)
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
     next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
     next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
+    next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
+    next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
     next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
     next_notification_intelligence = 0.0
     next_archive = 0.0
@@ -457,6 +527,14 @@ def main():
             pyq_result = run_pyq_source_discovery(DATABASE)
             print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
             next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
+        if now >= next_source_acquisition:
+            source_result = run_official_source_acquisition(DATABASE)
+            print(f"Official study-source acquisition: {source_result}", flush=True)
+            next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
+        if now >= next_auto_classification:
+            classification_result = run_pending_pyq_classification(DATABASE)
+            print(f"Automatic PYQ classification: {classification_result}", flush=True)
+            next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
