@@ -145,6 +145,7 @@ def test_ifos_geology_current_affairs_uses_granular_topic_and_syllabus_node_evid
     topic = next(item for item in context["evidence"]["topics"]
                  if item["topic_id"] == "ifos.geology.groundwater_aquifers")
     assert topic["syllabus_nodes"][0]["source_locator"].startswith("IFoS 2026")
+    assert {node["node_id"] for node in topic["syllabus_nodes"]} == {"ifos-geology-groundwater"}
 
 
 def test_pcs_2026_syllabus_nodes_are_used_for_current_affairs_evidence(tmp_path):
