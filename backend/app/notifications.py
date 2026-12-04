@@ -570,7 +570,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     senders.update(sender_overrides or {})
     with _connect_rows(database_path) as conn:
         due = conn.execute("""SELECT d.id,d.notification_id,d.channel,d.attempt_count,
-            n.user_id,n.title,n.body,n.priority,n.source_url,u.email,c.phone_e164,c.consent_sms,c.consent_whatsapp
+            n.user_id,n.title,n.body,n.priority,n.source_url,u.email,c.phone_e164,c.phone_verified_at,c.consent_sms,c.consent_whatsapp
             FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id
             JOIN users u ON u.id=n.user_id LEFT JOIN notification_contacts c ON c.user_id=n.user_id
             WHERE d.status IN ('queued','retry') AND d.next_attempt_at<=?
@@ -617,7 +617,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
             if channel in {"sms","whatsapp"}:
                 recipient=item["phone_e164"] or ""
                 consent_key="consent_sms" if channel=="sms" else "consent_whatsapp"
-                if not recipient or not item[consent_key]:
+                if not recipient or not item["phone_verified_at"] or not item[consent_key]:
                     raise RuntimeError("Verified phone number and channel consent are required")
                 if channel=="sms":
                     senders[channel](recipient,item["body"])
