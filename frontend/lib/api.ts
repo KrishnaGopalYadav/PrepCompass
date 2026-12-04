@@ -304,7 +304,8 @@ export type ExamIntelligenceNotice = {
   id:number; exam_id:string; event_type:string; title:string; notice_url:string;
   notification_date:string|null; application_start_date:string|null;
   application_deadline:string|null; fee_deadline:string|null; exam_date:string|null;
-  syllabus_change:number; confidence:number; evidence_excerpt:string; status:string;
+  syllabus_change:number; syllabus_change_summary:string; proposed_topic_changes_json:string;
+  confidence:number; evidence_excerpt:string; status:string;
 };
 export type ExamDeadlineAlert = {
   notice_id:number; exam_id:string; title:string; event_type:string; event_date:string;
