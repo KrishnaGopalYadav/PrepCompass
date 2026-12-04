@@ -277,3 +277,24 @@ def test_weekly_ai_coach_uses_only_supplied_free_provider_metrics(monkeypatch):
     result=_generate_weekly_coach_summary({"actual_minutes":240})
     assert result["summary"] == "Keep the consistent study rhythm."
     assert result["weak_topics"] == ["Modern history"]
+
+
+def test_withdrawing_messaging_consent_disables_channels_and_cancels_queue(tmp_path,monkeypatch):
+    import re
+    from app.notifications import request_phone_verification,verify_phone_number,update_notification_contact_consent
+    monkeypatch.setenv("NOTIFICATION_OTP_SECRET","test-secret-that-is-at-least-32-characters-long")
+    sent=[]
+    monkeypatch.setattr("app.notifications._send_sms",lambda phone,body:sent.append(body))
+    path=setup_db(tmp_path)
+    request_phone_verification(path,1,"+919876543210",True,True)
+    code=re.search(r"code is (\d{6})",sent[0]).group(1)
+    verify_phone_number(path,1,code)
+    save_preferences(path,1,{"channels":{"sms":True,"whatsapp":True}})
+    enqueue_notification(path,1,"exam","Queued","Pending","consent-withdrawal")
+    updated=update_notification_contact_consent(path,1,False,False)
+    assert not updated["consent_sms"] and not updated["consent_whatsapp"]
+    prefs=get_preferences(path,1)
+    assert not prefs["channels"]["sms"] and not prefs["channels"]["whatsapp"]
+    with db.connect(path) as conn:
+        statuses=conn.execute("SELECT status FROM notification_deliveries ORDER BY channel").fetchall()
+    assert all(row[0] == "cancelled" for row in statuses)
