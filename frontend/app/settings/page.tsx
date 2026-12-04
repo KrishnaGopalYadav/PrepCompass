@@ -7,7 +7,8 @@ import AppShell from "@/components/AppShell";
 import { useTheme, type Theme } from "@/components/ThemeProvider";
 import {
   getCurrentUser, getNotificationPreferences, saveNotificationPreferences,
-  type User, type NotificationPreferences,
+  getNotificationContact, requestNotificationPhoneVerification, verifyNotificationPhone,
+  type User, type NotificationPreferences, type NotificationContact,
 } from "@/lib/api";
 
 const exams = [
@@ -22,13 +23,20 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  const [contact,setContact] = useState<NotificationContact|null>(null);
+  const [phone,setPhone] = useState("");
+  const [otp,setOtp] = useState("");
+  const [consentSms,setConsentSms] = useState(false);
+  const [consentWhatsapp,setConsentWhatsapp] = useState(false);
+  const [verificationSent,setVerificationSent] = useState(false);
+  const [contactBusy,setContactBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([getCurrentUser(), getNotificationPreferences()])
-      .then(([account, preferences]) => { setUser(account); setPrefs(preferences); })
+    Promise.all([getCurrentUser(), getNotificationPreferences(), getNotificationContact()])
+      .then(([account, preferences, notificationContact]) => { setUser(account); setPrefs(preferences); setContact(notificationContact); setPhone(notificationContact.phone_e164); setConsentSms(notificationContact.consent_sms); setConsentWhatsapp(notificationContact.consent_whatsapp); })
       .catch(() => router.replace("/login"));
   }, [router]);
 
@@ -41,6 +49,26 @@ export default function SettingsPage() {
 
   function update<K extends keyof NotificationPreferences>(key: K, value: NotificationPreferences[K]) {
     setPrefs(current => current ? { ...current, [key]: value } : current);
+  }
+
+  async function requestPhoneCode() {
+    setContactBusy(true); setMessage(""); setError("");
+    try {
+      const result=await requestNotificationPhoneVerification({phone_e164:phone,consent_sms:consentSms,consent_whatsapp:consentWhatsapp});
+      setVerificationSent(true);
+      setMessage(`Verification code sent. It expires in ${Math.round(result.expires_in_seconds/60)} minutes.`);
+    } catch(err) { setError(err instanceof Error ? err.message : "Could not send verification code."); }
+    finally { setContactBusy(false); }
+  }
+
+  async function confirmPhoneCode() {
+    setContactBusy(true); setMessage(""); setError("");
+    try {
+      const result=await verifyNotificationPhone(otp);
+      setContact(result); setPhone(result.phone_e164); setVerificationSent(false); setOtp("");
+      setMessage("Phone number verified. You can now enable the messaging channels for which you gave consent.");
+    } catch(err) { setError(err instanceof Error ? err.message : "Phone verification failed."); }
+    finally { setContactBusy(false); }
   }
 
   async function save() {
@@ -97,8 +125,18 @@ export default function SettingsPage() {
             <label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.email} onChange={e => update("channels",{...prefs.channels,email:e.target.checked})} /> Enable email alerts</label>
           </div>
           <p className="pc-settings-note">Email delivery requires SMTP settings on the PrepCompass server. No email is sent until that service is configured.</p>
-          <div className="pc-account-detail"><span>SMS / WHATSAPP / PUSH</span><b>Provider and contact verification setup pending</b></div>
-          <p className="pc-settings-note">SMS requires a verified phone number and messaging provider. WhatsApp requires Meta Business approval and templates. Browser/native push still needs subscription and VAPID setup.</p>
+          <div className="pc-account-detail"><span>VERIFIED PHONE NUMBER</span><b>{contact?.phone_verified_at ? `Verified: ${contact.phone_e164}` : "Verification required for SMS / WhatsApp"}</b></div>
+          <div className="pc-notification-options">
+            <label>Phone number in international format <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+919876543210" /></label>
+            <label><input type="checkbox" checked={consentSms} onChange={e => setConsentSms(e.target.checked)} /> I consent to receive PrepCompass service notifications by SMS</label>
+            <label><input type="checkbox" checked={consentWhatsapp} onChange={e => setConsentWhatsapp(e.target.checked)} /> I consent to receive PrepCompass service notifications by WhatsApp</label>
+            <button type="button" className="pc-notification-refresh" disabled={contactBusy || !consentSms || !phone} onClick={requestPhoneCode}>{contactBusy ? "Please wait…" : "Send verification code"}</button>
+            {verificationSent && <><label>Six-digit verification code <input inputMode="numeric" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\\D/g,"").slice(0,6))} placeholder="000000" /></label><button type="button" className="pc-notification-refresh" disabled={contactBusy || otp.length!==6} onClick={confirmPhoneCode}>Verify phone number</button></>}
+          </div>
+          <div className="pc-account-detail"><span>SMS DELIVERY</span><label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.sms} disabled={!contact?.phone_verified_at || !contact.consent_sms} onChange={e => update("channels",{...prefs.channels,sms:e.target.checked})} /> Enable SMS alerts</label></div>
+          <div className="pc-account-detail"><span>WHATSAPP DELIVERY</span><label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.whatsapp} disabled={!contact?.phone_verified_at || !contact.consent_whatsapp} onChange={e => update("channels",{...prefs.channels,whatsapp:e.target.checked})} /> Enable WhatsApp alerts</label></div>
+          <p className="pc-settings-note">SMS requires Twilio credentials. WhatsApp requires Meta Business approval, an approved template and credentials. Browser/native push still needs subscription and VAPID setup.</p>
+          <div className="pc-account-detail"><span>BROWSER / NATIVE PUSH</span><b>Subscription integration pending</b></div>
 
           <div className="pc-account-detail"><span>EXAM FILTER</span><b>Select the exams you want alerts for</b></div>
           <div className="pc-notification-options">
