@@ -197,7 +197,8 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
          "link_only", digest, now_iso(), status_code))
 
 
-def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,\n                           batch_size: int = 12) -> dict:
+def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
+                           batch_size: int = 12) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     started = now_iso()
