@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import httpx
+import json
 import os
 import signal
 import time
@@ -22,6 +23,7 @@ from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
 from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
                                   record_discovered_pdf_links)
 from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
+from app.pyq_intelligence import infer_paper_metadata
 from app.current_affairs import (
     ensure_current_affairs_schema,
     ingest_source,
@@ -201,13 +203,14 @@ def run_knowledge_refresh(database_path: str = DATABASE, rebuild_fn: Callable | 
 
 
 def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
-                             discoverer=None, record_links_fn=None,
+                             discoverer=None, record_links_fn=None, inferer=None,
                              record_fn: Callable | None = None) -> dict:
     """Discover official PDF candidates only; never download or approve their rights."""
     started = datetime.now(timezone.utc).isoformat()
     fetch = fetcher or _fetch_official_landing_page
     discover = discoverer or discover_pdf_link_details
     save_links = record_links_fn or record_discovered_pdf_links
+    infer = inferer or infer_paper_metadata
     save_job = record_fn or record_job
     discovered = inserted = checked = failed = 0
     errors = []
@@ -224,6 +227,28 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
                 rows = save_links(database_path, source_id, urls)
                 discovered += len(urls)
                 inserted += sum(1 for row in rows if row.get("review_status") == "pending_mapping")
+                for candidate in details:
+                    metadata = infer(source_id, candidate["url"], candidate.get("label", ""))
+                    if not metadata:
+                        continue
+                    try:
+                        confidence = max(0.0, min(1.0, float(metadata.get("confidence", 0))))
+                    except (TypeError, ValueError):
+                        confidence = 0.0
+                    exam_ids = metadata.get("exam_ids", [])
+                    if not isinstance(exam_ids, list):
+                        exam_ids = []
+                    metadata_status = "suggested" if confidence >= 0.78 and exam_ids else "needs_review"
+                    with sqlite3.connect(database_path) as db:
+                        db.execute("""UPDATE discovered_pdf_links SET inferred_exam_ids_json=?,
+                            inferred_cycle_year=?,inferred_stage=?,inferred_paper_code=?,inferred_title=?,
+                            inferred_language=?,inference_confidence=?,metadata_status=?,last_inferred_at=?
+                            WHERE source_id=? AND document_url=?""",
+                            (json.dumps(exam_ids), metadata.get("cycle_year"), metadata.get("stage"),
+                             metadata.get("paper_code"), metadata.get("title"), metadata.get("language"),
+                             confidence, metadata_status, datetime.now(timezone.utc).isoformat(),
+                             source_id, candidate["url"]))
+                        db.commit()
             except Exception as exc:
                 failed += 1
                 errors.append(source_id + ": " + type(exc).__name__)
