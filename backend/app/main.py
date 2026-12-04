@@ -44,7 +44,7 @@ from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
-from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, review_exam_notice)
+from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -2034,6 +2034,12 @@ def current_affairs_relevance_status(user=Depends(current_user)):
 @app.get("/api/exam-intelligence/sources")
 def exam_intelligence_sources(user=Depends(current_user)):
     return {"items": list_exam_sources(DATABASE_PATH)}
+
+
+
+@app.get("/api/exam-intelligence/alerts")
+def exam_intelligence_alerts(user=Depends(current_user)):
+    return {"items": list_user_deadline_alerts(DATABASE_PATH, user["id"])}
 
 
 @app.get("/api/exam-intelligence/notices")
