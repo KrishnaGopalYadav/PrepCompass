@@ -264,3 +264,16 @@ def test_browser_push_delivery_uses_vapid_and_registered_subscriptions(tmp_path,
     assert result["sent"] == 1
     assert calls[0]["subscription_info"]["endpoint"].startswith("https://fcm.googleapis.com/")
     assert '"title": "Official notice"' in calls[0]["data"]
+
+
+def test_weekly_ai_coach_uses_only_supplied_free_provider_metrics(monkeypatch):
+    import asyncio
+    from app.notifications import _generate_weekly_coach_summary
+    async def fake_generate_json(**kwargs):
+        assert kwargs["input_data"]["actual_minutes"] == 240
+        return {"summary":"Keep the consistent study rhythm.","strengths":["Regular study log"],
+                "weak_topics":["Modern history"],"next_week_actions":["Revise Modern history"]}
+    monkeypatch.setattr("app.ai_provider.generate_json",fake_generate_json)
+    result=_generate_weekly_coach_summary({"actual_minutes":240})
+    assert result["summary"] == "Keep the consistent study rhythm."
+    assert result["weak_topics"] == ["Modern history"]
