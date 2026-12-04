@@ -341,6 +341,18 @@ export type PlannerRoadmapExam = {
 export const getPlannerRoadmap = () =>
   request<{configured:boolean;current_year?:number;roadmaps:PlannerRoadmapExam[]}>("/api/planner/roadmap");
 
+export type NotificationContact = {
+  phone_e164:string; phone_verified_at:string|null; consent_sms:boolean; consent_whatsapp:boolean;
+};
+export const getNotificationContact = () => request<NotificationContact>("/api/notifications/contact");
+export const requestNotificationPhoneVerification = (payload:{phone_e164:string;consent_sms:boolean;consent_whatsapp:boolean}) =>
+  request<{status:string;expires_in_seconds:number;resend_after_seconds:number}>("/api/notifications/contact/request-verification",{
+    method:"POST",body:JSON.stringify(payload)
+  });
+export const verifyNotificationPhone = (code:string) =>
+  request<NotificationContact>("/api/notifications/contact/verify",{
+    method:"POST",body:JSON.stringify({code})
+  });
 export type NotificationChannelPreferences = { email:boolean; sms:boolean; whatsapp:boolean; push:boolean };
 export type NotificationPreferences = {
   channels: NotificationChannelPreferences; exam_ids:string[];
