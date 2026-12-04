@@ -31,8 +31,8 @@ SOURCES = [
 ]
 ALLOWED_HOSTS = {"upsc.gov.in", "www.upsc.gov.in", "uppsc.up.nic.in"}
 EXAM_ALIASES = {
-    "upsc_cse": ("civil services", "cse", "ias"),
-    "upsc_ifos": ("indian forest service", "ifos", "forest service"),
+    "upsc_cse": ("civil services", "cse"),
+    "upsc_ifos": ("indian forest service", "ifos"),
     "uppsc_pcs": ("combined state", "upper subordinate", "pcs", "provincial civil"),
     "uppsc_acf_rfo": ("assistant conservator", "range forest", "acf", "rfo"),
 }
