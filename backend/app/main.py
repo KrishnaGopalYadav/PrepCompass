@@ -46,7 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
-from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription)
+from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -2069,6 +2069,11 @@ class NotificationPhoneVerificationRequest(BaseModel):
     consent_whatsapp: bool = False
 
 
+class NotificationContactConsentInput(BaseModel):
+    consent_sms: bool
+    consent_whatsapp: bool
+
+
 class NotificationPhoneVerificationConfirm(BaseModel):
     code: str = Field(min_length=6,max_length=6,pattern=r"^\d{6}$")
 
@@ -2113,6 +2118,16 @@ def notification_push_unsubscribe(payload: NotificationPushUnsubscribeInput,
 @app.get("/api/notifications/contact")
 def notification_contact(user=Depends(current_user)):
     return get_notification_contact(DATABASE_PATH,user["id"])
+
+
+@app.put("/api/notifications/contact/consent")
+def notification_contact_consent(payload: NotificationContactConsentInput,
+                                 user=Depends(current_user)):
+    try:
+        return update_notification_contact_consent(DATABASE_PATH,user["id"],
+            payload.consent_sms,payload.consent_whatsapp)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
 @app.post("/api/notifications/contact/request-verification")
