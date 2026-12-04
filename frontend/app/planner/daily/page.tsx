@@ -81,7 +81,7 @@ export default function DailyPlanPage() {
   return <AppShell userName={userName} title="Daily plan"><section className="daily-plan-content">
       <div className="daily-plan-intro">
         <div><div className="planner-kicker"><CalendarDays size={13}/> YOUR NEXT 4 WEEKS</div>
-          <h1>Your daily <em>study plan.</em></h1>
+          <h1>Your daily <em>study plan.</em></h1><Link href="/planner/roadmap" className="pc-inline-link">View five-year roadmap and attempts →</Link>
           <p>A rolling plan based on your saved availability and selected exams.</p></div>
         {data?.plan && <button className="planner-primary" onClick={generate} disabled={generating}>
           {generating ? <Loader2 className="spin" size={16}/> : <RefreshCw size={16}/>}
