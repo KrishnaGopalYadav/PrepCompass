@@ -138,7 +138,8 @@ NODES = [
     # UPPSC PCS 2026 preliminary syllabus (Appendix 3, third-party copy of UPPSC advertisement)
     ("pcs26-pre-gs1", None, "preliminary", "GS-I", "General Studies Paper I", "Current events; Indian history and national movement; India and world geography; polity and governance; economic and social development; environment, biodiversity and climate change; general science, with special reference to Uttar Pradesh.", 1, "paper"),
     ("pcs26-pre-gs2", None, "preliminary", "GS-II", "General Studies Paper II", "Comprehension, interpersonal and communication skills, reasoning, decision making, general mental ability, elementary mathematics, General English and General Hindi up to Class X level.", 2, "paper"),
-\n    # UPPSC ACF/RFO
+
+    # UPPSC ACF/RFO
     ("acf-pre-gs1", None, "preliminary", "GS-I", "Common Preliminary General Studies Paper I", "The 2025 UPPSC notice states the same Appendix-3 preliminary syllabus applies to PCS and ACF/RFO.", 1, "paper"),
     ("acf-pre-gs2", None, "preliminary", "GS-II", "Common Preliminary General Studies Paper II", "The 2025 UPPSC notice states the same Appendix-3 preliminary syllabus applies to PCS and ACF/RFO.", 2, "paper"),
     ("acf-main-hindi-essay", None, "mains", "Paper I", "General Hindi and Essay", "Compulsory paper in the 2025 ACF/RFO scheme.", 1, "paper"),
