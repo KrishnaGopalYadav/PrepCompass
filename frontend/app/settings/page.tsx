@@ -120,7 +120,7 @@ export default function SettingsPage() {
           </div>
           {message && <p role="status" className="pc-settings-note">{message}</p>}
           {error && <p role="alert" className="pc-settings-note">{error}</p>}
-          <button type="button" className="pc-primary-button" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save notification preferences"}</button>
+          <button type="button" className="pc-notification-save" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save notification preferences"}</button>
         </section>
 
         <section className="pc-panel">
