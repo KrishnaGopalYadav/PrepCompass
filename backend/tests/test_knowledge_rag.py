@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index, retrieve_knowledge
+from app.source_acquisition import ensure_source_acquisition_schema
 
 
 def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
@@ -94,10 +95,24 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
             );
         """)
     ensure_knowledge_schema(path)
+    ensure_source_acquisition_schema(path)
+    with sqlite3.connect(path) as db:
+        db.execute(\"\"\"INSERT INTO source_ingestion_documents(\
+            source_id,document_url,title,publisher,page_title,excerpt_text,links_json,\
+            exam_ids_json,topic_ids_json,classification_confidence,classification_status,\
+            rights_status,content_hash,fetched_at,http_status)\
+            VALUES('indiacode','https://www.indiacode.nic.in/constitution',\
+            'Constitution of India','India Code','Constitution of India',\
+            'The Constitution of India guarantees equality before law, fundamental rights,\
+            constitutional remedies and parliamentary government.', '[]',\
+            '[\"upsc_cse\"]','[\"gs.polity_governance.constitution\"]',0.92,\
+            'auto_classified','link_only','source-hash','2026-12-04T00:00:00+00:00',200)\
+        \"\"\")
     first = rebuild_knowledge_index(path, 1)
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
+    assert second["source_counts"]["official_source_materials"] > 0
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["study_resources"] == 1
     geology_material = retrieve_knowledge(
@@ -109,6 +124,8 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
         and "ifos.geology.plate_tectonics" in item["topic_ids"]
         for item in geology_material
     )
+    source_results = retrieve_knowledge(path, 1, "India Code fundamental rights equality before law")
+    assert any(item["source_type"] == "official_source_material" for item in source_results)
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
     assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1
