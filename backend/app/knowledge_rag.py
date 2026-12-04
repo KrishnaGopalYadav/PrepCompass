@@ -239,10 +239,10 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             topics = json.loads(row["topic_ids_json"] or "[]")
             if not exams:
                 continue
-            body = (f"{row['title']}\\nPublisher: {row['publisher']}\\n"
+            body = (f"{row['title']}\nPublisher: {row['publisher']}\n"
                     f"Classification: {row['classification_status']} "
-                    f"(confidence {row['classification_confidence']})\\n"
-                    f"Rights: {row['rights_status']}\\n"
+                    f"(confidence {row['classification_confidence']})\n"
+                    f"Rights: {row['rights_status']}\n"
                     f"Publisher excerpt: {row['excerpt_text']}")
             for exam in exams:
                 counts["official_source_materials"] += _add_chunks(
@@ -282,8 +282,8 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         except sqlite3.OperationalError:
             resource_rows = []
         for row in resource_rows:
-            body = (f"{row['source_title']}\\nRecommended for: {row['node_title']}\\n"
-                    f"Rationale: {row['rationale']}\\nRelevance: {row['relevance']}\\n"
+            body = (f"{row['source_title']}\nRecommended for: {row['node_title']}\n"
+                    f"Rationale: {row['rationale']}\nRelevance: {row['relevance']}\n"
                     f"Authority: {row['authority_level']}")
             counts["study_resources"] += _add_chunks(
                 db, owner_user_id=None, source_type="study_resource",
@@ -371,9 +371,9 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                 proposed_topics = json.loads(row["proposed_topic_changes_json"] or "[]")
             except (TypeError, ValueError):
                 proposed_topics = []
-            body = (f"{row['title']}\\nExam: {row['exam_id']}\\nEvent: {row['event_type']}\\n" +
-                    "\\n".join(facts) + f"\\nSyllabus change: {row['syllabus_change_summary']}\\n" +
-                    f"Proposed topic changes: {json.dumps(proposed_topics, ensure_ascii=False)}\\n" +
+            body = (f"{row['title']}\nExam: {row['exam_id']}\nEvent: {row['event_type']}\n" +
+                    "\n".join(facts) + f"\nSyllabus change: {row['syllabus_change_summary']}\n" +
+                    f"Proposed topic changes: {json.dumps(proposed_topics, ensure_ascii=False)}\n" +
                     f"Evidence: {row['evidence_excerpt']}")
             counts["exam_notices"] += _add_chunks(
                 db, owner_user_id=None, source_type="official_exam_notice",
