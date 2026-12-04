@@ -8,6 +8,8 @@ from pypdf import PdfWriter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app import document_pipeline
+from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+from app.syllabus_expansion import seed_syllabus_expansions
 
 
 def client_for(tmp_path, monkeypatch):
@@ -15,6 +17,9 @@ def client_for(tmp_path, monkeypatch):
     monkeypatch.setattr(document_pipeline, "STORAGE_ROOT", tmp_path / "documents")
     monkeypatch.setattr(main, "STORAGE_ROOT", tmp_path / "documents")
     main.initialise_database()
+    ensure_syllabus_schema(main.DATABASE_PATH)
+    seed_syllabus_catalog(main.DATABASE_PATH)
+    seed_syllabus_expansions(main.DATABASE_PATH)
     main.ensure_resource_schema(main.DATABASE_PATH)
     main.ensure_stage2_schema(main.DATABASE_PATH)
     document_pipeline.ensure_document_pipeline_schema(main.DATABASE_PATH)
