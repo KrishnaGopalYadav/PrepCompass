@@ -301,7 +301,7 @@ class ExamTargetInput(BaseModel):
     @field_validator("attempt_year")
     @classmethod
     def within_five_year_window(cls, value):
-        current_year = date.today().year
+        current_year = datetime.now(timezone(timedelta(hours=5, minutes=30))).year
         if value < current_year or value > current_year + 5:
             raise ValueError(f"Choose an attempt year from {current_year} to {current_year + 5}")
         return value
