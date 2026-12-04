@@ -226,7 +226,7 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
                 urls = [item["url"] for item in details]
                 rows = save_links(database_path, source_id, urls)
                 discovered += len(urls)
-                inserted += sum(1 for row in rows if row.get("review_status") == "pending_mapping")
+                inserted += sum(1 for row in rows if row.get("review_status") == "pending_mapping" and row.get("discovery_count") == 1)
                 for candidate in details:
                     metadata = infer(source_id, candidate["url"], candidate.get("label", ""))
                     if not metadata:
