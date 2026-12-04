@@ -611,10 +611,9 @@ def main():
         if now >= next_pyq_discovery:
             pyq_result = run_pyq_source_discovery(DATABASE)
             print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
-            next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
-        if now >= next_pyq_discovery:
             pyq_mapping_result = run_auto_map_pyq_candidates(DATABASE)
             print(f"Automatic PYQ paper mapping: {pyq_mapping_result}", flush=True)
+            next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
         if now >= next_source_acquisition:
             source_result = run_official_source_acquisition(DATABASE)
             print(f"Official study-source acquisition: {source_result}", flush=True)
