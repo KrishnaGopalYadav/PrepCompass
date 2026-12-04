@@ -71,6 +71,21 @@ def ensure_planning_schema(database_path: str) -> None:
             created_at TEXT NOT NULL,
             UNIQUE(plan_id, task_date, sequence)
         )""")
+
+        conn.execute("""CREATE TABLE IF NOT EXISTS candidate_exam_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            exam_id TEXT NOT NULL REFERENCES exam_catalog(exam_id),
+            attempt_year INTEGER NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'planned',
+            label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(user_id,exam_id,attempt_year)
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_candidate_attempts_user_year ON candidate_exam_attempts(user_id,attempt_year)")
+
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plan_tasks_user_date ON plan_tasks(user_id, task_date)")
         conn.commit()
 
@@ -277,3 +292,47 @@ def build_long_range_roadmap(database_path: str, user_id: int, today: date | Non
             "notice": "Year and quarter objectives are planning estimates. Official notification, eligibility rules, application windows and exam dates take precedence; dates remain unknown until verified from the Commission.",
         })
     return {"configured": True, "current_year": current.year, "roadmaps": roadmaps}
+
+
+def list_additional_attempts(database_path: str, user_id: int) -> list[dict]:
+    with sqlite3.connect(database_path) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""SELECT a.id,a.exam_id,e.short_name,e.name,a.attempt_year,a.priority,
+            a.status,a.label,a.created_at,a.updated_at
+            FROM candidate_exam_attempts a JOIN exam_catalog e ON e.exam_id=a.exam_id
+            WHERE a.user_id=? ORDER BY a.attempt_year,a.priority,a.exam_id""",(user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_additional_attempt(database_path: str, user_id: int, exam_id: str, attempt_year: int,
+                            priority: int = 1, label: str = "") -> dict:
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(database_path) as conn:
+        known = conn.execute("SELECT 1 FROM exam_catalog WHERE exam_id=?",(exam_id,)).fetchone()
+        if not known:
+            raise ValueError("Unknown examination target")
+        conn.execute("""INSERT INTO candidate_exam_attempts
+            (user_id,exam_id,attempt_year,priority,status,label,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(user_id,exam_id,attempt_year) DO UPDATE SET
+            priority=excluded.priority,label=excluded.label,updated_at=excluded.updated_at""",
+            (user_id,exam_id,attempt_year,priority,"planned",label.strip(),now,now))
+        row=conn.execute("""SELECT id,exam_id,attempt_year,priority,status,label,created_at,updated_at
+            FROM candidate_exam_attempts WHERE user_id=? AND exam_id=? AND attempt_year=?""",
+            (user_id,exam_id,attempt_year)).fetchone()
+        conn.commit()
+    return dict(row)
+
+
+def update_additional_attempt_status(database_path: str,user_id: int,attempt_id: int,status: str) -> dict:
+    from datetime import datetime, timezone
+    with sqlite3.connect(database_path) as conn:
+        result=conn.execute("UPDATE candidate_exam_attempts SET status=?,updated_at=? WHERE id=? AND user_id=?",
+            (status,datetime.now(timezone.utc).isoformat(),attempt_id,user_id))
+        if result.rowcount!=1:
+            raise LookupError("Attempt not found")
+        row=conn.execute("SELECT id,exam_id,attempt_year,priority,status,label,created_at,updated_at FROM candidate_exam_attempts WHERE id=? AND user_id=?",
+            (attempt_id,user_id)).fetchone()
+        conn.commit()
+    return dict(row)
