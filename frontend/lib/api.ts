@@ -345,6 +345,12 @@ export type NotificationContact = {
   phone_e164:string; phone_verified_at:string|null; consent_sms:boolean; consent_whatsapp:boolean;
 };
 export const getNotificationContact = () => request<NotificationContact>("/api/notifications/contact");
+export const getNotificationPushPublicKey = () => request<{public_key:string}>("/api/notifications/push/public-key");
+export const saveNotificationPushSubscription = (subscription:{endpoint:string;keys:{p256dh:string;auth:string}}) =>
+  request<{status:string}>("/api/notifications/push/subscribe",{method:"POST",body:JSON.stringify(subscription)});
+export const removeNotificationPushSubscription = (endpoint:string) =>
+  request<{status:string}>("/api/notifications/push/unsubscribe",{method:"POST",body:JSON.stringify({endpoint})});
+
 export const requestNotificationPhoneVerification = (payload:{phone_e164:string;consent_sms:boolean;consent_whatsapp:boolean}) =>
   request<{status:string;expires_in_seconds:number;resend_after_seconds:number}>("/api/notifications/contact/request-verification",{
     method:"POST",body:JSON.stringify(payload)
