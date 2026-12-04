@@ -9,6 +9,7 @@ import json
 import os
 import smtplib
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -25,8 +26,15 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
+@contextmanager
+def _connect_rows(database_path):
+    with _connect_rows(database_path) as conn:
+        conn.row_factory = db.Row
+        yield conn
+
+
 def ensure_notifications_schema(database_path=DATABASE):
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS notification_preferences (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             channels_json TEXT NOT NULL DEFAULT '{"email":false,"sms":false,"whatsapp":false,"push":false}',
@@ -69,7 +77,7 @@ def ensure_notifications_schema(database_path=DATABASE):
 
 def get_preferences(database_path, user_id):
     ensure_notifications_schema(database_path)
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         row = conn.execute("SELECT * FROM notification_preferences WHERE user_id=?", (user_id,)).fetchone()
     if not row:
         return {"channels": dict(DEFAULT_CHANNELS), "exam_ids": [], "daily_digest": False,
@@ -99,7 +107,7 @@ def save_preferences(database_path, user_id, payload):
         hour, minute = value.split(":")
         if not hour.isdigit() or not minute.isdigit() or int(hour)>23 or int(minute)>59:
             raise ValueError("Quiet hours must use HH:MM")
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         conn.execute("""INSERT INTO notification_preferences
             (user_id,channels_json,exam_ids_json,daily_digest,weekly_digest,monthly_digest,
              quiet_start,quiet_end,deadline_reminders_json,updated_at)
@@ -121,7 +129,7 @@ def enqueue_notification(database_path, user_id, category, title, body, event_ke
     ensure_notifications_schema(database_path)
     prefs = get_preferences(database_path, user_id)
     stamp = now_iso()
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         conn.execute("""INSERT INTO notifications
             (user_id,category,title,body,priority,source_url,event_key,created_at)
             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,event_key) DO NOTHING""",
@@ -148,13 +156,13 @@ def list_notifications(database_path, user_id, limit=50, unread_only=False):
         query += " AND n.read_at IS NULL"
     query += " ORDER BY n.created_at DESC LIMIT ?"
     args.append(max(1,min(100,int(limit))))
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         rows = conn.execute(query,args).fetchall()
     return [dict(row) for row in rows]
 
 
 def mark_read(database_path, user_id, notification_id):
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         cur = conn.execute("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?",
                            (now_iso(),notification_id,user_id))
         return cur.rowcount > 0
@@ -164,7 +172,7 @@ def run_exam_deadline_notifications(database_path=DATABASE):
     """Queue reminders only for approved, target-exam dates and user-selected intervals."""
     from app.exam_intelligence import list_user_deadline_alerts
     ensure_notifications_schema(database_path)
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         users = [int(row["id"]) for row in conn.execute("SELECT id FROM users").fetchall()]
     queued = 0
     for user_id in users:
@@ -193,7 +201,7 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
         return {"status":"not_due","reports_queued":0}
     week_start = (local_now.date()-timedelta(days=6)).isoformat()
     week_end = local_now.date().isoformat()
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         profiles = conn.execute("""SELECT p.user_id,p.daily_hours,p.selected_days,u.display_name
             FROM planner_profiles p JOIN users u ON u.id=p.user_id""").fetchall()
     queued = 0
@@ -201,7 +209,7 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
         user_id = int(profile["user_id"])
         if not get_preferences(database_path, user_id)["weekly_digest"]:
             continue
-        with db.connect(database_path) as conn:
+        with _connect_rows(database_path) as conn:
             totals = conn.execute("""SELECT COALESCE(SUM(duration_minutes),0) AS minutes,
                 COUNT(*) AS sessions FROM study_sessions
                 WHERE user_id=? AND studied_on BETWEEN ? AND ?""",
@@ -295,7 +303,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     ensure_notifications_schema(database_path)
     senders = {"email":_send_email,"sms":_send_sms,"whatsapp":_send_whatsapp}
     senders.update(sender_overrides or {})
-    with db.connect(database_path) as conn:
+    with _connect_rows(database_path) as conn:
         due = conn.execute("""SELECT d.id,d.notification_id,d.channel,d.attempt_count,
             n.user_id,n.title,n.body,n.priority,u.email
             FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id
@@ -308,14 +316,14 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
         if channel != "push" and item["priority"] != "urgent":
             quiet_until = _quiet_until(get_preferences(database_path, int(item["user_id"])))
             if quiet_until:
-                with db.connect(database_path) as conn:
+                with _connect_rows(database_path) as conn:
                     conn.execute("UPDATE notification_deliveries SET next_attempt_at=? WHERE id=?",
                                  (quiet_until,item["id"]))
                 skipped += 1
                 continue
         if channel == "push":
             error = "Browser/native push provider is not configured"
-            with db.connect(database_path) as conn:
+            with _connect_rows(database_path) as conn:
                 conn.execute("UPDATE notification_deliveries SET status='disabled',last_error=? WHERE id=?",
                              (error,item["id"]))
             skipped += 1
@@ -329,7 +337,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
                 # Contact details are deliberately not inferred from email or user profile.
                 raise RuntimeError("Add and verify a phone number before enabling this channel")
             senders[channel](recipient,item["title"],item["body"])
-            with db.connect(database_path) as conn:
+            with _connect_rows(database_path) as conn:
                 conn.execute("UPDATE notification_deliveries SET status='delivered',attempt_count=attempt_count+1,delivered_at=?,last_error='' WHERE id=?",
                              (now_iso(),item["id"]))
             sent += 1
@@ -337,7 +345,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
             attempts = int(item["attempt_count"])+1
             status = "failed" if attempts >= 8 else "retry"
             retry_at = (datetime.now(timezone.utc)+timedelta(minutes=min(1440,2**attempts))).isoformat()
-            with db.connect(database_path) as conn:
+            with _connect_rows(database_path) as conn:
                 conn.execute("UPDATE notification_deliveries SET status=?,attempt_count=?,next_attempt_at=?,last_error=? WHERE id=?",
                              (status,attempts,retry_at,(type(exc).__name__+": "+str(exc))[:500],item["id"]))
             failed += 1
