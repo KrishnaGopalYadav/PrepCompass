@@ -1,0 +1,288 @@
+"""Scheduled, provenance-first acquisition of official study-source metadata.
+
+The worker stores bounded text excerpts and link metadata, not whole third-party books
+or PDFs. Every record retains the publisher URL, rights basis and automatic taxonomy
+mapping. PDF bytes are handled only by the separate rights-aware document pipeline.
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import re
+import socket
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse, urldefrag
+
+import httpx
+
+from app import db
+from app.base_materials import suggest_syllabus_topic_ids
+
+EXAM_ALIASES = {
+    "upsc_cse": ("cse", "civil services", "general studies", "gs"),
+    "upsc_ifos": ("ifos", "forest service", "forestry", "forest"),
+    "uppsc_pcs": ("pcs", "uppsc", "uttar pradesh", "up state"),
+    "uppsc_acf_rfo": ("acf", "rfo", "forest range", "forestry"),
+}
+MAX_PAGE_BYTES = 2_000_000
+MAX_LINKS_PER_SOURCE = 80
+EXCERPT_CHARS = 12000
+USER_AGENT = "PrepCompass-Study-Source-Indexer/1.0 (+official-source metadata indexing)"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def ensure_source_acquisition_schema(database_path: str) -> None:
+    with db.connect(database_path) as connection:
+        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_state (
+            source_id TEXT PRIMARY KEY REFERENCES resource_sources(source_id) ON DELETE CASCADE,
+            status TEXT NOT NULL DEFAULT 'pending',
+            last_attempt_at TEXT,
+            last_success_at TEXT,
+            next_attempt_at TEXT,
+            failure_count INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT NOT NULL DEFAULT '',
+            documents_seen INTEGER NOT NULL DEFAULT 0
+        )""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL REFERENCES resource_sources(source_id) ON DELETE CASCADE,
+            document_url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            publisher TEXT NOT NULL,
+            page_title TEXT NOT NULL DEFAULT '',
+            excerpt_text TEXT NOT NULL DEFAULT '',
+            links_json TEXT NOT NULL DEFAULT '[]',
+            exam_ids_json TEXT NOT NULL DEFAULT '[]',
+            topic_ids_json TEXT NOT NULL DEFAULT '[]',
+            classification_confidence REAL NOT NULL DEFAULT 0,
+            classification_status TEXT NOT NULL DEFAULT 'pending',
+            rights_status TEXT NOT NULL DEFAULT 'link_only',
+            content_hash TEXT NOT NULL,
+            fetched_at TEXT NOT NULL,
+            published_at TEXT,
+            http_status INTEGER,
+            UNIQUE(source_id, document_url)
+        )""")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_exam ON source_ingestion_documents(classification_status, source_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_hash ON source_ingestion_documents(content_hash)")
+        connection.commit()
+
+
+class _PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.links: list[dict[str, str]] = []
+        self._skip = 0
+        self._anchor_href = ""
+        self._anchor_text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag in {"script", "style", "noscript", "svg"}:
+            self._skip += 1
+        if tag == "a":
+            self._anchor_href = values.get("href", "")
+            self._anchor_text = []
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style", "noscript", "svg"} and self._skip:
+            self._skip -= 1
+        if tag == "a" and self._anchor_href:
+            label = re.sub(r"\\s+", " ", " ".join(self._anchor_text)).strip()
+            if label:
+                self.links.append({"label": label[:300], "href": self._anchor_href[:2048]})
+            self._anchor_href = ""
+            self._anchor_text = []
+
+    def handle_data(self, data):
+        text = re.sub(r"\\s+", " ", data).strip()
+        if not text or self._skip:
+            return
+        self.parts.append(text)
+        if self._anchor_href:
+            self._anchor_text.append(text)
+
+
+def _safe_source_url(url: str, expected_host: str) -> str:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    expected = expected_host.lower().rstrip(".")
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        raise ValueError("Only credential-free HTTPS source URLs are accepted")
+    if host != expected and not host.endswith("." + expected):
+        raise ValueError("Source URL host is outside the registered publisher host")
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        for address in addresses:
+            ip = ipaddress.ip_address(address[4][0])
+            if not ip.is_global:
+                raise ValueError("Source host resolves to a non-public network")
+    except socket.gaierror as exc:
+        raise ValueError("Source host could not be resolved") from exc
+    return url
+
+
+def _exam_ids(scope: str) -> list[str]:
+    value = (scope or "").lower()
+    selected = [exam for exam, aliases in EXAM_ALIASES.items()
+                if any(alias in value for alias in aliases)]
+    if not selected or "general studies" in value or value.strip() in {"gs", "all exams"}:
+        return ["upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"]
+    if "cse" in value and "ifos" in value:
+        selected = list(dict.fromkeys([*selected, "upsc_cse", "upsc_ifos"]))
+    if "pcs" in value and "acf" in value:
+        selected = list(dict.fromkeys([*selected, "uppsc_pcs", "uppsc_acf_rfo"]))
+    return selected
+
+
+def _classify(title: str, excerpt: str, scope: str) -> tuple[list[str], list[str], float]:
+    exams = _exam_ids(scope)
+    topics: list[str] = []
+    confidence = 0.0
+    for exam in exams:
+        suggestions = suggest_syllabus_topic_ids(title, excerpt[:2500], exam, limit=3)
+        if suggestions:
+            confidence = max(confidence, float(suggestions[0]["confidence"]))
+            for item in suggestions:
+                if item["topic_id"] not in topics:
+                    topics.append(item["topic_id"])
+    return exams, topics[:8], min(1.0, confidence)
+
+
+def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
+    safe_url = _safe_source_url(url, expected_host)
+    with httpx.Client(timeout=25.0, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+        response = client.get(safe_url)
+        if response.status_code in {301, 302, 303, 307, 308}:
+            location = response.headers.get("location", "")
+            redirected = urljoin(safe_url, location)
+            _safe_source_url(redirected, expected_host)
+            response = client.get(redirected)
+        response.raise_for_status()
+        media_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+        if media_type not in {"text/html", "application/xhtml+xml"}:
+            raise ValueError("Publisher landing page is not HTML; binary acquisition is handled separately")
+        if len(response.content) > MAX_PAGE_BYTES:
+            raise ValueError("Publisher landing page exceeds the 2 MB safety limit")
+        return response.text, response.status_code
+
+
+def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
+                 links: list[dict[str, str]], status_code: int) -> None:
+    exams, topics, confidence = _classify(title, excerpt, source.get("exam_scope", ""))
+    digest = hashlib.sha256((title + "\\n" + excerpt).encode("utf-8")).hexdigest()
+    connection.execute("""INSERT INTO source_ingestion_documents(
+        source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
+        exam_ids_json,topic_ids_json,classification_confidence,classification_status,
+        rights_status,content_hash,fetched_at,http_status)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(source_id,document_url) DO UPDATE SET
+          title=excluded.title,publisher=excluded.publisher,page_title=excluded.page_title,
+          excerpt_text=excluded.excerpt_text,links_json=excluded.links_json,
+          exam_ids_json=excluded.exam_ids_json,topic_ids_json=excluded.topic_ids_json,
+          classification_confidence=excluded.classification_confidence,
+          classification_status=excluded.classification_status,content_hash=excluded.content_hash,
+          fetched_at=excluded.fetched_at,http_status=excluded.http_status""",
+        (source["source_id"], url, title[:500], source["title"], title[:500], excerpt[:EXCERPT_CHARS],
+         json.dumps(links[:MAX_LINKS_PER_SOURCE], ensure_ascii=False), json.dumps(exams),
+         json.dumps(topics), confidence, "auto_classified" if topics else "metadata_only",
+         "link_only", digest, now_iso(), status_code))
+
+
+def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None) -> dict:
+    """Refresh all enabled publisher landing pages; failures back off automatically."""
+    ensure_source_acquisition_schema(database_path)
+    started = now_iso()
+    with db.connect(database_path) as connection:
+        connection.row_factory = db.Row
+        query = "SELECT * FROM resource_sources WHERE enabled=1 ORDER BY authority_level,source_id"
+        sources = [dict(row) for row in connection.execute(query).fetchall()]
+    if source_ids is not None:
+        allowed = set(source_ids)
+        sources = [source for source in sources if source["source_id"] in allowed]
+    checked = succeeded = failed = records = 0
+    errors: list[str] = []
+    for source in sources:
+        parsed = urlparse(source.get("landing_url") or source.get("canonical_url") or "")
+        host = (parsed.hostname or "").lower()
+        if not host or parsed.scheme != "https":
+            continue
+        with db.connect(database_path) as connection:
+            state = connection.execute("SELECT next_attempt_at FROM source_ingestion_state WHERE source_id=?",
+                                       (source["source_id"],)).fetchone()
+        if state and state[0] and state[0] > started:
+            continue
+        checked += 1
+        try:
+            if fetcher:
+                html, status_code = fetcher(source["landing_url"])
+            else:
+                html, status_code = _fetch_page(source["landing_url"], host)
+            parser = _PageParser()
+            parser.feed(html)
+            page_title = source["title"]
+            excerpt = re.sub(r"\\s+", " ", " ".join(parser.parts)).strip()
+            if len(excerpt) < 80:
+                raise ValueError("Publisher page contained too little extractable text")
+            clean_links = []
+            for link in parser.links:
+                target = urldefrag(urljoin(source["landing_url"], link["href"]))[0]
+                target_parsed = urlparse(target)
+                if target_parsed.scheme != "https" or not target_parsed.hostname:
+                    continue
+                label = link["label"]
+                if len(label) < 4:
+                    continue
+                clean_links.append({"label": label, "url": target})
+            clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
+            with db.connect(database_path) as connection:
+                _record_page(connection, source, source["landing_url"], page_title,
+                             excerpt, clean_links, status_code)
+                for link in clean_links:
+                    label = link["label"]
+                    # Store linked publication metadata, not the linked file bytes.
+                    if not re.search(r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data", label, re.I):
+                        continue
+                    _record_page(connection, source, link["url"], label, label,
+                                 [], status_code)
+                    records += 1
+                records += 1
+                connection.execute("""INSERT INTO source_ingestion_state(
+                    source_id,status,last_attempt_at,last_success_at,next_attempt_at,
+                    failure_count,last_error,documents_seen)
+                    VALUES(?,?,?,?,?,0,'',?)
+                    ON CONFLICT(source_id) DO UPDATE SET status='completed',
+                    last_attempt_at=excluded.last_attempt_at,last_success_at=excluded.last_success_at,
+                    next_attempt_at=excluded.next_attempt_at,failure_count=0,last_error='',
+                    documents_seen=excluded.documents_seen""",
+                    (source["source_id"], "completed", started, started,
+                     (datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(), records))
+            succeeded += 1
+        except Exception as exc:
+            failed += 1
+            error = type(exc).__name__ + ": " + str(exc)[:250]
+            errors.append(source["source_id"] + ": " + error)
+            with db.connect(database_path) as connection:
+                previous = connection.execute("SELECT failure_count FROM source_ingestion_state WHERE source_id=?",
+                                              (source["source_id"],)).fetchone()
+                failures = int(previous[0]) + 1 if previous else 1
+                delay_hours = min(24 * 7, 2 ** min(failures, 7))
+                connection.execute("""INSERT INTO source_ingestion_state(
+                    source_id,status,last_attempt_at,next_attempt_at,failure_count,last_error)
+                    VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(source_id) DO UPDATE SET status='failed',
+                    last_attempt_at=excluded.last_attempt_at,next_attempt_at=excluded.next_attempt_at,
+                    failure_count=excluded.failure_count,last_error=excluded.last_error""",
+                    (source["source_id"], "failed", started,
+                     (datetime.now(timezone.utc)+timedelta(hours=delay_hours)).isoformat(),
+                     failures, error))
+    return {"status": "completed_with_warnings" if failed else "completed",
+            "sources_checked": checked, "sources_succeeded": succeeded,
+            "sources_failed": failed, "documents_indexable": records, "errors": errors,
+            "started_at": started}
