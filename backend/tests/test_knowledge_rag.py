@@ -97,8 +97,18 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     first = rebuild_knowledge_index(path, 1)
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
+    assert second["source_counts"]["base_materials"] > 0
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["study_resources"] == 1
+    geology_material = retrieve_knowledge(
+        path, 1, "plate tectonics continental drift geodynamics",
+        exam_id="upsc_ifos", topic_ids=["ifos.geology.plate_tectonics"],
+    )
+    assert any(
+        item["source_type"] == "base_material"
+        and "ifos.geology.plate_tectonics" in item["topic_ids"]
+        for item in geology_material
+    )
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
     assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1
