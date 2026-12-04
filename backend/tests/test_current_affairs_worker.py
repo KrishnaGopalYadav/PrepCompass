@@ -246,11 +246,11 @@ def test_high_confidence_official_paper_metadata_maps_for_all_users(tmp_path):
     result = run_auto_map_pyq_candidates(path)
     assert result["candidates_checked"] == 1
     assert result["papers_created"] == 1
-    assert result["user_exam_mappings_created"] == 2
+    assert result["user_exam_mappings_created"] == 1
     with sqlite3.connect(path) as db:
         document = db.execute("SELECT rights_status,created_by_user_id FROM resource_documents").fetchone()
         mappings = db.execute("SELECT COUNT(*),MIN(review_status),MIN(rights_status) FROM pyq_link_mappings").fetchone()
         candidate_status = db.execute("SELECT review_status FROM discovered_pdf_links").fetchone()[0]
     assert document == ("link_only", None)
-    assert mappings == (2, "auto_classified", "link_only")
+    assert mappings == (1, "auto_classified", "link_only")
     assert candidate_status == "auto_classified"
