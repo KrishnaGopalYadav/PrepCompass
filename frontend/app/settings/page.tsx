@@ -88,6 +88,11 @@ export default function SettingsPage() {
         <section className="pc-panel">
           <div className="pc-settings-heading"><span className="pc-action-icon"><BellRing size={19} /></span><div><h2>Notifications & reminders</h2><p>Choose which exam and study updates PrepCompass should prepare for you.</p></div></div>
           <div className="pc-account-detail"><span>IN-APP INBOX</span><b>Always on for your account</b></div>
+          <div className="pc-account-detail">
+            <span>PAUSE EXTERNAL NOTIFICATIONS</span>
+            <label className="pc-notification-toggle"><input type="checkbox" checked={prefs.paused} onChange={e => update("paused",e.target.checked)} /> Pause email delivery</label>
+          </div>
+          <p className="pc-settings-note">The in-app inbox remains active while external delivery is paused.</p>
           <div className="pc-account-detail"><span>EMAIL DELIVERY</span>
             <label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.email} onChange={e => update("channels",{...prefs.channels,email:e.target.checked})} /> Enable email alerts</label>
           </div>
