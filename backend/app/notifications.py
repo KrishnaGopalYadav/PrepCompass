@@ -165,7 +165,15 @@ def list_notifications(database_path, user_id, limit=50, unread_only=False):
     args.append(max(1,min(100,int(limit))))
     with _connect_rows(database_path) as conn:
         rows = conn.execute(query,args).fetchall()
-    return [dict(row) for row in rows]
+        items = []
+        for row in rows:
+            item = dict(row)
+            deliveries = conn.execute("""SELECT channel,status,attempt_count,delivered_at,last_error
+                FROM notification_deliveries WHERE notification_id=? ORDER BY channel""",
+                (item["id"],)).fetchall()
+            item["deliveries"] = [dict(delivery) for delivery in deliveries]
+            items.append(item)
+    return items
 
 
 def mark_read(database_path, user_id, notification_id):
