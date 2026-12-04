@@ -1429,8 +1429,8 @@ def syllabus_pyq_coverage(exam_id: Optional[str] = None, cycle_year: Optional[in
     clauses, values = [], []
     if exam_id:
         clauses.append("n.exam_id=?"); values.append(exam_id)
-    if cycle_year:
-        clauses.append("s.cycle_year=?"); values.append(cycle_year)
+    # Syllabus baseline year and PYQ document cycle are distinct dimensions.
+    # Select the available syllabus catalogue; apply cycle_year only to PYQ documents below.
     if stage:
         clauses.append("n.stage=?"); values.append(stage)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
