@@ -450,6 +450,19 @@ export type MaterialAcquisitionStatus = {
 };
 export const getMaterialAcquisitionStatus = () =>
   request<MaterialAcquisitionStatus>("/api/materials/acquisition-status");
+export type GeneratedTopicMaterial = {
+  exam_id:string; topic_id:string; title:string; notes_markdown:string;
+  citations:{chunk_id:number;source_type:string;title:string;publisher:string;url:string;
+    exam_id:string|null;stage:string|null;paper_code:string|null;cycle_year:number|null;
+    page_number:number|null;locator:string;excerpt:string}[];
+  confidence:number; provider:string|null; model:string|null; generated_at:string;
+};
+export const getGeneratedTopicMaterials = (examId?:string, limit=500) => {
+  const params=new URLSearchParams({limit:String(limit)});
+  if(examId)params.set("exam_id",examId);
+  return request<{items:GeneratedTopicMaterial[];count:number}>("/api/materials/generated?"+params.toString());
+};
+
 
 export const autoClassifyPyqQuestions = (documentId:number) =>
   request<any>(`/api/resources/questions/auto-classify?document_id=${documentId}`,{method:"POST"});
