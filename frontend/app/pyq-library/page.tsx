@@ -162,7 +162,7 @@ export default function PyqLibraryPage() {
             <small style={{wordBreak:"break-all"}}>{m.document_url}</small>
           </div>
           {m.review_status==="pending_review" && <p className="pc-stat-note">This record did not reach the automatic metadata-confidence threshold. It remains a source candidate; PrepCompass will retry classification on a later source refresh. No manual topic tagging is required.</p>}{m.review_status==="auto_classified" && <span className="pc-count"><Check size={13}/> Metadata auto-classified</span>}
-          {m.review_status==="approved" && m.rights_status==="permission_pending" && <details style={{minWidth:280}}>
+          {(m.review_status==="approved" || m.review_status==="auto_classified") && m.rights_status==="permission_pending" && <details style={{minWidth:280}}>
             <summary className="pc-secondary">Confirm rights basis</summary>
             <div className="pc-panel" style={{marginTop:8,padding:12}}>
               <label className="pc-form">RIGHTS STATUS
@@ -178,12 +178,12 @@ export default function PyqLibraryPage() {
               <button className="pc-primary" disabled={busy} onClick={()=>saveRights(m.document_id)}>Save rights status</button>
             </div>
           </details>}
-          {m.review_status==="approved" && m.rights_status==="user_provided" && (!paper?.file_size || paper.file_size===0) && <div style={{minWidth:240}}>
+          {(m.review_status==="approved" || m.review_status==="auto_classified") && m.rights_status==="user_provided" && (!paper?.file_size || paper.file_size===0) && <div style={{minWidth:240}}>
             <label className="pc-form">YOUR PERMITTED PDF COPY<input id={`pdf-${m.document_id}`} type="file" accept="application/pdf,.pdf"/></label>
             <button className="pc-primary" disabled={busy} onClick={()=>uploadUserCopy(m.document_id)}><Upload size={14}/> Upload and extract</button>
           </div>}
-          {m.review_status==="approved" && ["licensed","public_domain"].includes(m.rights_status) && (!paper?.file_size || paper.file_size===0) && <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire and extract</button>}
-          {m.review_status==="approved" && paper?.file_size && paper.file_size>0 && paper.verification_status!=="verified" && <details style={{minWidth:260}}>
+          {(m.review_status==="approved" || m.review_status==="auto_classified") && ["licensed","public_domain"].includes(m.rights_status) && (!paper?.file_size || paper.file_size===0) && <button className="pc-primary" disabled={busy} onClick={()=>acquire(m)}><Download size={14}/> Acquire and extract</button>}
+          {(m.review_status==="approved" || m.review_status==="auto_classified") && paper?.file_size && paper.file_size>0 && paper.verification_status!=="verified" && <details style={{minWidth:260}}>
             <summary className="pc-secondary">Verify paper completeness</summary>
             <form onSubmit={e=>verifyPaper(e,m.document_id)} className="pc-panel" style={{marginTop:8,padding:12}}>
               <label className="pc-form"><input type="checkbox" name="identity_confirmed" required/> Paper identity and title match the official listing</label>

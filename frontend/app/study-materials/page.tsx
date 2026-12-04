@@ -73,7 +73,6 @@ export default function StudyMaterialsPage(){
      <details style={{marginTop:10}}><summary style={{cursor:"pointer",fontWeight:700}}>Practice and revision guidance</summary><div style={{paddingTop:10}}><p><b>Prelims:</b> {topic.practice_plan.prelims}</p><p><b>Mains:</b> {topic.practice_plan.mains}</p><p><b>Revision:</b> {topic.practice_plan.revision}</p></div></details>
     </article>)}
    </div>:<div className="pc-empty"><BookOpen size={24}/><h3>No matching topics</h3><p>Clear the search or select another examination. The complete shared catalogue remains available.</p><button className="pc-secondary" onClick={()=>{setExam("");setDomain("");setQuery("")}}>Clear filters</button></div>}
-  }
   <p className="pc-stat-note" style={{marginTop:16}}>{data?.notice} Source catalogue entries are links and metadata; copyrighted textbooks and third-party books are not copied into PrepCompass.</p>
  </AppShell>
 }
