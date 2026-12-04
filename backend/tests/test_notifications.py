@@ -213,3 +213,18 @@ def test_messaging_delivery_uses_verified_contact_and_channel_consent(tmp_path,m
     assert result["sent"] == 2
     assert {entry[0] for entry in sent} == {"sms","whatsapp"}
     assert all(entry[1] == "+919876543210" for entry in sent)
+
+
+def test_browser_push_subscription_is_required_before_opt_in(tmp_path):
+    import pytest
+    from app.notifications import save_push_subscription,remove_push_subscription
+    path=setup_db(tmp_path)
+    with pytest.raises(ValueError,match="Subscribe this browser"):
+        save_preferences(path,1,{"channels":{"push":True}})
+    subscription={"endpoint":"https://fcm.googleapis.com/fcm/send/test-token",
+        "keys":{"p256dh":"test-p256dh","auth":"test-auth"}}
+    assert save_push_subscription(path,1,subscription)["status"] == "subscribed"
+    assert save_preferences(path,1,{"channels":{"push":True}})["channels"]["push"]
+    assert remove_push_subscription(path,1,subscription["endpoint"])
+    with pytest.raises(ValueError,match="Subscribe this browser"):
+        save_preferences(path,1,{"channels":{"push":True}})
