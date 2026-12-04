@@ -67,3 +67,26 @@ def test_delivery_queue_marks_success(tmp_path):
     result=process_delivery_queue(path,sender_overrides={"email":lambda to,title,body: sent.append((to,title,body))})
     assert result["sent"] == 1
     assert sent == [("student@example.test","Deadline","Tomorrow")]
+
+
+def test_weekly_progress_report_waits_until_week_end_and_is_deduplicated(tmp_path):
+    from datetime import datetime, timezone
+    from app.notifications import run_weekly_progress_notifications
+    path=setup_db(tmp_path)
+    with db.connect(path) as conn:
+        conn.execute("""CREATE TABLE planner_profiles (
+            user_id INTEGER PRIMARY KEY,daily_hours REAL,selected_days TEXT)""")
+        conn.execute("""CREATE TABLE study_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,subject TEXT,
+            duration_minutes INTEGER,studied_on TEXT)""")
+        conn.execute("INSERT INTO planner_profiles VALUES(1,2.0,'[0,1,2,3,4,5]')")
+        conn.execute("INSERT INTO study_sessions(user_id,subject,duration_minutes,studied_on) VALUES(1,'Polity',90,'2026-11-30')")
+        conn.execute("INSERT INTO study_sessions(user_id,subject,duration_minutes,studied_on) VALUES(1,'History',60,'2026-12-01')")
+    before=run_weekly_progress_notifications(path,datetime(2026,12,5,21,0,tzinfo=timezone.utc))
+    assert before["status"] == "not_due"
+    sunday=run_weekly_progress_notifications(path,datetime(2026,12,6,20,30,tzinfo=timezone.utc))
+    assert sunday["reports_queued"] == 1
+    again=run_weekly_progress_notifications(path,datetime(2026,12,6,21,0,tzinfo=timezone.utc))
+    assert again["reports_queued"] == 1
+    assert len(list_notifications(path,1)) == 1
+    assert "150 of 720 planned minutes" in list_notifications(path,1)[0]["body"]
