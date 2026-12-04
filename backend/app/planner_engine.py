@@ -236,8 +236,20 @@ def build_long_range_roadmap(database_path: str, user_id: int, today: date | Non
             years.append({"year": year, "phase": phase, "label": label, "quarter_goals": quarter_goals,
                           "date_confidence": "official_dates_pending" if year == target_year else "roadmap_estimate"})
         official_events = []
+        relevant_cycle_years = {target_year - 1, target_year}
         for notice in notices:
-            if notice["exam_id"] == target["exam_id"]:
+            if notice["exam_id"] != target["exam_id"]:
+                continue
+            date_values = [notice[field] for field in
+                           ("notification_date","application_start_date","application_deadline","fee_deadline","exam_date")
+                           if notice[field]]
+            event_years = set()
+            for value in date_values:
+                try:
+                    event_years.add(date.fromisoformat(value).year)
+                except (TypeError, ValueError):
+                    pass
+            if event_years & relevant_cycle_years:
                 official_events.append(dict(notice))
         roadmaps.append({
             "exam_id": target["exam_id"], "exam_name": target["name"],
