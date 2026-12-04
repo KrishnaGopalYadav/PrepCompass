@@ -46,7 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
-from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number)
+from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription)
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -2054,6 +2054,15 @@ def current_affairs_relevance_status(user=Depends(current_user)):
 
 
 
+class NotificationPushSubscriptionInput(BaseModel):
+    endpoint: str = Field(min_length=20,max_length=2048)
+    keys: dict[str,str]
+
+
+class NotificationPushUnsubscribeInput(BaseModel):
+    endpoint: str = Field(min_length=20,max_length=2048)
+
+
 class NotificationPhoneVerificationRequest(BaseModel):
     phone_e164: str = Field(min_length=9,max_length=16)
     consent_sms: bool
@@ -2074,6 +2083,31 @@ class NotificationPreferencesInput(BaseModel):
     quiet_end: str = "07:00"
     deadline_reminders: list[int] = Field(default_factory=lambda: [30, 14, 7, 3, 1])
     paused: bool = False
+
+
+@app.get("/api/notifications/push/public-key")
+def notification_push_public_key(user=Depends(current_user)):
+    key=os.getenv("VAPID_PUBLIC_KEY","")
+    if not key:
+        raise HTTPException(status_code=503,detail="Browser push is not configured on this server")
+    return {"public_key":key}
+
+
+@app.post("/api/notifications/push/subscribe")
+def notification_push_subscribe(payload: NotificationPushSubscriptionInput,
+                                 user=Depends(current_user)):
+    try:
+        return save_push_subscription(DATABASE_PATH,user["id"],payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/notifications/push/unsubscribe")
+def notification_push_unsubscribe(payload: NotificationPushUnsubscribeInput,
+                                   user=Depends(current_user)):
+    if not remove_push_subscription(DATABASE_PATH,user["id"],payload.endpoint):
+        raise HTTPException(status_code=404,detail="Push subscription not found")
+    return {"status":"unsubscribed"}
 
 
 @app.get("/api/notifications/contact")
