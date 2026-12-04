@@ -212,8 +212,9 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
     connection.execute("""INSERT INTO source_ingestion_documents(
         source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
         exam_ids_json,topic_ids_json,classification_confidence,classification_status,
-        rights_status,content_hash,fetched_at,http_status)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        rights_status,content_hash,fetched_at,http_status,extraction_status,ocr_status,
+        content_type,document_kind)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(source_id,document_url) DO UPDATE SET
           title=excluded.title,publisher=excluded.publisher,page_title=excluded.page_title,
           excerpt_text=excluded.excerpt_text,links_json=excluded.links_json,
@@ -233,7 +234,7 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
 
 
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
-                           batch_size: int = 12) -> dict:
+                           batch_size: int = 30) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     started = now_iso()
