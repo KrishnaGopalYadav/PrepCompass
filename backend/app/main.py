@@ -2088,8 +2088,8 @@ class NotificationPreferencesInput(BaseModel):
 @app.get("/api/notifications/push/public-key")
 def notification_push_public_key(user=Depends(current_user)):
     key=os.getenv("VAPID_PUBLIC_KEY","")
-    if not key:
-        raise HTTPException(status_code=503,detail="Browser push is not configured on this server")
+    if not key or not os.getenv("VAPID_PRIVATE_KEY",""):
+        raise HTTPException(status_code=503,detail="Both VAPID public and private keys must be configured on this server")
     return {"public_key":key}
 
 
