@@ -333,14 +333,14 @@ def list_user_deadline_alerts(database_path: str, user_id: int, today=None) -> l
     current = today or datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
-        targets = [row["exam_id"] for row in db.execute(
-            "SELECT exam_id FROM candidate_exam_targets WHERE user_id=?", (user_id,)).fetchall()]
+        targets = {row["exam_id"]: int(row["attempt_year"]) for row in db.execute(
+            "SELECT exam_id,attempt_year FROM candidate_exam_targets WHERE user_id=?", (user_id,)).fetchall()}
         if not targets:
             return []
         placeholders = ",".join("?" for _ in targets)
         rows = db.execute(f"""SELECT * FROM exam_intelligence_notices
             WHERE status='approved' AND exam_id IN ({placeholders})
-            ORDER BY COALESCE(application_deadline,fee_deadline,exam_date)""", targets).fetchall()
+            ORDER BY COALESCE(application_deadline,fee_deadline,exam_date)""", list(targets)).fetchall()
     alerts = []
     fields = [
         ("application_start_date", "application_opens"),
@@ -359,7 +359,8 @@ def list_user_deadline_alerts(database_path: str, user_id: int, today=None) -> l
             except (TypeError, ValueError):
                 continue
             days = (event_date - current).days
-            if days < 0 or days > 180:
+            target_year = targets.get(item["exam_id"])
+            if days < 0 or days > 180 or target_year is None or event_date.year not in {target_year - 1, target_year}:
                 continue
             alerts.append({
                 "notice_id": item["id"], "exam_id": item["exam_id"], "title": item["title"],
