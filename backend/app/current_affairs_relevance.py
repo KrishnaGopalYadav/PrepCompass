@@ -239,15 +239,17 @@ def _phrase_hits(text: str, phrases: tuple[str, ...] | list[str]) -> list[str]:
     return [phrase for phrase in phrases if phrase and (" " + re.sub(r"[^a-z0-9]+", " ", phrase.lower()).strip() + " ") in normal]
 
 
-def _node_evidence(exam_id: str, domain_id: str, syllabus_nodes: dict[str, dict]) -> list[dict]:
+def _node_evidence(
+    exam_id: str, domain_id: str, syllabus_nodes: dict[str, dict], topic_id: str | None = None
+) -> list[dict]:
     node_ids = list(DOMAIN_NODES.get(exam_id, {}).get(domain_id, ()))
-    # Granular IFoS forestry/geology study nodes are linked by their exact taxonomy IDs.
-    # Include them as evidence without borrowing IFoS optional-subject source records for ACF/RFO.
-    if exam_id == "upsc_ifos" and domain_id in {"ifos.forestry", "ifos.geology"}:
+    # Add only the granular syllabus nodes tagged to this exact taxonomy topic.
+    # Do not let sibling Geology/Forestry topics contaminate one another's evidence.
+    if exam_id == "upsc_ifos" and domain_id in {"ifos.forestry", "ifos.geology"} and topic_id:
         node_ids.extend(
             node_id for node_id, node in syllabus_nodes.items()
             if node.get("exam_id") == exam_id
-            and str(node.get("taxonomy_topic_id") or "").startswith(domain_id + ".")
+            and node.get("taxonomy_topic_id") == topic_id
         )
     return [syllabus_nodes[node_id] for node_id in dict.fromkeys(node_ids) if node_id in syllabus_nodes]
 
@@ -333,7 +335,7 @@ def classify_current_affairs(
         for topic in taxonomy:
             if not _exam_allows_topic(exam_id, topic["domain_id"]):
                 continue
-            nodes = _node_evidence(exam_id, topic["domain_id"], syllabus_nodes)
+            nodes = _node_evidence(exam_id, topic["domain_id"], syllabus_nodes, topic["topic_id"])
             profile = profiles.get(topic["topic_id"], {})
             item = _score_topic(title, summary, topic, profile, nodes, max_pyq_count)
             if item:
