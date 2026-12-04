@@ -155,12 +155,20 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_base:
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='base_material'")
 
+        stale_sources = [row[0] for row in db.execute(
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='official_source_material'"
+        ).fetchall()]
+        if stale_sources and not getattr(db, "is_postgres", False):
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_sources])
+        if stale_sources:
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='official_source_material'")
+
         # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
         stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"base_materials": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         # The curated base-material catalogue is shared knowledge, not merely UI navigation.
         # Index objectives, study sequence, revision checklist and publisher links so the
@@ -216,6 +224,34 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                         topic_ids=[topic_id], section_locator="Objectives, study sequence and revision plan",
                         text_content=body,
                     )
+
+        # Official-source acquisition stores bounded excerpts and link metadata only.
+        # The source URL, publisher, rights basis and automatic topic/exam mappings stay attached.
+        try:
+            source_rows = db.execute("""SELECT id,source_id,document_url,title,publisher,
+                excerpt_text,exam_ids_json,topic_ids_json,classification_confidence,
+                classification_status,rights_status,fetched_at
+                FROM source_ingestion_documents ORDER BY source_id,title""").fetchall()
+        except sqlite3.OperationalError:
+            source_rows = []
+        for row in source_rows:
+            exams = json.loads(row["exam_ids_json"] or "[]")
+            topics = json.loads(row["topic_ids_json"] or "[]")
+            if not exams:
+                continue
+            body = (f"{row['title']}\\nPublisher: {row['publisher']}\\n"
+                    f"Classification: {row['classification_status']} "
+                    f"(confidence {row['classification_confidence']})\\n"
+                    f"Rights: {row['rights_status']}\\n"
+                    f"Publisher excerpt: {row['excerpt_text']}")
+            for exam in exams:
+                counts["official_source_materials"] += _add_chunks(
+                    db, owner_user_id=None, source_type="official_source_material",
+                    source_key=f"source-document:{row['source_id']}:{row['id']}:{exam}",
+                    title=row["title"], source_label=f"{row['publisher']} · automatically classified source excerpt",
+                    source_url=row["document_url"], exam_id=exam, stage=None, paper_code=None,
+                    cycle_year=None, topic_ids=topics, section_locator="Publisher landing page excerpt",
+                    text_content=body)
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
