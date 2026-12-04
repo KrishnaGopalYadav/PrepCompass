@@ -6,12 +6,14 @@ mapping. PDF bytes are handled only by the separate rights-aware document pipeli
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import json
 import re
 import socket
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse, urldefrag
 
@@ -19,6 +21,7 @@ import httpx
 
 from app import db
 from app.base_materials import suggest_syllabus_topic_ids
+from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 
 EXAM_ALIASES = {
     "upsc_cse": ("cse", "civil services", "general studies", "gs"),
@@ -61,6 +64,7 @@ def ensure_source_acquisition_schema(database_path: str) -> None:
             topic_ids_json TEXT NOT NULL DEFAULT '[]',
             classification_confidence REAL NOT NULL DEFAULT 0,
             classification_status TEXT NOT NULL DEFAULT 'pending',
+            classification_context_json TEXT NOT NULL DEFAULT '{}',
             rights_status TEXT NOT NULL DEFAULT 'link_only',
             content_hash TEXT NOT NULL,
             fetched_at TEXT NOT NULL,
@@ -68,6 +72,9 @@ def ensure_source_acquisition_schema(database_path: str) -> None:
             http_status INTEGER,
             UNIQUE(source_id, document_url)
         )""")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(source_ingestion_documents)")}
+        if "classification_context_json" not in columns:
+            connection.execute("ALTER TABLE source_ingestion_documents ADD COLUMN classification_context_json TEXT NOT NULL DEFAULT '{}' ")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_exam ON source_ingestion_documents(classification_status, source_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_hash ON source_ingestion_documents(content_hash)")
         connection.commit()
@@ -295,3 +302,78 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             "sources_checked": checked, "sources_succeeded": succeeded,
             "sources_failed": failed, "documents_indexable": records, "errors": errors,
             "started_at": started}
+
+
+async def classify_source_documents_with_ai(database_path: str, limit: int = 24) -> dict:
+    """Use configured free/local AI to classify source excerpts the deterministic crosswalk could not map."""
+    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
+    taxonomy = json.loads(taxonomy_path.read_text(encoding="utf-8"))
+    topic_catalog = []
+    for domain in taxonomy.get("domains", []):
+        topic_catalog.append({"topic_id": domain["id"], "title": domain["name"]})
+        for item in domain.get("subtopics", []):
+            topic_catalog.append({"topic_id": f"{domain['id']}.{item[0]}", "title": item[1]})
+    allowed_ids = {item["topic_id"] for item in topic_catalog}
+    with db.connect(database_path) as connection:
+        connection.row_factory = db.Row
+        rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json
+            FROM source_ingestion_documents
+            WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
+              AND length(trim(excerpt_text))>=250
+            ORDER BY fetched_at DESC,id LIMIT ?""", (max(1,min(200,limit)),)).fetchall()
+    if not rows:
+        return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
+    processed = classified = failures = 0
+    for offset in range(0,len(rows),8):
+        batch = rows[offset:offset+8]
+        input_data = {
+            "topic_catalogue": topic_catalog,
+            "documents": [{
+                "document_id": int(row["id"]), "title": row["title"],
+                "publisher": row["publisher"], "exam_ids": json.loads(row["exam_ids_json"] or "[]"),
+                "excerpt": row["excerpt_text"][:3500],
+            } for row in batch],
+        }
+        instructions = (
+            "You classify official study-source excerpts for a civil-services preparation platform. "
+            "Use only the supplied excerpt and allowed topic catalogue. Choose up to five specific topic IDs. "
+            "Do not infer a topic from a publisher name alone. If evidence is weak, return an empty topic_ids list "
+            "and confidence below 0.55. Return JSON {\\"classifications\\":[{\\"document_id\\":integer,"
+            "\\"topic_ids\\":[string],\\"confidence\\":number,\\"rationale\\":string}]}. "
+            "Never invent topic IDs or write study notes."
+        )
+        try:
+            response = await generate_json(instructions=instructions,input_data=input_data,max_output_tokens=2200)
+            candidates = response.get("data",{}).get("classifications",[])
+            by_id = {int(item["document_id"]):item for item in candidates
+                     if isinstance(item,dict) and str(item.get("document_id","")).isdigit()}
+            with db.connect(database_path) as connection:
+                for row in batch:
+                    candidate = by_id.get(int(row["id"]),{})
+                    raw_ids = candidate.get("topic_ids",[]) if isinstance(candidate,dict) else []
+                    topics = list(dict.fromkeys(item for item in raw_ids[:5]
+                                                if isinstance(item,str) and item in allowed_ids))
+                    try:
+                        confidence = max(0.0,min(1.0,float(candidate.get("confidence",0))))
+                    except (TypeError,ValueError):
+                        confidence = 0.0
+                    if confidence < 0.55:
+                        topics = []
+                    context = {
+                        "classifier":"free_local_ai","provider":response.get("provider"),
+                        "model":response.get("model"),"confidence":confidence,
+                        "rationale":str(candidate.get("rationale",""))[:500],
+                        "review_required":False,
+                    }
+                    connection.execute("""UPDATE source_ingestion_documents
+                        SET topic_ids_json=?,classification_confidence=?,classification_status=?,
+                            classification_context_json=?,fetched_at=fetched_at WHERE id=?""",
+                        (json.dumps(topics),confidence,"auto_classified" if topics else "needs_auto_reprocess",
+                         json.dumps(context),int(row["id"])))
+                    processed += 1
+                    classified += bool(topics)
+        except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError):
+            failures += len(batch)
+    return {"status":"completed_with_warnings" if failures else "completed",
+            "documents_processed":processed,"documents_classified":classified,
+            "provider_failures":failures}
