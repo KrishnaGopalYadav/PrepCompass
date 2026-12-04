@@ -274,5 +274,6 @@ export const getSyllabusPyqCoverage = (examId?:string,cycleYear?:number,stage?:s
   if(examId) params.set("exam_id",examId);
   if(cycleYear) params.set("cycle_year",String(cycleYear));
   if(stage) params.set("stage",stage);
-  return request<SyllabusPyqCoverageReport>("/api/syllabus/pyq-coverage"+(params.size?"?"+params.toString():""));
+  const query = params.toString();
+  return request<SyllabusPyqCoverageReport>("/api/syllabus/pyq-coverage"+(query?"?"+query:""));
 };
