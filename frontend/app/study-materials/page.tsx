@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, ExternalLink, Search, RefreshCw } from "lucide-react";
 import AppShell from "@/components/AppShell";
-import { getCurrentUser, getBaseMaterialCatalog, getMaterialAcquisitionStatus, type BaseMaterialCatalog, type MaterialAcquisitionStatus, type User } from "@/lib/api";
+import { getCurrentUser, getBaseMaterialCatalog, getMaterialAcquisitionStatus, getGeneratedTopicMaterials, type BaseMaterialCatalog, type MaterialAcquisitionStatus, type GeneratedTopicMaterial, type User } from "@/lib/api";
 
 const exams=[
  ["","All examinations"],
@@ -18,7 +18,7 @@ export default function StudyMaterialsPage(){
  const router=useRouter();
  const[user,setUser]=useState<User|null>(null);
  const[data,setData]=useState<BaseMaterialCatalog|null>(null);
- const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);
+ const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);\n const[generatedNotes,setGeneratedNotes]=useState<GeneratedTopicMaterial[]>([]);
  const[exam,setExam]=useState("");
  const[domain,setDomain]=useState("");
  const[query,setQuery]=useState("");
@@ -26,7 +26,7 @@ export default function StudyMaterialsPage(){
  const[error,setError]=useState("");
  const load=useCallback(async()=>{
   setLoading(true);setError("");
-  try{const [catalog,status]=await Promise.all([getBaseMaterialCatalog(exam||undefined,domain||undefined,query||undefined),getMaterialAcquisitionStatus()]);setData(catalog);setAcquisition(status)}
+  try{const [catalog,status,notes]=await Promise.all([getBaseMaterialCatalog(exam||undefined,domain||undefined,query||undefined),getMaterialAcquisitionStatus(),getGeneratedTopicMaterials(exam||undefined,500)]);setData(catalog);setAcquisition(status);setGeneratedNotes(notes.items)}
   catch(e){setError(e instanceof Error?e.message:"Unable to load the study catalogue")}
   finally{setLoading(false)}
  },[exam,domain,query]);
@@ -62,6 +62,7 @@ export default function StudyMaterialsPage(){
       <div><b>What you should learn</b><ul>{topic.learning_objectives.map((x,i)=><li key={i}>{x}</li>)}</ul></div>
       <div><b>Study checklist</b><ul>{topic.checklist.slice(0,6).map((x,i)=><li key={i}>{x}</li>)}</ul></div>
      </div>
+     {generatedNotes.filter(note=>note.topic_id===topic.topic_id && (!exam || note.exam_id===exam)).length>0 ? <details style={{marginTop:12}}><summary style={{cursor:"pointer",fontWeight:700}}>Open automatically generated, source-cited study notes ({generatedNotes.filter(note=>note.topic_id===topic.topic_id && (!exam || note.exam_id===exam)).length})</summary><div style={{display:"grid",gap:14,marginTop:12}}>{generatedNotes.filter(note=>note.topic_id===topic.topic_id && (!exam || note.exam_id===exam)).map(note=><section key={note.exam_id+note.topic_id} style={{borderTop:"1px solid var(--pc-line)",paddingTop:10}}><div className="pc-kicker">{exams.find(x=>x[0]===note.exam_id)?.[1]||note.exam_id} · confidence {Math.round(note.confidence*100)}% · {note.provider||"AI"}</div><div style={{whiteSpace:"pre-wrap",lineHeight:1.65}}>{note.notes_markdown}</div><div className="pc-stat-note" style={{marginTop:10}}>Sources</div><ul>{note.citations.map(citation=><li key={citation.chunk_id}><a className="pc-inline-link" href={citation.url} target="_blank" rel="noreferrer">{citation.publisher||citation.title} · {citation.locator||citation.title} <ExternalLink size={12}/></a></li>)}</ul></section>)}</div></details> : <p className="pc-stat-note" style={{marginTop:12}}>Source-grounded notes are generated automatically when the knowledge base contains enough independent evidence. No note-writing or classification is required.</p>}
      <details style={{marginTop:12}}>
       <summary style={{cursor:"pointer",fontWeight:700}}>Open complete study sequence and source links</summary>
       <div style={{display:"grid",gap:12,marginTop:12}}>
