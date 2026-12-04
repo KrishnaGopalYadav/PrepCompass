@@ -47,6 +47,19 @@ SOURCES = [
         "notes": "The PDF text identifies UPPSC Advertisement A-1/E-1/2025. The accessible copy is hosted by a third-party mirror, not the Commission domain; treat it as a transcription/reference copy and confirm the same document on the UPPSC portal before relying on it for a live cycle.",
     },
     {
+        "source_id": "uppsc-pcs-2026-notice",
+        "exam_id": "uppsc_pcs",
+        "cycle_year": 2026,
+        "title": "UPPSC Combined State / Upper Subordinate Services (PCS) Examination 2026 — Advertisement A-1/E-1/2026",
+        "issuing_body": "Uttar Pradesh Public Service Commission",
+        "document_url": "https://sdsvm.in/wp-content/uploads/2026/11/uppsc-pcs-2026-notification-advt-a-1-e-1-2026.pdf",
+        "landing_url": "https://uppsc.up.nic.in/",
+        "publication_date": "2026-06-25",
+        "source_kind": "official_notification_copy_mirrored",
+        "verification_status": "official_document_copy_mirrored",
+        "notes": "The PDF identifies UPPSC Advertisement A-1/E-1/2026 and includes Appendix 3 preliminary syllabus and Appendix 4 mains syllabus. UPPSC's official homepage independently lists a notice for A-1/E-1/2026, but the full PDF copy currently accessible for syllabus extraction is hosted by a third party, not uppsc.up.nic.in. Keep the full syllabus evidence mirrored/unverified until the Commission-hosted advertisement is located.",
+    },
+    {
         "source_id": "uppsc-acf-rfo-2025-appendices",
         "exam_id": "uppsc_acf_rfo",
         "cycle_year": 2025,
@@ -122,7 +135,10 @@ NODES = [
     ("pcs-mains-gs6", None, "mains", "GS-VI", "General Studies Paper VI", "Uttar Pradesh economy, budget, agriculture, forestry, geography, natural resources, environment and infrastructure.", 8, "paper"),
     ("pcs-interview", None, "interview", "Personality Test", "Personality Test", "Personality test as specified in the applicable UPPSC notice.", 9, "paper"),
 
-    # UPPSC ACF/RFO
+    # UPPSC PCS 2026 preliminary syllabus (Appendix 3, third-party copy of UPPSC advertisement)
+    ("pcs26-pre-gs1", None, "preliminary", "GS-I", "General Studies Paper I", "Current events; Indian history and national movement; India and world geography; polity and governance; economic and social development; environment, biodiversity and climate change; general science, with special reference to Uttar Pradesh.", 1, "paper"),
+    ("pcs26-pre-gs2", None, "preliminary", "GS-II", "General Studies Paper II", "Comprehension, interpersonal and communication skills, reasoning, decision making, general mental ability, elementary mathematics, General English and General Hindi up to Class X level.", 2, "paper"),
+\n    # UPPSC ACF/RFO
     ("acf-pre-gs1", None, "preliminary", "GS-I", "Common Preliminary General Studies Paper I", "The 2025 UPPSC notice states the same Appendix-3 preliminary syllabus applies to PCS and ACF/RFO.", 1, "paper"),
     ("acf-pre-gs2", None, "preliminary", "GS-II", "Common Preliminary General Studies Paper II", "The 2025 UPPSC notice states the same Appendix-3 preliminary syllabus applies to PCS and ACF/RFO.", 2, "paper"),
     ("acf-main-hindi-essay", None, "mains", "Paper I", "General Hindi and Essay", "Compulsory paper in the 2025 ACF/RFO scheme.", 1, "paper"),
@@ -216,10 +232,14 @@ def seed_syllabus_catalog(database_path: str) -> None:
         source_for_exam = {s["exam_id"]: s["source_id"] for s in SOURCES}
         for node in NODES:
             node_id, parent, stage, paper, title, description, order, node_type = node
-            exam_id = "upsc_cse" if node_id.startswith("cse-") else "upsc_ifos" if node_id.startswith("ifos-") else "uppsc_pcs" if node_id.startswith("pcs-") else "uppsc_acf_rfo"
+            exam_id = "upsc_cse" if node_id.startswith("cse-") else "upsc_ifos" if node_id.startswith("ifos-") else "uppsc_pcs" if node_id.startswith(("pcs-", "pcs26-")) else "uppsc_acf_rfo"
+            source_id = source_for_exam[exam_id]
+            if exam_id == "uppsc_pcs":
+                source_id = "uppsc-pcs-2026-notice" if node_id.startswith("pcs26-") else "uppsc-combined-2025-notice"
             source_locator = (
                 "Appendix I, Section III (CSE syllabus)" if exam_id == "upsc_cse"
                 else "Gazette 2026, Appendix I, Section II/III (IFoS scheme and syllabus)" if exam_id == "upsc_ifos"
+                else "Advertisement A-1/E-1/2026, Appendix 3 (PCS preliminary syllabus)" if node_id.startswith("pcs26-")
                 else "Advertisement A-1/E-1/2025, Appendix 4 (PCS mains)" if exam_id == "uppsc_pcs" and stage == "mains"
                 else "Advertisement A-1/E-1/2025, Appendix 3 (common prelims)" if exam_id == "uppsc_pcs"
                 else "Advertisement A-1/E-1/2025, Appendix 5/6 (ACF/RFO scheme and syllabus)"
@@ -228,7 +248,7 @@ def seed_syllabus_catalog(database_path: str) -> None:
                 """INSERT OR IGNORE INTO syllabus_nodes
                 (node_id,exam_id,source_id,parent_node_id,stage,paper_code,title,description,sort_order,node_type,source_locator)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (node_id, exam_id, source_for_exam[exam_id], parent, stage, paper, title, description, order, node_type, source_locator),
+                (node_id, exam_id, source_id, parent, stage, paper, title, description, order, node_type, source_locator),
             )
         optional_subjects = {
             "upsc_cse": [
