@@ -130,3 +130,11 @@ Editorial study units decompose these headings into earth origin and geodynamics
 ## PYQ topic coverage semantics
 
 The authenticated endpoint `GET /api/syllabus/pyq-coverage` reconciles taxonomy-linked syllabus nodes with questions currently stored in PrepCompass. It reports nodes with/without mapped PYQs, questions without a matching taxonomy tag, documents without stored answer-key versions, and catalogue nodes not yet linked to the taxonomy. Coverage describes the local corpus only: an empty node is not proof that an official PYQ does not exist. Suggested/extracted mappings remain pending review and are not counted as approved questions.
+
+
+## UPPSC ACF/RFO cycle status (4 December 2026)
+
+- The official UPPSC Examination Calendar 2026 lists the **Assistant Conservator of Forest / Range Forest Officer Services Main Examination 2025** in July 2026. Official calendar: https://uppsc.up.nic.in/CMS/Examination/EC.pdf
+- This is evidence that the 2025 ACF/RFO recruitment cycle continued into the 2026 examination calendar; it is **not** evidence of a new 2026 ACF/RFO recruitment notification or a replacement syllabus.
+- Keep the 2025 ACF/RFO syllabus and optional-subject structure tied to the 2025 advertisement. The PCS A-1/E-1/2026 notice is a separate PCS-only baseline and must not be applied to ACF/RFO.
+- The detailed ACF/RFO 2025 advertisement copy remains mirrored; the official calendar confirms the cycle and exam scheduling, not the detailed syllabus text.
