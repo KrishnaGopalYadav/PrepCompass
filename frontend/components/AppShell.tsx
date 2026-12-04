@@ -69,6 +69,7 @@ const insightLinks: NavigationItem[] = [
   { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
   { href: "/intelligence", label: "PYQ intelligence", icon: TrendingUp },
   { href: "/exam-intelligence", label: "Exam notifications", icon: BellRing },
+  { href: "/notifications", label: "Notification inbox", icon: BellRing },
 ];
 
 const accountLinks: NavigationItem[] = [
