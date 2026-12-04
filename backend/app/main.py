@@ -799,6 +799,46 @@ def planner_get_plan(user=Depends(current_user)):
     return {"configured": True, "has_setup": True, "plan": plan_data, "tasks": task_data}
 
 
+@app.get("/api/planner/tasks/{task_id}/study-pack")
+def planner_task_study_pack(task_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        task = connection.execute("SELECT subject,topic,task_type,exam_ids_json FROM plan_tasks WHERE id=? AND user_id=?", (task_id,user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    pack = build_study_pack(task["subject"],task["topic"],json.loads(task["exam_ids_json"]),task["task_type"])
+    for question in pack["practice_test"]["questions"]:
+        question.pop("correct_option",None)
+    return pack
+
+
+class StudyPackAnswers(BaseModel):
+    answers: dict[str,int] = Field(default_factory=dict)
+
+
+@app.post("/api/planner/tasks/{task_id}/practice-test")
+def planner_task_practice_test(task_id: int, payload: StudyPackAnswers, user=Depends(current_user)):
+    with db_connection() as connection:
+        task = connection.execute("SELECT subject,topic,task_type,exam_ids_json FROM plan_tasks WHERE id=? AND user_id=?", (task_id,user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    pack = build_study_pack(task["subject"],task["topic"],json.loads(task["exam_ids_json"]),task["task_type"])
+    questions = pack["practice_test"]["questions"]
+    if set(payload.answers) - {question["id"] for question in questions}:
+        raise HTTPException(status_code=422, detail="Answer contains an unknown question id")
+    score = score_practice_test(questions,payload.answers)
+    return save_test_attempt(DATABASE_PATH,user["id"],task_id,score,payload.answers)
+
+
+@app.get("/api/planner/tasks/{task_id}/practice-history")
+def planner_task_practice_history(task_id: int, user=Depends(current_user)):
+    with db_connection() as connection:
+        owned = connection.execute("SELECT 1 FROM plan_tasks WHERE id=? AND user_id=?", (task_id,user["id"])).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Task not found")
+        rows = connection.execute("SELECT id,score,total,percentage,submitted_at FROM study_pack_attempts WHERE task_id=? AND user_id=? ORDER BY submitted_at DESC LIMIT 20", (task_id,user["id"])).fetchall()
+    return {"items":[dict(row) for row in rows]}
+
+
 @app.patch("/api/planner/tasks/{task_id}")
 def planner_update_task(task_id: int, payload: TaskUpdatePayload, user=Depends(current_user)):
     with db_connection() as connection:
