@@ -312,7 +312,7 @@ def save_preferences(database_path, user_id, payload):
     if channels["sms"] or channels["whatsapp"]:
         contact = get_notification_contact(database_path,user_id)
         if not contact["phone_verified_at"]:
-            raise ValueError("Verify a phone number before enabling SMS or WhatsApp")
+            raise ValueError("Complete phone verification before enabling SMS or WhatsApp")
         if channels["sms"] and not contact["consent_sms"]:
             raise ValueError("Explicit SMS consent is required")
         if channels["whatsapp"] and not contact["consent_whatsapp"]:
