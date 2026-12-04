@@ -11,6 +11,7 @@
 - Approved official application, fee and examination dates create reminders at the configured 30/14/7/3/1-day offsets.
 - Logging a study session that reaches the configured daily study-hour goal creates a progress notification.
 - Daily summaries report actual versus planned minutes and the subjects studied.
+- Weekly reports include available mock/PYQ accuracy, topic mastery and due-revision signals, with optional recommendations from the configured free/local AI provider.
 - Weekly preparation report compares logged minutes with the configured weekly target and lists the three most-studied subjects.
 - Month-end reports compare monthly logged minutes with the target derived from selected study days and show the five most-studied subjects.
 - Newly generated exam-specific current-affairs editions create an in-app notification.
@@ -21,7 +22,7 @@
 
 - SMS is implemented behind Twilio configuration: students can request an OTP, verify an E.164 phone number, explicitly consent, enable delivery and withdraw consent. Withdrawal disables the channel and cancels queued messages. Real delivery still requires Twilio credentials and a live send test.
 - WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; consent can be withdrawn. Meta Business onboarding and a live template send test remain required.
-- Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
+- Browser push is implemented with service-worker notifications, per-browser subscriptions, VAPID delivery and authenticated subscribe/unsubscribe endpoints. A matching VAPID key pair and HTTPS deployment are required for a live send test. Native Android/iOS push still requires FCM/APNs integration.
 - Daily and monthly reports are deterministic. Weekly reports enrich study-time data with available mock/PYQ topic accuracy, mastery and revision-due signals, then optionally request recommendations from the configured free/local AI provider. If no provider is available, the report falls back to factual metrics.
 - Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
 - SMS/WhatsApp require live provider credentials, successful phone verification, explicit channel consent and (for WhatsApp) an approved template. Browser push requires a matching VAPID key pair and HTTPS; code-level support does not mean a real provider send has been verified.
@@ -47,6 +48,9 @@ Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery
 - `PUT /api/notifications/preferences`
 - `GET /api/notifications/contact`
 - `PUT /api/notifications/contact/consent`
+- `GET /api/notifications/push/public-key`
+- `POST /api/notifications/push/subscribe`
+- `POST /api/notifications/push/unsubscribe`
 - `POST /api/notifications/contact/request-verification`
 - `POST /api/notifications/contact/verify`
 - `GET /api/notifications/push/public-key`
