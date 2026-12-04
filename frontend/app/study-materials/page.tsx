@@ -18,7 +18,8 @@ export default function StudyMaterialsPage(){
  const router=useRouter();
  const[user,setUser]=useState<User|null>(null);
  const[data,setData]=useState<BaseMaterialCatalog|null>(null);
- const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);\n const[generatedNotes,setGeneratedNotes]=useState<GeneratedTopicMaterial[]>([]);
+ const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);
+ const[generatedNotes,setGeneratedNotes]=useState<GeneratedTopicMaterial[]>([]);
  const[exam,setExam]=useState("");
  const[domain,setDomain]=useState("");
  const[query,setQuery]=useState("");
