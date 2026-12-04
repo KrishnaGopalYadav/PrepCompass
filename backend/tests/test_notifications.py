@@ -109,3 +109,18 @@ def test_quiet_hours_defer_non_urgent_delivery():
     assert deferred == "2026-12-02T01:30:00+00:00"
     daytime=datetime(2026,12,1,6,0,tzinfo=timezone.utc)  # 11:30 in India
     assert _quiet_until(prefs,daytime) is None
+
+
+def test_queued_delivery_is_cancelled_after_user_opts_out(tmp_path):
+    from app.notifications import save_preferences
+    path=setup_db(tmp_path)
+    save_preferences(path,1,{"channels":{"email":True},"quiet_start":"00:00","quiet_end":"00:00"})
+    notification_id=enqueue_notification(path,1,"progress","Update","Body","optout-event")
+    save_preferences(path,1,{"channels":{"email":False}})
+    sent=[]
+    result=process_delivery_queue(path,sender_overrides={"email":lambda *args:sent.append(args)})
+    assert result["skipped"] == 1
+    assert sent == []
+    with db.connect(path) as conn:
+        row=conn.execute("SELECT status FROM notification_deliveries WHERE notification_id=?",(notification_id,)).fetchone()
+    assert row[0] == "cancelled"
