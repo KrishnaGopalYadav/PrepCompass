@@ -113,7 +113,10 @@ export default function ExamIntelligencePage() {
       {loading ? <div className="auth-loading"><Loader2 className="spin"/> Checking notice records…</div>
       : notices.length===0 ? <div className="pc-empty-state"><CheckCircle2 size={24}/><b>No pending notices</b><p>New dates and notices will appear here after the official-source monitor detects and parses a page change.</p></div>
       : <div style={{display:"grid",gap:12}}>
-        {notices.map(item=><article key={item.id} style={{border:"1px solid var(--pc-border)",borderRadius:12,padding:16}}>
+        {notices.map(item=>{
+          let proposedTopics:{action:string;topic:string;description:string;evidence_excerpt:string}[]=[];
+          try { proposedTopics=JSON.parse(item.proposed_topic_changes_json||"[]"); } catch { proposedTopics=[]; }
+          return <article key={item.id} style={{border:"1px solid var(--pc-border)",borderRadius:12,padding:16}}>
           <div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
             <div><div className="pc-kicker">{examNames[item.exam_id] || item.exam_id} · {item.event_type.replace(/_/g," ")}</div>
               <h3 style={{margin:"6px 0"}}>{item.title}</h3>
@@ -127,13 +130,20 @@ export default function ExamIntelligencePage() {
             {dateLine("Exam date",item.exam_date)}
           </div>
           <blockquote style={{margin:"10px 0",padding:"8px 12px",borderLeft:"3px solid var(--pc-border)",fontSize:13,opacity:.85}}>{item.evidence_excerpt}</blockquote>
-          {item.syllabus_change===1 && <div style={{display:"flex",gap:6,alignItems:"center",fontSize:12,marginBottom:10}}><ShieldAlert size={14}/> Possible syllabus change — review the full notice before updating syllabus content.</div>}
+          {item.syllabus_change===1 && <div style={{border:"1px solid var(--pc-border)",borderRadius:10,padding:12,marginBottom:12}}>
+            <div style={{display:"flex",gap:6,alignItems:"center",fontSize:12,marginBottom:6}}><ShieldAlert size={14}/> Possible syllabus change — editorial confirmation required</div>
+            {item.syllabus_change_summary && <p style={{fontSize:13,margin:"4px 0 8px"}}>{item.syllabus_change_summary}</p>}
+            {proposedTopics.length>0 && <ul style={{fontSize:13,margin:"6px 0",paddingLeft:20}}>
+              {proposedTopics.map((change,index)=><li key={index}><b>{change.action.toUpperCase()}:</b> {change.topic}{change.description ? " — "+change.description : ""}<div style={{fontSize:11,opacity:.7}}>Evidence: {change.evidence_excerpt}</div></li>)}
+            </ul>}
+            <div style={{fontSize:11,opacity:.7}}>These are AI-generated change proposals, not yet edits to the official syllabus catalogue.</div>
+          </div>}
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
             <a href={item.notice_url} target="_blank" rel="noreferrer" style={{display:"inline-flex",gap:5,alignItems:"center",fontSize:13,marginRight:"auto"}}>Open official notice <ExternalLink size={13}/></a>
             <button className="pc-primary" disabled={busy===item.id} onClick={()=>void decide(item,"approved")}><CheckCircle2 size={15}/> Approve</button>
             <button className="pc-secondary" disabled={busy===item.id} onClick={()=>void decide(item,"rejected")}><XCircle size={15}/> Reject</button>
           </div>
-        </article>)}
+        </article>})}
       </div>}
     </section>
   </AppShell>;
