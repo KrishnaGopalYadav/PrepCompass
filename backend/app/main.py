@@ -1469,7 +1469,7 @@ def list_discovered_pyq_mappings(review_status: Optional[str] = None, limit: int
         if review_status not in {"pending_review","auto_classified","approved","rejected","needs_changes"}:
             raise HTTPException(status_code=422, detail="Invalid review_status")
         query += " AND m.review_status=?"; params.append(review_status)
-    query += " ORDER BY created_at DESC LIMIT ?"; params.append(limit)
+    query += " ORDER BY m.created_at DESC LIMIT ?"; params.append(limit)
     with db_connection() as connection:
         rows = connection.execute(query, params).fetchall()
     return {"items":[dict(row) for row in rows],"count":len(rows)}
