@@ -30,9 +30,17 @@ SOURCES = [
      "url": "https://uppsc.up.nic.in/CandidatePages/Notifications.aspx", "host": "uppsc.up.nic.in"},
     {"source_key": "uppsc-home-notices", "name": "UPPSC Official Notice Board",
      "url": "https://uppsc.up.nic.in/", "host": "uppsc.up.nic.in"},
+    {"source_key": "uppsc-exam-calendar", "name": "UPPSC Examination Calendar and Schedule",
+     "url": "https://uppsc.up.nic.in/Exam_Calendar.aspx", "host": "uppsc.up.nic.in"},
+    {"source_key": "uppsc-advertisements", "name": "UPPSC Advertisements and Recruitment Notices",
+     "url": "https://uppsc.up.nic.in/CandidatePages/Notifications.aspx", "host": "uppsc.up.nic.in"},
+    {"source_key": "upsc-ifos-rules-gazette", "name": "Indian Forest Service Rules and Gazette Notifications",
+     "url": "https://egazette.gov.in/", "host": "egazette.gov.in"},
+    {"source_key": "moefcc-forest-recruitment", "name": "MoEFCC Forest Service and Recruitment Notices",
+     "url": "https://moef.gov.in/", "host": "moef.gov.in"},
 ]
 ALLOWED_HOSTS = {"upsc.gov.in", "www.upsc.gov.in", "upsconline.nic.in",
-                 "uppsc.up.nic.in", "uppsc.pariksha.nic.in"}
+                 "uppsc.up.nic.in", "uppsc.pariksha.nic.in", "egazette.gov.in", "moef.gov.in"}
 EXAM_ALIASES = {
     "upsc_cse": ("civil services", "cse"),
     "upsc_ifos": ("indian forest service", "ifos"),
