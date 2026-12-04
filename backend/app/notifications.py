@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import asyncio
 import hmac
 import re
 import secrets
@@ -395,6 +396,63 @@ def run_exam_deadline_notifications(database_path=DATABASE):
     return {"users_checked":len(users),"reminders_queued":queued}
 
 
+
+def _weekly_learning_signals(database_path,user_id,week_start,week_end):
+    signals={"mock_attempts":0,"topic_accuracy":[],"weak_mastery_topics":[],
+             "revisions_due":0,"mains_evaluations":0}
+    try:
+        from app.assessment_intelligence import performance_analytics
+        analytics=performance_analytics(database_path,user_id)
+        signals["mock_attempts"]=int(analytics.get("submitted_attempts",0))
+        signals["topic_accuracy"]=[{"topic":item.get("topic_label"),"accuracy_percent":item.get("accuracy_percent"),
+                                    "attempts":item.get("attempts")} for item in analytics.get("topics",[])[:8]]
+    except Exception:
+        pass
+    with _connect_rows(database_path) as conn:
+        try:
+            rows=conn.execute("""SELECT topic_label,accuracy_percent,mastery_level
+                FROM learning_topic_mastery WHERE user_id=? ORDER BY mastery_score ASC LIMIT 5""",
+                (user_id,)).fetchall()
+            signals["weak_mastery_topics"]=[{"topic":row["topic_label"],"accuracy_percent":row["accuracy_percent"],
+                                              "mastery_level":row["mastery_level"]} for row in rows]
+        except Exception:
+            pass
+        try:
+            row=conn.execute("""SELECT COUNT(*) AS due FROM learning_revision_schedule
+                WHERE user_id=? AND due_date<=?""",(user_id,week_end)).fetchone()
+            signals["revisions_due"]=int(row["due"] or 0)
+        except Exception:
+            pass
+        try:
+            row=conn.execute("""SELECT COUNT(*) AS total FROM mains_answer_evaluations
+                WHERE user_id=? AND status='evaluated' AND created_at>=? AND created_at<=?""",
+                (user_id,week_start+"T00:00:00",week_end+"T23:59:59")).fetchone()
+            signals["mains_evaluations"]=int(row["total"] or 0)
+        except Exception:
+            pass
+    return signals
+
+
+def _generate_weekly_coach_summary(input_data):
+    """Use only configured free/local AI providers; return no result if unavailable."""
+    try:
+        from app.ai_provider import generate_json
+        result=asyncio.run(generate_json(
+            instructions=("You are a careful civil-services study coach. Use only the supplied student metrics. "
+                "Do not invent performance data. Return JSON with summary (one short paragraph), "
+                "strengths (up to 3 strings), weak_topics (up to 3 strings), and next_week_actions (up to 4 strings). "
+                "If evidence is insufficient, explicitly say so. Be practical and encouraging."),
+            input_data=input_data,max_output_tokens=900))
+        return {
+            "summary":str(result.get("summary",""))[:700],
+            "strengths":[str(x)[:180] for x in result.get("strengths",[])[:3]],
+            "weak_topics":[str(x)[:180] for x in result.get("weak_topics",[])[:3]],
+            "next_week_actions":[str(x)[:180] for x in result.get("next_week_actions",[])[:4]],
+        }
+    except Exception:
+        return None
+
+
 def run_weekly_progress_notifications(database_path=DATABASE, now=None):
     """Create a deterministic weekly progress snapshot after the week has ended."""
     local_now = now or datetime.now(timezone(timedelta(hours=5, minutes=30)))
@@ -430,9 +488,24 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
         subject_summary = ", ".join(f"{row['subject']}: {int(row['minutes'])} min" for row in subjects) or "No logged study sessions"
         percentage = round(actual/planned*100) if planned else 0
         title = "Your weekly preparation report"
+
+        signals=_weekly_learning_signals(database_path,user_id,week_start,week_end)
+        coach=_generate_weekly_coach_summary({
+            "planned_minutes":planned,"actual_minutes":actual,"completion_percent":percentage,
+            "study_sessions":int(totals["sessions"] or 0),"top_subjects":subject_summary,
+            "mock_attempts":signals["mock_attempts"],"topic_accuracy":signals["topic_accuracy"],
+            "weak_mastery_topics":signals["weak_mastery_topics"],
+            "revision_items_due":signals["revisions_due"],"mains_answer_evaluations":signals["mains_evaluations"],
+        })
         body = (f"Week {week_start} to {week_end}: {actual} of {planned} planned minutes "
                 f"({percentage}%). Logged {int(totals['sessions'] or 0)} study sessions. "
-                f"Top subjects: {subject_summary}. Use your dashboard to review weak areas and plan next week.")
+                f"Top subjects: {subject_summary}.")
+        if coach:
+            body += " AI study coach: " + (coach["summary"] or "Review your performance dashboard.")
+            if coach["next_week_actions"]:
+                body += " Next-week priorities: " + "; ".join(coach["next_week_actions"])
+        else:
+            body += " AI coach insights were unavailable this week; review your diagnostics and assessment dashboard."
         enqueue_notification(database_path,user_id,"preparation_progress",title,body,
                              f"weekly-progress:{week_start}", "normal")
         queued += 1
