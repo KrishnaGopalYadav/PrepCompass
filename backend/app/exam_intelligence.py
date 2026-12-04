@@ -298,6 +298,51 @@ def _fetch_page(url: str) -> dict:
         return {"html": response.text, "status": response.status_code}
 
 
+
+def list_user_deadline_alerts(database_path: str, user_id: int, today=None) -> list[dict]:
+    """Return only approved, source-backed dates for the user's selected exams."""
+    from datetime import date
+    current = today or date.today()
+    with sqlite3.connect(database_path) as db:
+        db.row_factory = sqlite3.Row
+        targets = [row["exam_id"] for row in db.execute(
+            "SELECT exam_id FROM candidate_exam_targets WHERE user_id=?", (user_id,)).fetchall()]
+        if not targets:
+            return []
+        placeholders = ",".join("?" for _ in targets)
+        rows = db.execute(f"""SELECT * FROM exam_intelligence_notices
+            WHERE status='approved' AND exam_id IN ({placeholders})
+            ORDER BY COALESCE(application_deadline,fee_deadline,exam_date)""", targets).fetchall()
+    alerts = []
+    fields = [
+        ("application_start_date", "application_opens"),
+        ("application_deadline", "application_deadline"),
+        ("fee_deadline", "fee_deadline"),
+        ("exam_date", "exam_date"),
+    ]
+    for row in rows:
+        item = dict(row)
+        for field, kind in fields:
+            raw_date = item.get(field)
+            if not raw_date:
+                continue
+            try:
+                event_date = date.fromisoformat(raw_date)
+            except (TypeError, ValueError):
+                continue
+            days = (event_date - current).days
+            if days < 0 or days > 180:
+                continue
+            alerts.append({
+                "notice_id": item["id"], "exam_id": item["exam_id"], "title": item["title"],
+                "event_type": kind, "event_date": event_date.isoformat(),
+                "days_remaining": days, "notice_url": item["notice_url"],
+                "source_key": item["source_key"], "evidence_excerpt": item["evidence_excerpt"],
+                "urgency": "urgent" if days <= 3 else "soon" if days <= 14 else "upcoming",
+            })
+    return sorted(alerts, key=lambda item: (item["days_remaining"], item["exam_id"], item["event_type"]))
+
+
 def review_exam_notice(database_path: str, notice_id: int, decision: str, note: str = "") -> dict:
     if decision not in {"approved", "rejected"}:
         raise ValueError("Decision must be approved or rejected")
