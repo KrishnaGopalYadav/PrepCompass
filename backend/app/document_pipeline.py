@@ -46,6 +46,7 @@ def ensure_document_pipeline_schema(database_path: str) -> None:
             "subject": "TEXT NOT NULL DEFAULT 'Unclassified'",
             "classification_confidence": "REAL",
             "classification_status": "TEXT NOT NULL DEFAULT 'unclassified'",
+            "classification_context_json": "TEXT NOT NULL DEFAULT '{}'",
         }.items():
             if name not in q_columns:
                 db.execute(f"ALTER TABLE pyq_questions ADD COLUMN {name} {declaration}")
@@ -184,6 +185,10 @@ def classify_question(question_text: str, exam_id: str | None = None, *,
     """
     suggestions = suggest_topic_ids(question_text, limit=8, exam_id=exam_id)
     code = re.sub(r"[^A-Z0-9]+", "-", (paper_code or "").upper()).strip("-")
+    code = re.sub(r"^GS-?(\\d+)$", r"GS-\\1", code)
+    normalized_stage = {"prelims": "preliminary", "pre": "preliminary", "main": "mains"}.get(
+        (stage or "").strip().lower(), (stage or "").strip().lower() or None
+    )
     subject_hint = None
     if code.startswith(("GEOLOGY", "GEO-")):
         subject_hint = "Geology"
@@ -198,7 +203,7 @@ def classify_question(question_text: str, exam_id: str | None = None, *,
         suggestions = [item for item in suggestions if item["topic_id"].startswith("ifos.geology.")]
     elif subject_hint == "Forestry":
         suggestions = [item for item in suggestions if item["topic_id"].startswith("ifos.forestry.")]
-    elif code.startswith(("GS-", "GENERAL-")):
+    elif code.startswith(("GS-", "GENERAL-")) or normalized_stage == "preliminary":
         suggestions = [item for item in suggestions
                        if not item["topic_id"].startswith(("ifos.geology.", "ifos.forestry."))]
 
@@ -213,14 +218,14 @@ def classify_question(question_text: str, exam_id: str | None = None, *,
               "suggested_pending_review" if suggestions else "unmapped")
     subject = subject_hint or (subject_for_topic(suggestions[0]["topic_id"]) if suggestions else "Unclassified")
     return {
-        "exam_id": exam_id, "cycle_year": cycle_year, "stage": stage,
+        "exam_id": exam_id, "cycle_year": cycle_year, "stage": normalized_stage,
         "paper_code": code or None, "subject": subject,
         "topic_ids": [item["topic_id"] for item in suggestions[:5]],
         "suggestions": suggestions[:5], "confidence": confidence,
         "mapping_status": status,
         "review_required": True,
         "context_dimensions": [name for name, value in (
-            ("exam_id", exam_id), ("cycle_year", cycle_year), ("stage", stage), ("paper_code", code)
+            ("exam_id", exam_id), ("cycle_year", cycle_year), ("stage", normalized_stage), ("paper_code", code)
         ) if value is not None],
     }
 
@@ -312,7 +317,7 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 item["page_number"] = page_no
                 candidates.append(item)
     with sqlite3.connect(database_path) as db:
-        existing = db.execute("SELECT document_hash,exam_id FROM resource_documents WHERE id=?", (document_id,)).fetchone()
+        existing = db.execute("SELECT document_hash,exam_id,cycle_year,stage,paper_code FROM resource_documents WHERE id=?", (document_id,)).fetchone()
         if not existing:
             target.unlink(missing_ok=True)
             raise LookupError("Paper record not found")
@@ -329,7 +334,10 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
         inserted = 0
         for item in candidates:
             try:
-                classification = classify_question(item["question_text"], exam_id=existing[1])
+                classification = classify_question(
+                    item["question_text"], exam_id=existing[1], cycle_year=existing[2],
+                    stage=existing[3], paper_code=existing[4],
+                )
                 topic_ids = classification["topic_ids"]
                 classification_confidence = classification["confidence"]
                 subject = classification["subject"]
@@ -339,12 +347,18 @@ def ingest_pdf(database_path: str, document_id: int, user_id: int, filename: str
                 db.execute("""INSERT INTO pyq_questions(document_id,question_number,question_text,options_json,
                     question_type,answer_status,review_status,record_origin,created_at,page_number,
                     extraction_confidence,source_excerpt,review_source,topic_ids_json,tagging_status,
-                    subject,classification_confidence,classification_status)
-                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction',?,?,?,?,?)""",
+                    subject,classification_confidence,classification_status,classification_context_json)
+                    VALUES(?,?,?,?,?,'not_available','pending_review','user_upload',CURRENT_TIMESTAMP,?,?,?,'pdf_extraction',?,?,?,?,?,?)""",
                     (document_id,item["question_number"],item["question_text"],json.dumps(item["options"]),
                      item["question_type"],item["page_number"],item["confidence"],item["question_text"][:500],
                      json.dumps(topic_ids), "suggested" if topic_ids else "untagged", subject,
-                     classification_confidence, classification_status))
+                     classification_confidence, classification_status, json.dumps({
+                         "exam_id": classification["exam_id"], "cycle_year": classification["cycle_year"],
+                         "stage": classification["stage"], "paper_code": classification["paper_code"],
+                         "mapping_status": classification["mapping_status"],
+                         "context_dimensions": classification["context_dimensions"],
+                         "review_required": classification["review_required"],
+                     })))
                 inserted += 1
             except sqlite3.IntegrityError:
                 continue
