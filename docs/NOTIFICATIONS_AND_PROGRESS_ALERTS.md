@@ -19,8 +19,8 @@
 
 ## Important limitations
 
-- SMS is not active: verified phone-number capture, consent and verification are not implemented.
-- WhatsApp is not active: verified phone-number capture, Meta Business onboarding and approved-template testing are not implemented.
+- SMS is implemented behind Twilio configuration: students can request an OTP, verify an E.164 phone number, explicitly consent, and enable SMS delivery. Real delivery still requires Twilio credentials and a live send test.
+- WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; Meta Business onboarding and a live template send test remain required.
 - Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
 - Progress summaries are deterministic calculations, not AI-generated diagnostics; weak-topic, mock/PYQ accuracy and revision-debt analysis remain future work.
 - Weekly report is deterministic (actual vs planned minutes and subject totals), not yet an AI-generated diagnostic with mock/PYQ accuracy, revision debt and weak-topic analysis.
