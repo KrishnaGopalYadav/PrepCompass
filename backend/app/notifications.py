@@ -28,9 +28,16 @@ def now_iso():
 
 @contextmanager
 def _connect_rows(database_path):
-    with db.connect(database_path) as conn:
-        conn.row_factory = db.Row
+    conn = db.connect(database_path)
+    conn.row_factory = db.Row
+    try:
         yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def ensure_notifications_schema(database_path=DATABASE):
