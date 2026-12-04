@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from app.planner_engine import ensure_planning_schema, generate_rolling_plan
+from app.planner_engine import ensure_planning_schema, generate_rolling_plan, build_long_range_roadmap
 from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 from app.diagnostics_engine import (
     calculate_study_metrics,
@@ -684,6 +684,12 @@ def get_planner_setup(user=Depends(current_user)):
         "profile": ({**dict(profile), "selected_days": json.loads(profile["selected_days"])} if profile else None),
         "exam_targets": [dict(row) for row in targets],
     }
+
+
+@app.get("/api/planner/roadmap")
+def planner_long_range_roadmap(user=Depends(current_user)):
+    return build_long_range_roadmap(DATABASE_PATH, user["id"])
+
 
 @app.post("/api/planner/setup")
 def save_planner_setup(payload: PlannerSetupPayload, user=Depends(current_user)):
