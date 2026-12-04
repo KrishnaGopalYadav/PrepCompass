@@ -21,7 +21,7 @@ def test_official_cycle_expansions_are_hierarchical_and_taxonomy_linked(tmp_path
     assert len(rows) == len(EXPANSIONS)
     assert all(row[1] == row[6] for row in rows)
     assert all(row[4] == "subtopic" and row[5] for row in rows)
-    assert {row[2] for row in rows} == {"upsc_cse", "upsc_ifos"}
+    assert {row[2] for row in rows} == {"upsc_cse", "upsc_ifos", "uppsc_pcs"}
     assert all(row[3] for row in rows)
 
 

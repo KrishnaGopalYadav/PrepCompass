@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
+  BarChart3,
   BrainCircuit,
   BookOpen,
   CalendarDays,
@@ -55,6 +56,7 @@ const preparationLinks: NavigationItem[] = [
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
   { href: "/resources", label: "PYQ documents", icon: FileText },
   { href: "/pyq-library", label: "Official PYQ pipeline", icon: FileText },
+  { href: "/pyq-coverage", label: "Syllabus & PYQ coverage", icon: BarChart3 },
   { href: "/pyq-review", label: "Question review", icon: ClipboardCheck },
   { href: "/assessments", label: "Mock assessments", icon: GraduationCap },
 ];

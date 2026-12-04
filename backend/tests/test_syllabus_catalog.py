@@ -119,3 +119,28 @@ def test_cse_optional_subject_is_one_and_sociology_can_be_saved(tmp_path, monkey
         "exam_id": "upsc_cse", "subjects": ["sociology", "geography"]
     })
     assert invalid.status_code == 422
+
+
+def test_uppsc_pcs_2026_preliminary_baseline_is_separate_and_keeps_mirrored_evidence(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    register(client, "pcs2026@example.com")
+
+    current = client.get("/api/syllabus/catalog?exam_id=uppsc_pcs&cycle_year=2026&stage=preliminary")
+    assert current.status_code == 200
+    items = current.json()["items"]
+    assert {item["node_id"] for item in items} >= {
+        "pcs26-pre-gs1", "pcs26-pre-gs2", "pcs26-pre-history",
+        "pcs26-pre-polity", "pcs26-pre-numeracy",
+    }
+    assert all(item["source_id"] == "uppsc-pcs-2026-notice" for item in items)
+    source = items[0]
+    assert source["verification_status"] == "official_document_copy_mirrored"
+    assert "third party" in source["source_notes"].lower()
+
+    previous = client.get("/api/syllabus/catalog?exam_id=uppsc_pcs&cycle_year=2025&stage=preliminary")
+    assert previous.status_code == 200
+    assert all(item["source_id"] == "uppsc-combined-2025-notice" for item in previous.json()["items"])
+
+    acf = client.get("/api/syllabus/catalog?exam_id=uppsc_acf_rfo&cycle_year=2025")
+    assert acf.status_code == 200
+    assert all(item["source_id"] == "uppsc-acf-rfo-2025-appendices" for item in acf.json()["items"])

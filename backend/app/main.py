@@ -1416,6 +1416,111 @@ def pyq_coverage_matrix(user=Depends(current_user)):
             "notice":"This is recorded pipeline coverage, not a claim that all historical papers or answer keys are available from the authorities."}
 
 
+
+@app.get("/api/syllabus/pyq-coverage")
+def syllabus_pyq_coverage(exam_id: Optional[str] = None, cycle_year: Optional[int] = None,
+                          stage: Optional[str] = None, user=Depends(current_user)):
+    """Reconcile taxonomy-linked syllabus nodes against extracted PYQ question tags."""
+    valid_exams = {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+    if exam_id and exam_id not in valid_exams:
+        raise HTTPException(status_code=422, detail="Invalid examination")
+    if stage and stage not in {"preliminary", "mains", "interview"}:
+        raise HTTPException(status_code=422, detail="Invalid syllabus stage")
+    clauses, values = [], []
+    if exam_id:
+        clauses.append("n.exam_id=?"); values.append(exam_id)
+    # Syllabus baseline year and PYQ document cycle are distinct dimensions.
+    # Select the available syllabus catalogue; apply cycle_year only to PYQ documents below.
+    if stage:
+        clauses.append("n.stage=?"); values.append(stage)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with db_connection() as connection:
+        nodes = connection.execute(
+            f"""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.node_type,
+                       n.taxonomy_topic_id,s.cycle_year,s.verification_status,s.document_url
+                FROM syllabus_nodes n JOIN syllabus_sources s ON s.source_id=n.source_id
+                {where} ORDER BY n.exam_id,s.cycle_year DESC,n.stage,n.sort_order,n.node_id""",
+            values,
+        ).fetchall()
+        doc_clauses = ["(d.created_by_user_id IS NULL OR d.created_by_user_id=?)"]
+        doc_values = [user["id"]]
+        if exam_id:
+            doc_clauses.append("d.exam_id=?"); doc_values.append(exam_id)
+        if cycle_year:
+            doc_clauses.append("d.cycle_year=?"); doc_values.append(cycle_year)
+        if stage:
+            doc_clauses.append("d.stage=?"); doc_values.append(stage)
+        documents = connection.execute(
+            "SELECT d.id,d.exam_id,d.cycle_year,d.stage,d.paper_code,d.title FROM resource_documents d WHERE "
+            + " AND ".join(doc_clauses), doc_values,
+        ).fetchall()
+        document_ids = [row["id"] for row in documents]
+        questions = []
+        answer_key_docs = set()
+        if document_ids:
+            placeholders = ",".join("?" for _ in document_ids)
+            questions = connection.execute(
+                f"""SELECT q.id,q.document_id,q.topic_ids_json,q.review_status,
+                           q.classification_confidence,q.classification_status
+                    FROM pyq_questions q WHERE q.document_id IN ({placeholders})""",
+                document_ids,
+            ).fetchall()
+            answer_key_docs = {row["document_id"] for row in connection.execute(
+                f"SELECT DISTINCT document_id FROM answer_key_versions WHERE document_id IN ({placeholders})",
+                document_ids,
+            ).fetchall()}
+    taxonomy_nodes = [dict(row) for row in nodes if row["taxonomy_topic_id"]]
+    topic_ids = {row["taxonomy_topic_id"] for row in taxonomy_nodes}
+    topic_questions = {topic: set() for topic in topic_ids}
+    topic_approved = {topic: set() for topic in topic_ids}
+    mapped_question_ids = set()
+    for question in questions:
+        try:
+            assigned = set(_json.loads(question["topic_ids_json"] or "[]"))
+        except (TypeError, ValueError):
+            assigned = set()
+        matched = assigned.intersection(topic_ids)
+        if matched:
+            mapped_question_ids.add(question["id"])
+        for topic in matched:
+            topic_questions[topic].add(question["id"])
+            if question["review_status"] == "approved":
+                topic_approved[topic].add(question["id"])
+    items = []
+    for node in taxonomy_nodes:
+        topic = node["taxonomy_topic_id"]
+        items.append({
+            **node,
+            "mapped_questions": len(topic_questions[topic]),
+            "approved_questions": len(topic_approved[topic]),
+            "has_pyq": bool(topic_questions[topic]),
+            "mapping_coverage": "covered" if topic_questions[topic] else "no_mapped_pyq",
+        })
+    not_linked = [dict(row) for row in nodes if not row["taxonomy_topic_id"]]
+    question_count = len(questions)
+    mapped_count = len(mapped_question_ids)
+    return {
+        "filters": {"exam_id": exam_id, "cycle_year": cycle_year, "stage": stage},
+        "summary": {
+            "syllabus_nodes": len(nodes),
+            "taxonomy_linked_nodes": len(taxonomy_nodes),
+            "nodes_without_taxonomy_link": len(not_linked),
+            "nodes_with_pyq": sum(1 for item in items if item["has_pyq"]),
+            "nodes_without_pyq": sum(1 for item in items if not item["has_pyq"]),
+            "topic_coverage_percent": round(100 * sum(1 for item in items if item["has_pyq"]) / len(items), 1) if items else 0.0,
+            "documents": len(documents),
+            "questions": question_count,
+            "questions_with_taxonomy_mapping": mapped_count,
+            "unmapped_questions": question_count - mapped_count,
+            "documents_with_answer_keys": len(answer_key_docs),
+            "documents_missing_answer_keys": len(documents) - len(answer_key_docs),
+        },
+        "topics": items,
+        "nodes_without_taxonomy_link": not_linked,
+        "notice": "Coverage is computed from records currently stored in PrepCompass. No mapped question means no matching question is currently recorded; it does not prove that no official PYQ exists. Extracted and suggested mappings are not approved until reviewed.",
+    }
+
+
 @app.post("/api/resources/documents/{document_id}/reprocess")
 def reprocess_pyq_document(document_id: int, user=Depends(current_user)):
     with db_connection() as connection:
@@ -1566,7 +1671,7 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
             raise HTTPException(status_code=404, detail="Paper record not found")
         query = """SELECT id,document_id,question_number,question_text,options_json,question_type,marks,
                    negative_marks,answer_status,topic_ids_json,tagging_status,review_status,record_origin,
-                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source,difficulty_level,subject,classification_confidence,classification_status FROM pyq_questions WHERE document_id=?"""
+                   reviewer_note,created_at,reviewed_at,page_number,extraction_confidence,source_excerpt,review_source,difficulty_level,subject,classification_confidence,classification_status,classification_context_json FROM pyq_questions WHERE document_id=?"""
         params = [document_id]
         if review_status:
             if review_status not in {"pending_review", "approved", "rejected", "needs_changes"}:
@@ -1576,7 +1681,9 @@ def list_pyq_questions(document_id: int, review_status: Optional[str] = None, us
         rows = connection.execute(query, params).fetchall()
     items = []
     for row in rows:
-        item = dict(row); item["options"] = _json.loads(item.pop("options_json")); item["topic_ids"] = _json.loads(item.pop("topic_ids_json")); items.append(item)
+        item = dict(row); item["options"] = _json.loads(item.pop("options_json")); item["topic_ids"] = _json.loads(item.pop("topic_ids_json"))
+        item["classification_context"] = _json.loads(item.pop("classification_context_json") or "{}")
+        items.append(item)
     return {"items": items, "count": len(items)}
 
 

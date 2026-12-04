@@ -152,7 +152,7 @@ export const saveOptionalSubjects = (examId: string, subjects: string[]) =>
 
 export type ResourceSource = { source_id: string; title: string; source_type: string; canonical_url: string; landing_url: string; authority_level: string; description: string };
 export type ResourceDocument = { id:number;source_id:string;source_title?:string;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;language:string;document_url:string;publisher:string;rights_status:string;verification_status:string;extraction_status?:string;page_count?:number|null;file_size?:number|null };
-export type PyqQuestion = { id:number;document_id:number;question_number:string;question_text:string;options:string[];question_type:string;marks?:number|null;negative_marks?:number|null;difficulty_level?:string;answer_status:string;topic_ids:string[];tagging_status:string;review_status:string;reviewer_note:string;record_origin:string;page_number?:number|null;extraction_confidence?:number|null;subject?:string;classification_confidence?:number|null;classification_status?:string };
+export type PyqQuestion = { id:number;document_id:number;question_number:string;question_text:string;options:string[];question_type:string;marks?:number|null;negative_marks?:number|null;difficulty_level?:string;answer_status:string;topic_ids:string[];tagging_status:string;review_status:string;reviewer_note:string;record_origin:string;page_number?:number|null;extraction_confidence?:number|null;subject?:string;classification_confidence?:number|null;classification_status?:string;classification_context?:{exam_id?:string|null;cycle_year?:number|null;stage?:string|null;paper_code?:string|null;mapping_status?:string;context_dimensions?:string[];review_required?:boolean} };
 export const getResourceSources = () => request<{items:ResourceSource[]}>("/api/resources/sources");
 export const getResourceDocuments = (examId?:string) => request<{items:ResourceDocument[];count:number}>("/api/resources/documents"+(examId?"?exam_id="+encodeURIComponent(examId):""));
 export const registerResourceDocument = (payload:{source_id:string;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;language:string;document_url:string;publisher:string;rights_status:string}) => request<{id:number;verification_status:string;rights_status:string;notice:string}>("/api/resources/documents",{method:"POST",body:JSON.stringify(payload)});
@@ -250,3 +250,30 @@ export const recordLearningRevision=(exam_id:string,topic_id:string,quality:numb
 export const createLearningWeeklyProposal=()=>request<{id:number;week_start:string;week_end:string;status:string;summary:string;items:LearningProposalItem[]}>("/api/learning/weekly-proposals",{method:"POST"});
 export const decideLearningWeeklyProposal=(id:number,decision:"accept"|"reject")=>request<{id:number;status:string;created_tasks:number}>("/api/learning/weekly-proposals/"+id+"/decision",{method:"POST",body:JSON.stringify({decision})});
 export const updateLearningFocusTask=(id:number,status:"planned"|"in_progress"|"completed"|"skipped")=>request<LearningFocusTask>("/api/learning/focus-tasks/"+id,{method:"PATCH",body:JSON.stringify({status})});
+
+
+export type SyllabusPyqCoverageTopic = {
+  node_id:string; exam_id:string; stage:string; paper_code:string; title:string; node_type:string;
+  taxonomy_topic_id:string; cycle_year:number; verification_status:string; document_url:string;
+  mapped_questions:number; approved_questions:number; has_pyq:boolean; mapping_coverage:"covered"|"no_mapped_pyq";
+};
+export type SyllabusPyqCoverageReport = {
+  filters:{exam_id:string|null;cycle_year:number|null;stage:string|null};
+  summary:{
+    syllabus_nodes:number;taxonomy_linked_nodes:number;nodes_without_taxonomy_link:number;
+    nodes_with_pyq:number;nodes_without_pyq:number;topic_coverage_percent:number;
+    documents:number;questions:number;questions_with_taxonomy_mapping:number;unmapped_questions:number;
+    documents_with_answer_keys:number;documents_missing_answer_keys:number;
+  };
+  topics:SyllabusPyqCoverageTopic[];
+  nodes_without_taxonomy_link:{node_id:string;exam_id:string;stage:string;paper_code:string;title:string;node_type:string;cycle_year:number}[];
+  notice:string;
+};
+export const getSyllabusPyqCoverage = (examId?:string,cycleYear?:number,stage?:string) => {
+  const params = new URLSearchParams();
+  if(examId) params.set("exam_id",examId);
+  if(cycleYear) params.set("cycle_year",String(cycleYear));
+  if(stage) params.set("stage",stage);
+  const query = params.toString();
+  return request<SyllabusPyqCoverageReport>("/api/syllabus/pyq-coverage"+(query?"?"+query:""));
+};
