@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from app.planner_engine import ensure_planning_schema, generate_rolling_plan, build_long_range_roadmap
+from app.planner_engine import ensure_planning_schema, generate_rolling_plan, build_long_range_roadmap, list_additional_attempts, save_additional_attempt, update_additional_attempt_status
 from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 from app.diagnostics_engine import (
     calculate_study_metrics,
@@ -713,7 +713,49 @@ def get_planner_setup(user=Depends(current_user)):
 @app.get("/api/planner/roadmap")
 def planner_long_range_roadmap(user=Depends(current_user)):
     india_today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
-    return build_long_range_roadmap(DATABASE_PATH, user["id"], india_today)
+    roadmap = build_long_range_roadmap(DATABASE_PATH, user["id"], india_today)
+    roadmap["additional_attempts"] = list_additional_attempts(DATABASE_PATH,user["id"])
+    return roadmap
+
+
+class AdditionalAttemptInput(BaseModel):
+    exam_id: str = Field(min_length=1,max_length=40)
+    attempt_year: int
+    priority: int = Field(default=1,ge=1,le=4)
+    label: str = Field(default="",max_length=100)
+
+    @field_validator("attempt_year")
+    @classmethod
+    def valid_attempt_year(cls,value):
+        current_year=datetime.now(timezone(timedelta(hours=5,minutes=30))).year
+        if value<current_year or value>current_year+5:
+            raise ValueError(f"Choose an attempt year from {current_year} to {current_year+5}")
+        return value
+
+
+class AdditionalAttemptStatusInput(BaseModel):
+    status: str = Field(pattern="^(planned|completed|withdrawn)$")
+
+
+@app.get("/api/planner/attempts")
+def planner_list_attempts(user=Depends(current_user)):
+    return {"items":list_additional_attempts(DATABASE_PATH,user["id"])}
+
+
+@app.post("/api/planner/attempts",status_code=201)
+def planner_add_attempt(payload:AdditionalAttemptInput,user=Depends(current_user)):
+    try:
+        return save_additional_attempt(DATABASE_PATH,user["id"],payload.exam_id,payload.attempt_year,payload.priority,payload.label)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.patch("/api/planner/attempts/{attempt_id}")
+def planner_update_attempt(attempt_id:int,payload:AdditionalAttemptStatusInput,user=Depends(current_user)):
+    try:
+        return update_additional_attempt_status(DATABASE_PATH,user["id"],attempt_id,payload.status)
+    except LookupError as exc:
+        raise HTTPException(status_code=404,detail=str(exc)) from exc
 
 
 @app.post("/api/planner/setup")
