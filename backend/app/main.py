@@ -44,6 +44,7 @@ from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
+from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -180,6 +181,7 @@ ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
+ensure_exam_intelligence_schema(DATABASE_PATH)
 ensure_learning_schema(DATABASE_PATH)
 ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
@@ -2020,6 +2022,46 @@ class CurrentAffairsReviewInput(BaseModel):
 @app.get("/api/current-affairs/relevance/status")
 def current_affairs_relevance_status(user=Depends(current_user)):
     return relevance_engine_status(DATABASE_PATH)
+
+
+
+@app.get("/api/exam-intelligence/sources")
+def exam_intelligence_sources(user=Depends(current_user)):
+    return {"items": list_exam_sources(DATABASE_PATH)}
+
+
+@app.get("/api/exam-intelligence/notices")
+def exam_intelligence_notices(status: Optional[str] = "pending_review",
+                              exam_id: Optional[str] = None, limit: int = 100,
+                              user=Depends(current_user)):
+    if status not in {None, "pending_review", "approved", "rejected"}:
+        raise HTTPException(status_code=422, detail="Invalid notice status")
+    if exam_id and exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Invalid exam")
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    return {"items": list_exam_notices(DATABASE_PATH, status, exam_id, limit)}
+
+
+class ExamNoticeReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/exam-intelligence/notices/{notice_id}/review")
+def exam_intelligence_review(notice_id: int, payload: ExamNoticeReviewInput,
+                             user=Depends(current_user)):
+    try:
+        item = review_exam_notice(DATABASE_PATH, notice_id, payload.decision, payload.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if payload.decision == "approved":
+        # Approved official facts become retrievable only after review.
+        with db_connection() as connection:
+            user_ids = [row["id"] for row in connection.execute("SELECT id FROM users").fetchall()]
+        for user_id in user_ids:
+            rebuild_knowledge_index(DATABASE_PATH, user_id)
+    return item
 
 
 @app.get("/api/current-affairs/sources")
