@@ -10,7 +10,9 @@
 - Approved official examination notices create in-app alerts for students targeting that exam.
 - Approved official application, fee and examination dates create reminders at the configured 30/14/7/3/1-day offsets.
 - Logging a study session that reaches the configured daily study-hour goal creates a progress notification.
+- Daily summaries report actual versus planned minutes and the subjects studied.
 - Weekly preparation report compares logged minutes with the configured weekly target and lists the three most-studied subjects.
+- Month-end reports compare monthly logged minutes with the target derived from selected study days and show the five most-studied subjects.
 - Newly generated exam-specific current-affairs editions create an in-app notification.
 - External email delivery is available through SMTP when server credentials are configured and the user opts in.
 - Non-urgent external messages respect the account's configured quiet hours. Urgent notices bypass quiet hours.
@@ -20,7 +22,7 @@
 - SMS is not active: verified phone-number capture, consent and verification are not implemented.
 - WhatsApp is not active: verified phone-number capture, Meta Business onboarding and approved-template testing are not implemented.
 - Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
-- Daily and monthly digest preferences are stored but only the weekly report is currently generated.
+- Progress summaries are deterministic calculations, not AI-generated diagnostics; weak-topic, mock/PYQ accuracy and revision-debt analysis remain future work.
 - Weekly report is deterministic (actual vs planned minutes and subject totals), not yet an AI-generated diagnostic with mock/PYQ accuracy, revision debt and weak-topic analysis.
 - Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
 - SMS/WhatsApp provider variables in `.env.example` are placeholders only; adding credentials does not activate those channels.
