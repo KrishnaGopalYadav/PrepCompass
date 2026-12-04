@@ -137,6 +137,21 @@ EXPANSIONS = [
     ("ifos-geology-geochem-crystal","ifos-geology-geochemistry","ifos.geology.crystal_chemistry_thermodynamics","Crystal chemistry and thermodynamics","Trace elements, chemical bonding, coordination, isomorphism, polymorphism and elementary thermodynamics.",2),
     ("ifos-geology-geochem-hazards","ifos-geology-geochemistry","ifos.geology.environmental_hazards","Natural hazards and mitigation","Floods, landslides, coastal erosion, earthquakes, volcanic activity and mitigation.",3),
     ("ifos-geology-geochem-pollution","ifos-geology-geochemistry","ifos.geology.pollution_legislation","Environmental pollution and legislation","Environmental impacts of urbanisation, mining, industrial and radioactive waste, fertilisers, mine waste, fly ash, water/marine pollution and Indian environmental legislation.",4),
+    ("pcs26-pre-current","pcs26-pre-gs1","up.state_specific.up_current","Current events of national and international importance","National and international current events, with the special reference to Uttar Pradesh specified in the advertisement.",1),
+    ("pcs26-pre-history","pcs26-pre-gs1","gs.history_culture.modern_india","History of India and Indian National Movement","Broad social, economic and political history and the freedom movement.",2),
+    ("pcs26-pre-geography","pcs26-pre-gs1","gs.geography.physical_geography","India and World Geography","Physical, social and economic geography of India and the world.",3),
+    ("pcs26-pre-polity","pcs26-pre-gs1","gs.polity_governance.constitution","Indian Polity and Governance","Constitution, political system, Panchayati Raj, public policy and rights issues.",4),
+    ("pcs26-pre-economy","pcs26-pre-gs1","gs.economy.macro","Economic and Social Development","Sustainable development, poverty, inclusion, demographics and social sector initiatives.",5),
+    ("pcs26-pre-environment","pcs26-pre-gs1","gs.environment.ecology","Environmental Ecology, Biodiversity and Climate Change","General environmental issues not requiring subject specialisation.",6),
+    ("pcs26-pre-science","pcs26-pre-gs1","gs.general_science.everyday_science","General Science","General appreciation and understanding of science and everyday observation.",7),
+    ("pcs26-pre-comprehension","pcs26-pre-gs2","gs.csat.comprehension","Comprehension","Reading comprehension.",1),
+    ("pcs26-pre-communication","pcs26-pre-gs2","gs.csat.interpersonal_communication","Interpersonal and Communication Skills","Interpersonal skills including communication skills.",2),
+    ("pcs26-pre-reasoning","pcs26-pre-gs2","gs.csat.logical_reasoning","Logical Reasoning and Analytical Ability","Logical reasoning and analytical ability.",3),
+    ("pcs26-pre-decision","pcs26-pre-gs2","gs.csat.decision_making","Decision Making and Problem Solving","Decision making and problem solving.",4),
+    ("pcs26-pre-mental","pcs26-pre-gs2","gs.csat.general_mental_ability","General Mental Ability","General mental ability.",5),
+    ("pcs26-pre-numeracy","pcs26-pre-gs2","gs.csat.numeracy_data_interpretation","Elementary Mathematics and Statistics","Elementary mathematics up to Class X level including arithmetic, algebra, geometry and statistics.",6),
+    ("pcs26-pre-english","pcs26-pre-gs2","gs.csat.comprehension","General English","General English up to Class X level.",7),
+    ("pcs26-pre-hindi","pcs26-pre-gs2","up.state_specific.up_current","General Hindi","General Hindi up to Class X level, including grammar, vocabulary and usage.",8),
 ]
 
 
@@ -158,6 +173,10 @@ def seed_syllabus_expansions(database_path: str) -> None:
                 "2026 CSE Examination Notice, Appendix I, Section III; editorial study subdivision of the official heading"
                 if exam_id == "upsc_cse"
                 else "2026 IFoS Examination Notice, Appendix I, Section III; editorial study subdivision of the official heading"
+                if exam_id == "upsc_ifos"
+                else "UPPSC Advertisement A-1/E-1/2026, Appendix 3; editorial study subdivision of the mirrored advertisement copy"
+                if node_id.startswith("pcs26-")
+                else "UPPSC 2025 notice; editorial study subdivision of the mirrored advertisement copy"
             )
             conn.execute(
                 """INSERT OR IGNORE INTO syllabus_nodes
