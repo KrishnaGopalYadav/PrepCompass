@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from app.planner_engine import ensure_planning_schema, generate_rolling_plan
+from app.planner_engine import ensure_planning_schema, generate_rolling_plan, build_long_range_roadmap
 from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 from app.diagnostics_engine import (
     calculate_study_metrics,
@@ -44,6 +44,7 @@ from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
+from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -180,6 +181,7 @@ ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
+ensure_exam_intelligence_schema(DATABASE_PATH)
 ensure_learning_schema(DATABASE_PATH)
 ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
@@ -293,8 +295,16 @@ class LoginPayload(BaseModel):
 
 class ExamTargetInput(BaseModel):
     exam_id: str = Field(min_length=1, max_length=40)
-    attempt_year: int = Field(ge=2026, le=2035)
+    attempt_year: int
     priority: int = Field(default=1, ge=1, le=4)
+
+    @field_validator("attempt_year")
+    @classmethod
+    def within_five_year_window(cls, value):
+        current_year = datetime.now(timezone(timedelta(hours=5, minutes=30))).year
+        if value < current_year or value > current_year + 5:
+            raise ValueError(f"Choose an attempt year from {current_year} to {current_year + 5}")
+        return value
 
 class PlannerSetupPayload(BaseModel):
     preparation_start_date: date
@@ -674,6 +684,13 @@ def get_planner_setup(user=Depends(current_user)):
         "profile": ({**dict(profile), "selected_days": json.loads(profile["selected_days"])} if profile else None),
         "exam_targets": [dict(row) for row in targets],
     }
+
+
+@app.get("/api/planner/roadmap")
+def planner_long_range_roadmap(user=Depends(current_user)):
+    india_today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    return build_long_range_roadmap(DATABASE_PATH, user["id"], india_today)
+
 
 @app.post("/api/planner/setup")
 def save_planner_setup(payload: PlannerSetupPayload, user=Depends(current_user)):
@@ -2014,6 +2031,52 @@ def current_affairs_relevance_status(user=Depends(current_user)):
     return relevance_engine_status(DATABASE_PATH)
 
 
+
+@app.get("/api/exam-intelligence/sources")
+def exam_intelligence_sources(user=Depends(current_user)):
+    return {"items": list_exam_sources(DATABASE_PATH)}
+
+
+
+@app.get("/api/exam-intelligence/alerts")
+def exam_intelligence_alerts(user=Depends(current_user)):
+    return {"items": list_user_deadline_alerts(DATABASE_PATH, user["id"])}
+
+
+@app.get("/api/exam-intelligence/notices")
+def exam_intelligence_notices(status: Optional[str] = "pending_review",
+                              exam_id: Optional[str] = None, limit: int = 100,
+                              user=Depends(current_user)):
+    if status not in {None, "pending_review", "approved", "rejected"}:
+        raise HTTPException(status_code=422, detail="Invalid notice status")
+    if exam_id and exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Invalid exam")
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    return {"items": list_exam_notices(DATABASE_PATH, status, exam_id, limit)}
+
+
+class ExamNoticeReviewInput(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/exam-intelligence/notices/{notice_id}/review")
+def exam_intelligence_review(notice_id: int, payload: ExamNoticeReviewInput,
+                             user=Depends(current_user)):
+    try:
+        item = review_exam_notice(DATABASE_PATH, notice_id, payload.decision, payload.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if payload.decision == "approved":
+        # Approved official facts become retrievable only after review.
+        with db_connection() as connection:
+            user_ids = [row["id"] for row in connection.execute("SELECT id FROM users").fetchall()]
+        for user_id in user_ids:
+            rebuild_knowledge_index(DATABASE_PATH, user_id)
+    return item
+
+
 @app.get("/api/current-affairs/sources")
 def current_affairs_sources(user=Depends(current_user)):
     return {"items": list_current_affairs_sources(DATABASE_PATH)}
@@ -2045,7 +2108,10 @@ def current_affairs_items(status: str = "pending_review", limit: int = 50,
 def current_affairs_review(item_id: int, payload: CurrentAffairsReviewInput,
                            user=Depends(current_user)):
     try:
-        return review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+        result = review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+        if payload.decision == "approved":
+            rebuild_knowledge_index(DATABASE_PATH, user["id"])
+        return result
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

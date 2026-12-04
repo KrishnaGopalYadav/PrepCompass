@@ -126,6 +126,21 @@ def ensure_resource_schema(database_path: str) -> None:
             review_status TEXT NOT NULL DEFAULT 'pending_mapping',
             PRIMARY KEY(source_id, document_url)
         )""")
+        candidate_columns = {row[1] for row in connection.execute("PRAGMA table_info(discovered_pdf_links)")}
+        candidate_fields = {
+            "inferred_exam_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+            "inferred_cycle_year": "INTEGER",
+            "inferred_stage": "TEXT",
+            "inferred_paper_code": "TEXT",
+            "inferred_title": "TEXT",
+            "inferred_language": "TEXT",
+            "inference_confidence": "REAL NOT NULL DEFAULT 0",
+            "metadata_status": "TEXT NOT NULL DEFAULT 'unclassified'",
+            "last_inferred_at": "TEXT",
+        }
+        for column, definition in candidate_fields.items():
+            if column not in candidate_columns:
+                connection.execute(f"ALTER TABLE discovered_pdf_links ADD COLUMN {column} {definition}")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_discovered_pdf_links_seen ON discovered_pdf_links(last_seen_at)")
         connection.execute("""CREATE TABLE IF NOT EXISTS pyq_link_mappings (
             source_id TEXT NOT NULL,

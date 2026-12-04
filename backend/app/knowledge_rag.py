@@ -150,7 +150,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0}
+        counts: dict[str, int] = {"syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
@@ -167,6 +167,30 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                 source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
                 paper_code=row["paper_code"], cycle_year=row["cycle_year"],
                 section_locator=row["source_locator"] or row["paper_code"], text_content=text)
+
+
+        # Curated resource links are indexed as navigation guidance, not as the full linked publication.
+        try:
+            resource_rows = db.execute("""SELECT l.node_id,l.topic_id,l.relevance,l.rationale,
+                n.exam_id,n.stage,n.paper_code,n.title node_title,
+                s.title source_title,s.source_type,s.canonical_url,s.authority_level
+                FROM syllabus_node_resource_links l
+                JOIN syllabus_nodes n ON n.node_id=l.node_id
+                JOIN resource_sources s ON s.source_id=l.source_id AND s.enabled=1
+                ORDER BY n.exam_id,n.node_id,s.title""").fetchall()
+        except sqlite3.OperationalError:
+            resource_rows = []
+        for row in resource_rows:
+            body = (f"{row['source_title']}\\nRecommended for: {row['node_title']}\\n"
+                    f"Rationale: {row['rationale']}\\nRelevance: {row['relevance']}\\n"
+                    f"Authority: {row['authority_level']}")
+            counts["study_resources"] += _add_chunks(
+                db, owner_user_id=None, source_type="study_resource",
+                source_key=f"study-resource:{row['node_id']}:{row['topic_id']}:{row['source_title']}",
+                title=row["source_title"], source_label=f"Curated study resource link · {row['authority_level']}",
+                source_url=row["canonical_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=None, topic_ids=[row["topic_id"]],
+                section_locator=row["node_title"], text_content=body)
 
         for row in db.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,
                     q.topic_ids_json,q.page_number,d.id AS document_id,d.title,d.document_url,
@@ -227,6 +251,36 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                     source_label=f"{row['source_name']} · {row['trust_tier']} · approved current affairs",
                     source_url=row["canonical_url"],exam_id=exam,stage=None,paper_code=None,cycle_year=None,
                     topic_ids=topics,section_locator=f"Published {row['published_at'] or 'date unavailable'}",text_content=body)
+
+
+        # Only human-approved official exam notices enter shared retrieval.
+        try:
+            notices = db.execute("""SELECT id,exam_id,event_type,title,notice_url,
+                notification_date,application_start_date,application_deadline,fee_deadline,
+                exam_date,syllabus_change,syllabus_change_summary,proposed_topic_changes_json,
+                evidence_excerpt,confidence
+                FROM exam_intelligence_notices WHERE status='approved' ORDER BY created_at DESC""").fetchall()
+        except sqlite3.OperationalError:
+            notices = []
+        for row in notices:
+            facts = [f"{field.replace('_', ' ')}: {row[field]}" for field in
+                     ("notification_date","application_start_date","application_deadline","fee_deadline","exam_date")
+                     if row[field]]
+            try:
+                proposed_topics = json.loads(row["proposed_topic_changes_json"] or "[]")
+            except (TypeError, ValueError):
+                proposed_topics = []
+            body = (f"{row['title']}\\nExam: {row['exam_id']}\\nEvent: {row['event_type']}\\n" +
+                    "\\n".join(facts) + f"\\nSyllabus change: {row['syllabus_change_summary']}\\n" +
+                    f"Proposed topic changes: {json.dumps(proposed_topics, ensure_ascii=False)}\\n" +
+                    f"Evidence: {row['evidence_excerpt']}")
+            counts["exam_notices"] += _add_chunks(
+                db, owner_user_id=None, source_type="official_exam_notice",
+                source_key=f"exam-notice:{row['id']}", title=row["title"],
+                source_label=f"Official exam notice · human approved · confidence {row['confidence']}",
+                source_url=row["notice_url"], exam_id=row["exam_id"], stage=None,
+                paper_code=None, cycle_year=None, section_locator=row["event_type"],
+                text_content=body)
 
         total = sum(counts.values())
         db.execute("""INSERT INTO knowledge_index_state(owner_user_id,indexed_at,chunk_count,source_counts_json)

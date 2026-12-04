@@ -108,15 +108,16 @@ def generate_rolling_plan(database_path: str, user_id: int, horizon_days: int = 
         version = latest + 1
         end = start + timedelta(days=horizon_days - 1)
         assumptions = {
-            "engine": "deterministic-v1",
+            "engine": "deterministic-v2",
             "horizon_days": horizon_days,
+            "target_attempt_years": {t["exam_id"]: t["attempt_year"] for t in conn.execute("SELECT exam_id,attempt_year FROM candidate_exam_targets WHERE user_id=?", (user_id,)).fetchall()},
             "daily_hours": float(profile["daily_hours"]),
             "capacity_buffer_percent": 15,
             "selected_days": sorted(selected_days),
             "exam_ids": exam_ids,
             "exam_ids_meaning": "Selected exam context only; not a claim that every provisional topic satisfies each exam syllabus.",
             "syllabus_status": "provisional",
-            "notice": "Starter topics are illustrative planning scaffolds, not a complete or notification-verified syllabus. Confirm exam stages, syllabus and dates against the relevant official notification.",
+            "notice": "This is a rolling near-term schedule inside a long-range attempt roadmap. Starter topics are illustrative planning scaffolds, not a complete or notification-verified syllabus. Officially verified syllabus, dates and application deadlines take precedence when available.",
         }
         cursor = conn.execute(
             "INSERT INTO study_plans(user_id,version,start_date,end_date,status,assumptions_json,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -161,3 +162,99 @@ def generate_rolling_plan(database_path: str, user_id: int, horizon_days: int = 
         "task_count": task_count,
         "planned_minutes": total_minutes, "assumptions": assumptions,
     }
+
+
+
+def build_long_range_roadmap(database_path: str, user_id: int, today: date | None = None) -> dict:
+    """Build a transparent year-by-year roadmap; official dates override estimates."""
+    current = today or date.today()
+    with sqlite3.connect(database_path) as conn:
+        conn.row_factory = sqlite3.Row
+        profile = conn.execute(
+            "SELECT preparation_start_date FROM planner_profiles WHERE user_id=?", (user_id,)
+        ).fetchone()
+        targets = conn.execute("""SELECT t.exam_id,t.attempt_year,t.priority,e.short_name,e.name
+            FROM candidate_exam_targets t JOIN exam_catalog e ON e.exam_id=t.exam_id
+            WHERE t.user_id=? ORDER BY t.priority,t.exam_id""", (user_id,)).fetchall()
+        if not profile or not targets:
+            return {"configured": False, "roadmaps": []}
+        try:
+            notices = conn.execute("""SELECT exam_id,event_type,title,notice_url,notification_date,
+                application_start_date,application_deadline,fee_deadline,exam_date,created_at
+                FROM exam_intelligence_notices WHERE status='approved'
+                ORDER BY COALESCE(exam_date,application_deadline,notification_date)""").fetchall()
+        except Exception:
+            notices = []
+    start_year = max(current.year, date.fromisoformat(profile["preparation_start_date"]).year)
+    roadmaps = []
+    for target in targets:
+        target_year = int(target["attempt_year"])
+        years = []
+        for year in range(start_year, target_year + 1):
+            if year == target_year:
+                phase = "target_cycle"
+                label = "Target examination cycle"
+                objectives = [
+                    "Track the official annual calendar, examination notice and corrigenda",
+                    "Verify eligibility, attempt rules, age cut-off and subject requirements from the cycle notice",
+                    "Complete the application checklist and submit only after personal verification",
+                    "Follow the official stage dates for revision, mocks, admit card and examination",
+                ]
+            elif year == target_year - 1:
+                phase = "consolidation"
+                label = "Consolidation and examination practice"
+                objectives = [
+                    "Complete the second syllabus pass and close topic-level coverage gaps",
+                    "Build consistent Prelims and Mains practice with reviewed PYQs",
+                    "Complete sectional tests, full-length mocks and answer-writing cycles",
+                    "Maintain exam-specific current-affairs notes and revision schedules",
+                ]
+            elif year == target_year - 2:
+                phase = "syllabus_completion"
+                label = "Syllabus completion and integrated practice"
+                objectives = [
+                    "Complete the first full syllabus pass, including optional or technical papers",
+                    "Map available PYQs to every syllabus topic and identify low-coverage areas",
+                    "Start structured answer writing and topic-wise timed tests",
+                    "Integrate monthly current affairs with static syllabus topics",
+                ]
+            else:
+                phase = "foundation"
+                label = "Foundation and first-pass learning"
+                objectives = [
+                    "Build fundamentals and complete a baseline diagnostic",
+                    "Study core GS and exam-specific technical subjects in a sequenced order",
+                    "Create concise notes and a topic-wise PYQ map",
+                    "Review progress quarterly and adjust the next year's study priorities",
+                ]
+            quarter_goals = [
+                {"quarter": "Q1", "goal": objectives[0]},
+                {"quarter": "Q2", "goal": objectives[1]},
+                {"quarter": "Q3", "goal": objectives[2]},
+                {"quarter": "Q4", "goal": objectives[3]},
+            ]
+            years.append({"year": year, "phase": phase, "label": label, "quarter_goals": quarter_goals,
+                          "date_confidence": "official_dates_pending" if year == target_year else "roadmap_estimate"})
+        official_events = []
+        relevant_cycle_years = {target_year - 1, target_year}
+        for notice in notices:
+            if notice["exam_id"] != target["exam_id"]:
+                continue
+            date_values = [notice[field] for field in
+                           ("notification_date","application_start_date","application_deadline","fee_deadline","exam_date")
+                           if notice[field]]
+            event_years = set()
+            for value in date_values:
+                try:
+                    event_years.add(date.fromisoformat(value).year)
+                except (TypeError, ValueError):
+                    pass
+            if event_years & relevant_cycle_years:
+                official_events.append(dict(notice))
+        roadmaps.append({
+            "exam_id": target["exam_id"], "exam_name": target["name"],
+            "short_name": target["short_name"], "target_attempt_year": target_year,
+            "start_year": start_year, "years": years, "official_events": official_events,
+            "notice": "Year and quarter objectives are planning estimates. Official notification, eligibility rules, application windows and exam dates take precedence; dates remain unknown until verified from the Commission.",
+        })
+    return {"configured": True, "current_year": current.year, "roadmaps": roadmaps}

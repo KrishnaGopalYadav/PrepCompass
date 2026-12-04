@@ -161,7 +161,13 @@ export const getDocumentQuestions = (documentId:number,status="pending_review") 
 export const editPyqQuestion = (questionId:number,payload:Pick<PyqQuestion,"question_text"|"options"|"question_type"|"topic_ids"|"page_number"|"marks"|"negative_marks"|"difficulty_level">) => request<{id:number;status:string;review_status:string}>("/api/resources/questions/"+questionId,{method:"PATCH",body:JSON.stringify(payload)});
 export const reviewPyqQuestion = (questionId:number,decision:"approve"|"reject"|"needs_changes",reviewer_note:string) => request<{id:number;review_status:string}>("/api/resources/questions/"+questionId+"/review",{method:"PATCH",body:JSON.stringify({decision,reviewer_note})});
 export const getResourceCoverage = () => request<any>("/api/resources/coverage");
-export type DiscoveredPyqLink={source_id:string;document_url:string;first_seen_at:string;last_seen_at:string;discovery_count:number;review_status:string};
+export type DiscoveredPyqLink={
+  source_id:string;document_url:string;first_seen_at:string;last_seen_at:string;
+  discovery_count:number;review_status:string;inferred_exam_ids_json?:string;
+  inferred_cycle_year?:number|null;inferred_stage?:string|null;inferred_paper_code?:string|null;
+  inferred_title?:string|null;inferred_language?:string|null;inference_confidence?:number;
+  metadata_status?:string;last_inferred_at?:string|null;
+};
 export type PyqLinkMapping={source_id:string;document_url:string;document_id:number;user_id:number;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;language:string;rights_status:string;review_status:string;created_at:string};
 export type PyqCoverageMatrix={papers:{id:number;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;verification_status:string;extraction_status:string;rights_status:string;page_count:number|null;file_size:number|null;extracted_questions:number;approved_questions:number}[];discovery_candidates:{source_id:string;review_status:string;count:number}[];notice:string};
 export const discoverOfficialPyqPdfs=(sourceId:string)=>request<{source_id:string;discovered_this_check:number;total_candidates:number;auto_mapped:number;needs_metadata_review:number;items:DiscoveredPyqLink[];notice:string}>("/api/resources/sources/"+encodeURIComponent(sourceId)+"/discover-pdfs",{method:"POST"});
@@ -288,3 +294,49 @@ export const reclassifyPendingPyqQuestions = (examId?:string,documentId?:number,
     "/api/resources/questions/reclassify?"+params.toString(),{method:"POST"}
   );
 };
+
+
+export type ExamIntelligenceSource = {
+  source_key:string; name:string; source_url:string; last_checked_at:string|null;
+  last_status:string; last_http_status:number|null; last_change_at:string|null; last_error:string;
+};
+export type ExamIntelligenceNotice = {
+  id:number; exam_id:string; event_type:string; title:string; notice_url:string;
+  notification_date:string|null; application_start_date:string|null;
+  application_deadline:string|null; fee_deadline:string|null; exam_date:string|null;
+  syllabus_change:number; syllabus_change_summary:string; proposed_topic_changes_json:string;
+  confidence:number; evidence_excerpt:string; status:string;
+};
+export type ExamDeadlineAlert = {
+  notice_id:number; exam_id:string; title:string; event_type:string; event_date:string;
+  days_remaining:number; notice_url:string; source_key:string; evidence_excerpt:string;
+  urgency:"urgent"|"soon"|"upcoming";
+};
+export const getExamIntelligenceAlerts = () =>
+  request<{items:ExamDeadlineAlert[]}>("/api/exam-intelligence/alerts");
+export const getExamIntelligenceSources = () =>
+  request<{items:ExamIntelligenceSource[]}>("/api/exam-intelligence/sources");
+export const getExamIntelligenceNotices = (status="pending_review",examId?:string) => {
+  const params = new URLSearchParams({status});
+  if(examId) params.set("exam_id",examId);
+  return request<{items:ExamIntelligenceNotice[]}>("/api/exam-intelligence/notices?"+params.toString());
+};
+export const reviewExamIntelligenceNotice = (id:number,decision:"approved"|"rejected",note="") =>
+  request<ExamIntelligenceNotice>(`/api/exam-intelligence/notices/${id}/review`,{
+    method:"POST",body:JSON.stringify({decision,note})
+  });
+
+
+export type PlannerRoadmapYear = {
+  year:number; phase:string; label:string;
+  quarter_goals:{quarter:string;goal:string}[];
+  date_confidence:string;
+};
+export type PlannerRoadmapExam = {
+  exam_id:string; exam_name:string; short_name:string; target_attempt_year:number;
+  start_year:number; years:PlannerRoadmapYear[];
+  official_events:{event_type:string;title:string;notice_url:string;application_deadline:string|null;exam_date:string|null}[];
+  notice:string;
+};
+export const getPlannerRoadmap = () =>
+  request<{configured:boolean;current_year?:number;roadmaps:PlannerRoadmapExam[]}>("/api/planner/roadmap");

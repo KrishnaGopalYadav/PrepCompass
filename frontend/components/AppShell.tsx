@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   BarChart3,
+  BellRing,
   BrainCircuit,
   BookOpen,
   CalendarDays,
@@ -52,6 +53,7 @@ const workspaceLinks: NavigationItem[] = [
 const preparationLinks: NavigationItem[] = [
   { href: "/study-log", label: "Study log", icon: Timer },
   { href: "/planner", label: "Exam planner", icon: CalendarDays },
+  { href: "/planner/roadmap", label: "Five-year roadmap", icon: CalendarDays },
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
   { href: "/resources", label: "PYQ documents", icon: FileText },
@@ -66,6 +68,7 @@ const insightLinks: NavigationItem[] = [
   { href: "/current-affairs", label: "Current affairs", icon: Newspaper },
   { href: "/learning", label: "Adaptive learning", icon: BrainCircuit },
   { href: "/intelligence", label: "PYQ intelligence", icon: TrendingUp },
+  { href: "/exam-intelligence", label: "Exam notifications", icon: BellRing },
 ];
 
 const accountLinks: NavigationItem[] = [

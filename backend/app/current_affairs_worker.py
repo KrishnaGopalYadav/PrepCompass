@@ -6,6 +6,8 @@ safe to restart: both ingestion paths are idempotent and record job outcomes.
 from __future__ import annotations
 
 import asyncio
+import httpx
+import json
 import os
 import signal
 import time
@@ -16,6 +18,12 @@ from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
+from app.exam_intelligence import ensure_exam_intelligence_schema, run_exam_source_check
+from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
+from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
+                                  record_discovered_pdf_links)
+from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
+from app.pyq_intelligence import infer_paper_metadata
 from app.current_affairs import (
     ensure_current_affairs_schema,
     ingest_source,
@@ -41,6 +49,9 @@ EDITION_SCHEDULER_ENABLED = os.getenv("CURRENT_AFFAIRS_EDITION_SCHEDULER_ENABLED
 }
 EDITION_RUN_HOUR = max(0, min(23, int(os.getenv("CURRENT_AFFAIRS_EDITION_RUN_HOUR", "6"))))
 EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SECONDS", "1800")))
+EXAM_MONITOR_INTERVAL = max(3600, int(os.getenv("EXAM_INTELLIGENCE_POLL_SECONDS", "43200")))
+KNOWLEDGE_REFRESH_INTERVAL = max(3600, int(os.getenv("KNOWLEDGE_INDEX_REFRESH_SECONDS", "86400")))
+PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS", "86400")))
 try:
     LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
 except Exception:
@@ -167,6 +178,110 @@ def run_relevance_refresh(
     return {"status": status, **result, "error": error}
 
 
+
+def run_knowledge_refresh(database_path: str = DATABASE, rebuild_fn: Callable | None = None,
+                          record_fn: Callable | None = None) -> dict:
+    """Refresh every user's grounded RAG index from currently approved content."""
+    started = datetime.now(timezone.utc).isoformat()
+    rebuild = rebuild_fn or rebuild_knowledge_index
+    save_job = record_fn or record_job
+    try:
+        with sqlite3.connect(database_path) as db:
+            users = [row[0] for row in db.execute("SELECT id FROM users ORDER BY id").fetchall()]
+        chunks = 0
+        refreshed = 0
+        for user_id in users:
+            result = rebuild(database_path, int(user_id))
+            chunks += int(result.get("chunk_count", 0))
+            refreshed += 1
+        status, error = "completed", ""
+    except Exception as exc:
+        status, error, refreshed, chunks = "failed", type(exc).__name__ + ": " + str(exc)[:300], 0, 0
+    save_job(database_path, "knowledge_refresh", status, started,
+              datetime.now(timezone.utc).isoformat(), refreshed, chunks, error)
+    return {"status": status, "users_refreshed": refreshed, "indexed_chunks": chunks, "error": error}
+
+
+def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
+                             discoverer=None, record_links_fn=None, inferer=None,
+                             record_fn: Callable | None = None) -> dict:
+    """Discover official PDF candidates only; never download or approve their rights."""
+    started = datetime.now(timezone.utc).isoformat()
+    fetch = fetcher or _fetch_official_landing_page
+    discover = discoverer or discover_pdf_link_details
+    save_links = record_links_fn or record_discovered_pdf_links
+    infer = inferer or infer_paper_metadata
+    save_job = record_fn or record_job
+    discovered = inserted = checked = failed = 0
+    errors = []
+    try:
+        for source in list_resource_sources(database_path):
+            source_id = source.get("source_id")
+            if not source.get("enabled") or source_id not in SOURCE_HOSTS:
+                continue
+            checked += 1
+            try:
+                page = fetch(source_id, source["landing_url"])
+                details = discover(source_id, source["landing_url"], page)
+                urls = [item["url"] for item in details]
+                rows = save_links(database_path, source_id, urls)
+                discovered += len(urls)
+                inserted += sum(1 for row in rows if row.get("review_status") == "pending_mapping" and row.get("discovery_count") == 1)
+                for candidate in details:
+                    metadata = infer(source_id, candidate["url"], candidate.get("label", ""))
+                    if not metadata:
+                        continue
+                    try:
+                        confidence = max(0.0, min(1.0, float(metadata.get("confidence", 0))))
+                    except (TypeError, ValueError):
+                        confidence = 0.0
+                    exam_ids = metadata.get("exam_ids", [])
+                    if not isinstance(exam_ids, list):
+                        exam_ids = []
+                    metadata_status = "suggested" if confidence >= 0.78 and exam_ids else "needs_review"
+                    with sqlite3.connect(database_path) as db:
+                        db.execute("""UPDATE discovered_pdf_links SET inferred_exam_ids_json=?,
+                            inferred_cycle_year=?,inferred_stage=?,inferred_paper_code=?,inferred_title=?,
+                            inferred_language=?,inference_confidence=?,metadata_status=?,last_inferred_at=?
+                            WHERE source_id=? AND document_url=?""",
+                            (json.dumps(exam_ids), metadata.get("cycle_year"), metadata.get("stage"),
+                             metadata.get("paper_code"), metadata.get("title"), metadata.get("language"),
+                             confidence, metadata_status, datetime.now(timezone.utc).isoformat(),
+                             source_id, candidate["url"]))
+                        db.commit()
+            except Exception as exc:
+                failed += 1
+                errors.append(source_id + ": " + type(exc).__name__)
+        status = "failed" if failed and not discovered else "completed_with_warnings" if failed else "completed"
+    except Exception as exc:
+        status = "failed"
+        errors.append(type(exc).__name__ + ": " + str(exc)[:200])
+    error = "; ".join(errors)
+    save_job(database_path, "pyq_source_discovery", status, started,
+             datetime.now(timezone.utc).isoformat(), discovered, inserted, error)
+    return {"status": status, "sources_checked": checked, "pdf_links_discovered": discovered,
+            "pending_candidates": inserted, "failed_sources": failed, "errors": errors}
+
+
+def _fetch_official_landing_page(source_id: str, landing_url: str) -> str:
+    from app.pyq_acquisition import validate_official_url
+    url = validate_official_url(source_id, landing_url)
+    with httpx.Client(timeout=20.0, follow_redirects=False, headers={
+        "User-Agent": "PrepCompass-Official-Paper-Discovery/1.0"
+    }) as client:
+        response = client.get(url)
+        if response.status_code in {301, 302, 303, 307, 308}:
+            raise ValueError("Official portal redirected; candidate discovery stopped")
+        response.raise_for_status()
+        if response.headers.get("content-type", "").split(";", 1)[0].lower() not in {
+            "text/html", "application/xhtml+xml"
+        }:
+            raise ValueError("Official source did not return HTML")
+        if len(response.content) > 2_000_000:
+            raise ValueError("Official landing page exceeds 2 MB")
+        return response.text
+
+
 def scheduled_edition_periods(today: date) -> list[tuple[str, date, date]]:
     """Return recent daily catch-up days plus the latest completed week/month."""
     periods = []
@@ -266,11 +381,23 @@ def main():
     if not DATABASE.startswith(("postgres://", "postgresql://")):
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
     ensure_current_affairs_schema(DATABASE)
+    ensure_exam_intelligence_schema(DATABASE)
+    ensure_resource_schema(DATABASE)
+    ensure_knowledge_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
     run_feed_poll()
     run_relevance_refresh()
+    exam_result = run_exam_source_check(DATABASE)
+    print(f"Official exam-source monitor: {exam_result}", flush=True)
+    knowledge_result = run_knowledge_refresh(DATABASE)
+    print(f"Grounded RAG index refresh: {knowledge_result}", flush=True)
+    pyq_result = run_pyq_source_discovery(DATABASE)
+    print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
+    next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
+    next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
+    next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
     next_archive = 0.0
     next_feed = time.monotonic() + FEED_INTERVAL
     next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
@@ -291,6 +418,18 @@ def main():
         if now >= next_relevance:
             run_relevance_refresh()
             next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
+        if now >= next_exam_monitor:
+            exam_result = run_exam_source_check(DATABASE)
+            print(f"Official exam-source monitor: {exam_result}", flush=True)
+            next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
+        if now >= next_knowledge_refresh:
+            knowledge_result = run_knowledge_refresh(DATABASE)
+            print(f"Grounded RAG index refresh: {knowledge_result}", flush=True)
+            next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
+        if now >= next_pyq_discovery:
+            pyq_result = run_pyq_source_discovery(DATABASE)
+            print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
+            next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
