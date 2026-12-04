@@ -178,14 +178,16 @@
     {
       "topic_domain_id": "ifos.geology",
       "priority_sources": [
+        "gsi-geoscience",
         "data-gov-in",
         "niti-reports",
         "isro"
       ],
       "use": [
-        "Official geospatial/earth-science datasets when available",
-        "Remote sensing and GIS primary technical material",
-        "Link to exam-specific optional PYQs from UPSC catalogue"
+        "Geological Survey of India maps, publications and geoscience reports",
+        "Official geospatial, mineral-resource and earth-science datasets",
+        "ISRO remote-sensing and GIS technical material",
+        "Exam-specific IFoS Geology optional PYQs; retain paper and year metadata"
       ]
     },
     {
