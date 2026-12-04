@@ -130,9 +130,9 @@ def test_deadline_alerts_only_include_approved_dates_for_selected_exams(tmp_path
     path = setup_db(tmp_path)
     deadline = (date.today() + timedelta(days=5)).isoformat()
     with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE candidate_exam_targets(user_id INTEGER,exam_id TEXT)")
-        db.executemany("INSERT INTO candidate_exam_targets VALUES(?,?)",
-                       [(1,"upsc_cse"),(2,"uppsc_pcs")])
+        db.execute("CREATE TABLE candidate_exam_targets(user_id INTEGER,exam_id TEXT,attempt_year INTEGER)")
+        db.executemany("INSERT INTO candidate_exam_targets VALUES(?,?,?)",
+                       [(1,"upsc_cse",date.today().year+1),(2,"uppsc_pcs",date.today().year+1)])
         db.execute("""INSERT INTO exam_intelligence_snapshots
             (id,source_key,fetched_at,http_status,content_hash,change_status)
             VALUES(1,'upsc-active-examinations','2026-12-01',200,'hash','changed')""")
