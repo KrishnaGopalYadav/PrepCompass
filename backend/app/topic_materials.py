@@ -168,9 +168,7 @@ async def generate_topic_materials(database_path: str, user_id: int,
             "dimensions, relevant examples, revision summary and evidence gaps. Tailor only to the "
             "specified examination. Put [source: CHUNK_ID] markers beside factual claims. If the "
             "evidence is inadequate for useful notes, set insufficient_evidence=true. Return JSON: "
-            "{\\"notes_markdown\\":string,\\"citation_chunk_ids\\":[integer],"
-            "\\"confidence\\":number,\\"insufficient_evidence\\":boolean,"
-            "\\"evidence_gaps\\":[string]}."
+            "Return a JSON object with keys notes_markdown, citation_chunk_ids, confidence, insufficient_evidence and evidence_gaps."
         )
         input_data = {
             "exam_id":exam_id,"exam_name":exam_id,"topic_id":topic_id,
