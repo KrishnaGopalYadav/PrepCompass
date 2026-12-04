@@ -1461,12 +1461,14 @@ def map_discovered_pyq(payload: DiscoveredPdfMappingInput, user=Depends(current_
 def list_discovered_pyq_mappings(review_status: Optional[str] = None, limit: int = 100, user=Depends(current_user)):
     if not 1 <= limit <= 500:
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
-    query = "SELECT * FROM pyq_link_mappings WHERE user_id=?"
+    query = """SELECT m.* FROM pyq_link_mappings m
+        JOIN resource_documents d ON d.id=m.document_id
+        WHERE (m.user_id=? OR d.created_by_user_id IS NULL)"""
     params = [user["id"]]
     if review_status:
         if review_status not in {"pending_review","auto_classified","approved","rejected","needs_changes"}:
             raise HTTPException(status_code=422, detail="Invalid review_status")
-        query += " AND review_status=?"; params.append(review_status)
+        query += " AND m.review_status=?"; params.append(review_status)
     query += " ORDER BY created_at DESC LIMIT ?"; params.append(limit)
     with db_connection() as connection:
         rows = connection.execute(query, params).fetchall()
