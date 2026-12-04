@@ -21,6 +21,21 @@ def load_base_material_catalog() -> dict[str, Any]:
         raise FileNotFoundError(f"Base material catalogue not found: {CATALOG_PATH}")
     return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
 
+def load_resource_learning_map() -> dict[str, Any]:
+    path = CATALOG_PATH.parent / "resource_learning_map.json"
+    if not path.exists():
+        return {"mappings": []}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"mappings": []}
+
+
+def effective_resource_ids(pack: dict[str, Any], learning_map: dict[str, Any]) -> list[str]:
+    rule = next((item for item in learning_map.get("mappings", [])
+                 if item.get("topic_domain_id") == pack.get("domain_id")), {})
+    return list(dict.fromkeys([*rule.get("priority_sources", []), *pack.get("resource_ids", [])]))
+
 
 def list_base_materials(*, exam_id: str | None = None, domain_id: str | None = None,
                         query: str | None = None, limit: int = 200) -> dict[str, Any]:
@@ -33,16 +48,37 @@ def list_base_materials(*, exam_id: str | None = None, domain_id: str | None = N
             continue
         if domain_id and pack.get("domain_id") != domain_id:
             continue
-        haystack = " ".join([pack.get("title", ""), pack.get("domain", ""),
-                             pack.get("topic_id", ""), pack.get("scope_note", "")]).lower()
+        learning_map = load_resource_learning_map()
+        domain_rule = next((rule for rule in learning_map.get("mappings", [])
+                            if rule.get("topic_domain_id") == pack.get("domain_id")), {})
+        priority_ids = domain_rule.get("priority_sources", [])
+        effective_ids = list(dict.fromkeys([*priority_ids, *pack.get("resource_ids", [])]))
+        guidance = domain_rule.get("use", [])
+        haystack_parts = [
+            pack.get("title", ""), pack.get("domain", ""), pack.get("topic_id", ""),
+            pack.get("scope_note", ""), " ".join(pack.get("learning_objectives", [])),
+            " ".join(pack.get("checklist", [])), " ".join(guidance),
+            " ".join(step.get("title", "") + " " + step.get("guidance", "")
+                     for step in pack.get("study_sequence", [])),
+            " ".join(sources[source_id].get("title", "") for source_id in effective_ids if source_id in sources),
+        ]
+        haystack = " ".join(haystack_parts).lower()
         if terms and terms not in haystack:
             continue
         item = dict(pack)
-        item["resources"] = [sources[source_id] for source_id in pack.get("resource_ids", [])
-                             if source_id in sources]
+        item["resource_guidance"] = guidance
+        item["resources"] = [
+            {**sources[source_id], "domain_priority": source_id in priority_ids,
+             "recommended_use": guidance}
+            for source_id in effective_ids if source_id in sources
+        ]
         for step in item.get("study_sequence", []):
-            step["resources"] = [sources[source_id] for source_id in step.get("source_ids", [])
-                                 if source_id in sources]
+            step_ids = list(dict.fromkeys([*priority_ids, *step.get("source_ids", [])]))
+            step["resources"] = [
+                {**sources[source_id], "domain_priority": source_id in priority_ids,
+                 "recommended_use": guidance}
+                for source_id in step_ids if source_id in sources
+            ]
         packs.append(item)
         if len(packs) >= limit:
             break
@@ -65,13 +101,14 @@ def get_base_material_topic(topic_id: str) -> dict[str, Any] | None:
 def base_material_coverage() -> dict[str, Any]:
     catalog = load_base_material_catalog()
     packs = catalog.get("topic_packs", [])
+    learning_map = load_resource_learning_map()
     exams = {}
     for exam_id in catalog.get("exam_ids", []):
         relevant = [p for p in packs if exam_id in p.get("exam_ids", [])]
         exams[exam_id] = {
             "topic_count": len(relevant),
-            "topics_with_resources": sum(bool(p.get("resource_ids")) for p in relevant),
-            "resource_links": sum(len(p.get("resource_ids", [])) for p in relevant),
+            "topics_with_resources": sum(bool(effective_resource_ids(p, learning_map)) for p in relevant),
+            "resource_links": sum(len(effective_resource_ids(p, learning_map)) for p in relevant),
             "domains": len({p.get("domain_id") for p in relevant}),
         }
     return {
