@@ -188,9 +188,19 @@ def build_long_range_roadmap(database_path: str, user_id: int, today: date | Non
         profile = conn.execute(
             "SELECT preparation_start_date FROM planner_profiles WHERE user_id=?", (user_id,)
         ).fetchone()
-        targets = conn.execute("""SELECT t.exam_id,t.attempt_year,t.priority,e.short_name,e.name
+        targets = [dict(row) for row in conn.execute("""SELECT t.exam_id,t.attempt_year,t.priority,e.short_name,e.name
             FROM candidate_exam_targets t JOIN exam_catalog e ON e.exam_id=t.exam_id
-            WHERE t.user_id=? ORDER BY t.priority,t.exam_id""", (user_id,)).fetchall()
+            WHERE t.user_id=? ORDER BY t.priority,t.exam_id""", (user_id,)).fetchall()]
+        try:
+            additional = conn.execute("""SELECT a.exam_id,a.attempt_year,a.priority,e.short_name,e.name
+                FROM candidate_exam_attempts a JOIN exam_catalog e ON e.exam_id=a.exam_id
+                WHERE a.user_id=? AND a.status!='withdrawn' ORDER BY a.attempt_year,a.priority,a.exam_id""",
+                (user_id,)).fetchall()
+            known_attempts = {(t["exam_id"],int(t["attempt_year"])) for t in targets}
+            targets.extend(dict(row) for row in additional
+                           if (row["exam_id"],int(row["attempt_year"])) not in known_attempts)
+        except Exception:
+            pass
         if not profile or not targets:
             return {"configured": False, "roadmaps": []}
         try:
