@@ -47,7 +47,7 @@ def test_syllabus_expansion_does_not_promote_source_cycle(tmp_path):
                JOIN syllabus_sources s ON s.source_id=n.source_id
                WHERE n.node_type='subtopic'"""
         ).fetchall()
-    assert {row[0] for row in cycles} == {2026}
+    assert {row[0] for row in cycles} == {2025, 2026}
 
 
 def test_csat_science_and_forestry_detail_is_present_and_taxonomy_linked():
