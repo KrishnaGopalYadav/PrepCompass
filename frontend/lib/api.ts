@@ -346,6 +346,8 @@ export const reviewExamIntelligenceNotice = (id:number,decision:"approved"|"reje
 export type PlannerRoadmapYear = {
   year:number; phase:string; label:string;
   quarter_goals:{quarter:string;goal:string}[];
+  monthly_milestones:{month:number;quarter:string;milestone:string;checkpoint:string;suggested_assessment:string}[];
+  annual_milestone:{outcome:string;completion_gate:string;preserve_history:boolean};
   date_confidence:string;
 };
 export type PlannerRoadmapExam = {
@@ -356,6 +358,14 @@ export type PlannerRoadmapExam = {
 };
 export const getPlannerRoadmap = () =>
   request<{configured:boolean;current_year?:number;roadmaps:PlannerRoadmapExam[]}>("/api/planner/roadmap");
+
+export type AdditionalExamAttempt = {id:number;exam_id:string;attempt_year:number;priority:number;status:string;label:string};
+export const getAdditionalExamAttempts = () => request<{items:AdditionalExamAttempt[]}>("/api/planner/attempts");
+export const addAdditionalExamAttempt = (payload:{exam_id:string;attempt_year:number;priority:number;label:string}) =>
+  request<AdditionalExamAttempt>("/api/planner/attempts",{method:"POST",body:JSON.stringify(payload)});
+export const updateAdditionalExamAttempt = (id:number,status:"planned"|"completed"|"withdrawn") =>
+  request<AdditionalExamAttempt>(`/api/planner/attempts/${id}`,{method:"PATCH",body:JSON.stringify({status})});
+
 
 export type NotificationContact = {
   phone_e164:string; phone_verified_at:string|null; consent_sms:boolean; consent_whatsapp:boolean;
