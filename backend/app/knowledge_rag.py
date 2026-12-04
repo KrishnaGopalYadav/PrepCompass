@@ -145,6 +145,16 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if old_ids and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(i,) for i in old_ids])
         db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id=?", (user_id,))
+        # Replace generated shared catalog chunks on every rebuild so revised learning paths
+        # and source mappings cannot leave stale material in retrieval.
+        stale_base = [row[0] for row in db.execute(
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='base_material'"
+        ).fetchall()]
+        if stale_base and not getattr(db, "is_postgres", False):
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_base])
+        if stale_base:
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='base_material'")
+
         # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
         stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
         if stale_ca and not getattr(db, "is_postgres", False):
