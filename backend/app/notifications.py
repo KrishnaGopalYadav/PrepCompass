@@ -88,6 +88,15 @@ def ensure_notifications_schema(database_path=DATABASE):
         )""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id,created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_notification_delivery_due ON notification_deliveries(status,next_attempt_at)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS notification_push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS notification_contacts (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
             phone_e164 TEXT NOT NULL DEFAULT '',
@@ -116,6 +125,68 @@ def get_preferences(database_path, user_id):
             "monthly_digest": bool(row["monthly_digest"]), "quiet_start": row["quiet_start"],
             "quiet_end": row["quiet_end"], "deadline_reminders": json.loads(row["deadline_reminders_json"]), "paused": bool(row["paused"])}
 
+
+
+
+PUSH_ALLOWED_HOSTS = {"fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com","wns.windows.com"}
+
+
+def save_push_subscription(database_path,user_id,subscription):
+    endpoint=subscription.get("endpoint","")
+    keys=subscription.get("keys") or {}
+    parsed=httpx.URL(endpoint) if isinstance(endpoint,str) else None
+    if not parsed or parsed.scheme!="https" or parsed.host not in PUSH_ALLOWED_HOSTS:
+        raise ValueError("Unsupported browser push endpoint")
+    p256dh,auth=keys.get("p256dh",""),keys.get("auth","")
+    if not p256dh or not auth or len(endpoint)>2048:
+        raise ValueError("Push subscription keys are incomplete")
+    ensure_notifications_schema(database_path)
+    stamp=now_iso()
+    with _connect_rows(database_path) as conn:
+        conn.execute("""INSERT INTO notification_push_subscriptions
+            (user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,
+            auth=excluded.auth,updated_at=excluded.updated_at""",
+            (user_id,endpoint,p256dh,auth,stamp,stamp))
+    return {"status":"subscribed"}
+
+
+def remove_push_subscription(database_path,user_id,endpoint):
+    with _connect_rows(database_path) as conn:
+        cur=conn.execute("DELETE FROM notification_push_subscriptions WHERE user_id=? AND endpoint=?",
+                         (user_id,endpoint))
+    return cur.rowcount>0
+
+
+def _send_push(database_path,user_id,title,body,source_url=""):
+    private=os.getenv("VAPID_PRIVATE_KEY","")
+    subject=os.getenv("VAPID_SUBJECT","mailto:admin@prepcompass.local")
+    if not private:
+        raise RuntimeError("VAPID_PRIVATE_KEY is not configured")
+    try:
+        from pywebpush import WebPushException, webpush
+    except ImportError as exc:
+        raise RuntimeError("pywebpush dependency is not installed") from exc
+    with _connect_rows(database_path) as conn:
+        subscriptions=conn.execute("SELECT id,endpoint,p256dh,auth FROM notification_push_subscriptions WHERE user_id=?",
+                                   (user_id,)).fetchall()
+    if not subscriptions:
+        raise RuntimeError("No active browser push subscriptions")
+    errors=[]
+    for sub in subscriptions:
+        try:
+            webpush(subscription_info={"endpoint":sub["endpoint"],
+                "keys":{"p256dh":sub["p256dh"],"auth":sub["auth"]}},
+                data=json.dumps({"title":title,"body":body,"url":source_url or "/notifications"}),
+                vapid_private_key=private,vapid_claims={"sub":subject},ttl=60)
+        except Exception as exc:
+            status=getattr(getattr(exc,"response",None),"status_code",None)
+            if status in {404,410}:
+                with _connect_rows(database_path) as conn:
+                    conn.execute("DELETE FROM notification_push_subscriptions WHERE id=?",(sub["id"],))
+            errors.append(f"{type(exc).__name__}: {str(exc)[:180]}")
+    if errors:
+        raise RuntimeError("; ".join(errors[:3]))
 
 
 def get_notification_contact(database_path, user_id):
@@ -208,7 +279,10 @@ def save_preferences(database_path, user_id, payload):
         if channels["whatsapp"] and not contact["consent_whatsapp"]:
             raise ValueError("Explicit WhatsApp consent is required")
     if channels["push"]:
-        raise ValueError("Browser/native push subscription setup is not yet enabled")
+        with _connect_rows(database_path) as conn:
+            subscriptions=conn.execute("SELECT COUNT(*) AS count FROM notification_push_subscriptions WHERE user_id=?",(user_id,)).fetchone()
+        if not subscriptions or int(subscriptions["count"])<1:
+            raise ValueError("Subscribe this browser or device to push notifications before enabling push")
     exams = sorted(set(str(x) for x in payload.get("exam_ids", []) if str(x) in
                        {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}))
     reminders = sorted(set(int(x) for x in payload.get("deadline_reminders", [30,14,7,3,1])
@@ -517,11 +591,20 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
                 skipped += 1
                 continue
         if channel == "push":
-            error = "Browser/native push provider is not configured"
-            with _connect_rows(database_path) as conn:
-                conn.execute("UPDATE notification_deliveries SET status='disabled',last_error=? WHERE id=?",
-                             (error,item["id"]))
-            skipped += 1
+            try:
+                _send_push(database_path,int(item["user_id"]),item["title"],item["body"])
+                with _connect_rows(database_path) as conn:
+                    conn.execute("UPDATE notification_deliveries SET status='delivered',attempt_count=attempt_count+1,delivered_at=?,last_error='' WHERE id=?",
+                                 (now_iso(),item["id"]))
+                sent += 1
+            except Exception as exc:
+                attempts=int(item["attempt_count"])+1
+                status="failed" if attempts>=8 else "retry"
+                retry_at=(datetime.now(timezone.utc)+timedelta(minutes=min(1440,2**attempts))).isoformat()
+                with _connect_rows(database_path) as conn:
+                    conn.execute("UPDATE notification_deliveries SET status=?,attempt_count=?,next_attempt_at=?,last_error=? WHERE id=?",
+                                 (status,attempts,retry_at,(type(exc).__name__+": "+str(exc))[:500],item["id"]))
+                failed += 1
             continue
         if channel not in senders:
             skipped += 1
