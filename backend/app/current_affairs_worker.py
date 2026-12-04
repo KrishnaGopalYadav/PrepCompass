@@ -30,6 +30,7 @@ from app.pyq_intelligence import infer_paper_metadata
 from app.source_acquisition import (ensure_source_acquisition_schema, run_source_acquisition,
                                     classify_source_documents_with_ai)
 from app.ai_question_classifier import classify_document_questions_with_ai
+from app.topic_materials import ensure_topic_material_schema, generate_topic_materials
 from app.stage2_engine import ensure_stage2_schema, create_document
 from app.document_pipeline import ensure_document_pipeline_schema
 from app.current_affairs import (
@@ -62,6 +63,7 @@ KNOWLEDGE_REFRESH_INTERVAL = max(3600, int(os.getenv("KNOWLEDGE_INDEX_REFRESH_SE
 PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS", "86400")))
 SOURCE_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_ACQUISITION_SECONDS", "3600")))
 AUTO_CLASSIFICATION_INTERVAL = max(900, int(os.getenv("PYQ_AUTO_CLASSIFICATION_SECONDS", "3600")))
+TOPIC_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("TOPIC_MATERIAL_GENERATION_SECONDS", "21600")))
 NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
 NOTIFICATION_INTELLIGENCE_INTERVAL = max(900, int(os.getenv("NOTIFICATION_INTELLIGENCE_SECONDS", "900")) )
 try:
@@ -296,6 +298,36 @@ def run_official_source_acquisition(database_path: str = DATABASE,
     save_job(database_path, "official_source_acquisition", status, started,
              datetime.now(timezone.utc).isoformat(), discovered, inserted, error)
     return result
+
+
+def run_topic_material_generation(database_path: str = DATABASE,
+                                  generator: Callable | None = None,
+                                  batch_size: int = 20) -> dict:
+    """Generate source-cited topic notes for exams selected by active candidates."""
+    generate = generator or generate_topic_materials
+    try:
+        with sqlite3.connect(database_path) as connection:
+            targets = connection.execute("""SELECT user_id,exam_id FROM candidate_exam_targets
+                ORDER BY user_id,priority,exam_id""").fetchall()
+        by_user: dict[int,list[str]] = {}
+        for row in targets:
+            by_user.setdefault(int(row[0]),[])
+            if row[1] not in by_user[int(row[0])]:
+                by_user[int(row[0])].append(str(row[1]))
+        totals = {"topics_processed":0,"notes_generated":0,"insufficient_evidence":0,
+                  "unchanged_topics_skipped":0,"provider_failures":0,"errors":[]}
+        for user_id, exams in by_user.items():
+            result = asyncio.run(generate(database_path,user_id,exam_ids=exams,batch_size=batch_size))
+            for key in ("topics_processed","notes_generated","insufficient_evidence",
+                        "unchanged_topics_skipped","provider_failures"):
+                totals[key] += int(result.get(key,0))
+            totals["errors"].extend(result.get("errors",[]))
+        totals["status"] = "completed_with_warnings" if totals["provider_failures"] else "completed"
+        totals["candidate_accounts"] = len(by_user)
+        return totals
+    except Exception as exc:
+        return {"status":"failed","topics_processed":0,"notes_generated":0,
+                "provider_failures":1,"errors":[type(exc).__name__ + ": " + str(exc)[:240]]}
 
 
 def run_source_ai_classification(database_path: str = DATABASE,
@@ -562,6 +594,7 @@ def main():
     ensure_document_pipeline_schema(DATABASE)
     ensure_source_acquisition_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
+    ensure_topic_material_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
@@ -581,6 +614,8 @@ def main():
     print(f"Automatic AI source classification: {source_ai_result}", flush=True)
     knowledge_result = run_knowledge_refresh(DATABASE)
     print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
+    topic_material_result = run_topic_material_generation(DATABASE)
+    print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
     classification_result = run_pending_pyq_classification(DATABASE)
     print(f"Automatic PYQ classification: {classification_result}", flush=True)
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
@@ -588,6 +623,7 @@ def main():
     next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
     next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
     next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
+    next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
     next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
     next_notification_intelligence = 0.0
     next_archive = 0.0
@@ -646,6 +682,10 @@ def main():
             classification_result = run_pending_pyq_classification(DATABASE)
             print(f"Automatic PYQ classification: {classification_result}", flush=True)
             next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
+        if now >= next_topic_material_generation:
+            topic_material_result = run_topic_material_generation(DATABASE)
+            print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
+            next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
