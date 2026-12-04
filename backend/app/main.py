@@ -46,7 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
-from app.notifications import ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read
+from app.notifications import ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -543,6 +543,22 @@ def create_study_session(payload: StudySessionCreate, user=Depends(current_user)
                WHERE id = ? AND user_id = ?""",
             (session_id, user["id"]),
         ).fetchone()
+        profile = connection.execute(
+            "SELECT daily_hours FROM planner_profiles WHERE user_id=?", (user["id"],)
+        ).fetchone()
+        if profile:
+            day_total = connection.execute(
+                "SELECT COALESCE(SUM(duration_minutes),0) FROM study_sessions WHERE user_id=? AND studied_on=?",
+                (user["id"], payload.studied_on.isoformat()),
+            ).fetchone()[0]
+            goal_minutes = int(round(float(profile["daily_hours"]) * 60))
+            if goal_minutes > 0 and int(day_total) >= goal_minutes:
+                enqueue_notification(
+                    DATABASE_PATH, user["id"], "preparation_progress",
+                    "Daily study goal completed",
+                    f"You logged {int(day_total)} study minutes against your {goal_minutes}-minute daily goal. Great work.",
+                    f"daily-goal:{payload.studied_on.isoformat()}", "normal",
+                )
     return dict(row)
 
 
@@ -2116,6 +2132,20 @@ def exam_intelligence_review(notice_id: int, payload: ExamNoticeReviewInput,
             user_ids = [row["id"] for row in connection.execute("SELECT id FROM users").fetchall()]
         for user_id in user_ids:
             rebuild_knowledge_index(DATABASE_PATH, user_id)
+            with db_connection() as connection:
+                target = connection.execute(
+                    "SELECT 1 FROM candidate_exam_targets WHERE user_id=? AND exam_id=?",
+                    (user_id, item.get("exam_id")),
+                ).fetchone()
+            prefs = get_preferences(DATABASE_PATH, user_id)
+            allowed_exams = set(prefs.get("exam_ids", []))
+            if target and (not allowed_exams or item.get("exam_id") in allowed_exams):
+                enqueue_notification(
+                    DATABASE_PATH, user_id, "government_exam",
+                    "New official examination notice approved",
+                    f"{item.get('title','An examination notice')} has been reviewed and approved for {item.get('exam_id')}. Check the notice and relevant dates in PrepCompass.",
+                    f"approved-exam-notice:{notice_id}", "high", item.get("notice_url", ""),
+                )
     return item
 
 
