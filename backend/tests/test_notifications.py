@@ -170,7 +170,7 @@ def test_phone_verification_enables_only_consented_messaging_channels(tmp_path,m
     result=request_phone_verification(path,1,"+919876543210",True,True)
     assert result["status"] == "sent"
     assert sent[0][0] == "+919876543210"
-    code=re.search(r"code is (\\d{6})",sent[0][1]).group(1)
+    code=re.search(r"code is (\d{6})",sent[0][1]).group(1)
     contact=verify_phone_number(path,1,code)
     assert contact["phone_verified_at"]
     assert contact["consent_sms"] and contact["consent_whatsapp"]
