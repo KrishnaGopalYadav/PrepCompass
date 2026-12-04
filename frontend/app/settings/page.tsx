@@ -134,6 +134,7 @@ export default function SettingsPage() {
   }
 
   async function save() {
+    if (!prefs) return;
     setSaving(true); setMessage(""); setError("");
     try {
       const result = await saveNotificationPreferences(prefs);
