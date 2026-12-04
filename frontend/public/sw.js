@@ -39,3 +39,34 @@ self.addEventListener("fetch", event => {
     );
   }
 });
+
+
+self.addEventListener("push", event => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { payload = { body: event.data?.text() || "" }; }
+  const title = payload.title || "PrepCompass update";
+  const options = {
+    body: payload.body || "You have a new preparation update.",
+    icon: "/icons/prepcompass.svg",
+    badge: "/icons/prepcompass.svg",
+    data: { url: payload.url || "/notifications" },
+    tag: payload.tag || "prepcompass-update"
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const destination = event.notification.data?.url || "/notifications";
+  const safe = destination.startsWith("/") ? new URL(destination,self.location.origin).href :
+    (destination.startsWith("https://") ? destination : new URL("/notifications",self.location.origin).href);
+  event.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(clients => {
+    for (const client of clients) {
+      if (client.url.startsWith(self.location.origin) && "focus" in client) {
+        client.navigate(safe);
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(safe);
+  }));
+});
