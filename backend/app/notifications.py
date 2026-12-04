@@ -52,8 +52,12 @@ def ensure_notifications_schema(database_path=DATABASE):
             quiet_start TEXT NOT NULL DEFAULT '22:00',
             quiet_end TEXT NOT NULL DEFAULT '07:00',
             deadline_reminders_json TEXT NOT NULL DEFAULT '[30,14,7,3,1]',
+            paused INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         )""")
+        preference_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_preferences)").fetchall()}
+        if "paused" not in preference_columns:
+            conn.execute("ALTER TABLE notification_preferences ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
         conn.execute("""CREATE TABLE IF NOT EXISTS notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -89,11 +93,11 @@ def get_preferences(database_path, user_id):
     if not row:
         return {"channels": dict(DEFAULT_CHANNELS), "exam_ids": [], "daily_digest": False,
                 "weekly_digest": True, "monthly_digest": True, "quiet_start": "22:00",
-                "quiet_end": "07:00", "deadline_reminders": [30,14,7,3,1]}
+                "quiet_end": "07:00", "deadline_reminders": [30,14,7,3,1], "paused": False}
     return {"channels": json.loads(row["channels_json"]), "exam_ids": json.loads(row["exam_ids_json"]),
             "daily_digest": bool(row["daily_digest"]), "weekly_digest": bool(row["weekly_digest"]),
             "monthly_digest": bool(row["monthly_digest"]), "quiet_start": row["quiet_start"],
-            "quiet_end": row["quiet_end"], "deadline_reminders": json.loads(row["deadline_reminders_json"])}
+            "quiet_end": row["quiet_end"], "deadline_reminders": json.loads(row["deadline_reminders_json"]), "paused": bool(row["paused"])}
 
 
 def save_preferences(database_path, user_id, payload):
@@ -117,16 +121,16 @@ def save_preferences(database_path, user_id, payload):
     with _connect_rows(database_path) as conn:
         conn.execute("""INSERT INTO notification_preferences
             (user_id,channels_json,exam_ids_json,daily_digest,weekly_digest,monthly_digest,
-             quiet_start,quiet_end,deadline_reminders_json,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?)
+             quiet_start,quiet_end,deadline_reminders_json,paused,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(user_id) DO UPDATE SET channels_json=excluded.channels_json,
             exam_ids_json=excluded.exam_ids_json,daily_digest=excluded.daily_digest,
             weekly_digest=excluded.weekly_digest,monthly_digest=excluded.monthly_digest,
             quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,
-            deadline_reminders_json=excluded.deadline_reminders_json,updated_at=excluded.updated_at""",
+            deadline_reminders_json=excluded.deadline_reminders_json,paused=excluded.paused,updated_at=excluded.updated_at""",
             (user_id,json.dumps(channels),json.dumps(exams),int(bool(payload.get("daily_digest"))),
              int(bool(payload.get("weekly_digest", True))),int(bool(payload.get("monthly_digest", True))),
-             start,end,json.dumps(reminders),now_iso()))
+             start,end,json.dumps(reminders),int(bool(payload.get("paused", False))),now_iso()))
     return get_preferences(database_path, user_id)
 
 
@@ -145,7 +149,7 @@ def enqueue_notification(database_path, user_id, category, title, body, event_ke
                            (user_id,event_key)).fetchone()
         notification_id = int(row["id"])
         for channel, enabled in prefs["channels"].items():
-            if enabled:
+            if enabled and not prefs["paused"]:
                 conn.execute("""INSERT INTO notification_deliveries
                     (notification_id,channel,status,attempt_count,next_attempt_at)
                     VALUES(?,?,'queued',0,?) ON CONFLICT(notification_id,channel) DO NOTHING""",
@@ -329,9 +333,9 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     for item in due:
         channel = item["channel"]
         preferences = get_preferences(database_path, int(item["user_id"]))
-        if not preferences["channels"].get(channel, False):
+        if preferences["paused"] or not preferences["channels"].get(channel, False):
             with _connect_rows(database_path) as conn:
-                conn.execute("UPDATE notification_deliveries SET status='cancelled',last_error='Channel disabled in user preferences' WHERE id=?",
+                conn.execute("UPDATE notification_deliveries SET status='cancelled',last_error='Notifications paused or channel disabled in user preferences' WHERE id=?",
                              (item["id"],))
             skipped += 1
             continue
