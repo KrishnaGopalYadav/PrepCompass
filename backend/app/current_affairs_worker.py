@@ -386,7 +386,7 @@ def main():
     ensure_exam_intelligence_schema(DATABASE)
     ensure_notifications_schema(DATABASE)
     delivery_result = process_delivery_queue(DATABASE)
-    print(f\"Notification delivery queue: {delivery_result}\", flush=True)
+    print(f"Notification delivery queue: {delivery_result}", flush=True)
     ensure_resource_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
@@ -420,7 +420,7 @@ def main():
             next_archive = time.monotonic() + ARCHIVE_INTERVAL
         if now >= next_notification_delivery:
             delivery_result = process_delivery_queue(DATABASE)
-            print(f\"Notification delivery queue: {delivery_result}\", flush=True)
+            print(f"Notification delivery queue: {delivery_result}", flush=True)
             next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
         if now >= next_feed:
             run_feed_poll()
