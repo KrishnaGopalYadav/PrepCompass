@@ -364,6 +364,14 @@ def run_scheduled_editions(
                     continue
                 attempted += 1
                 generate(user_id, exam_id, edition_type, period_start, period_end)
+                from app.notifications import enqueue_notification
+                enqueue_notification(
+                    database_path, user_id, "current_affairs",
+                    f"Your {edition_type} current-affairs brief is ready",
+                    f"PrepCompass generated the {edition_type} current-affairs edition for {exam_id} covering {period_start.isoformat()} to {period_end.isoformat()}. Open Current Affairs to review it.",
+                    f"current-affairs-edition:{exam_id}:{edition_type}:{period_start.isoformat()}:{period_end.isoformat()}",
+                    "normal",
+                )
                 generated += 1
             except Exception as exc:
                 errors.append(f"user={user_id} exam={exam_id} type={edition_type} {type(exc).__name__}: {str(exc)[:180]}")
