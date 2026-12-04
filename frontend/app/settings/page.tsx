@@ -7,7 +7,7 @@ import AppShell from "@/components/AppShell";
 import { useTheme, type Theme } from "@/components/ThemeProvider";
 import {
   getCurrentUser, getNotificationPreferences, saveNotificationPreferences,
-  getNotificationContact, requestNotificationPhoneVerification, verifyNotificationPhone,
+  getNotificationContact, requestNotificationPhoneVerification, verifyNotificationPhone, saveNotificationContactConsent,
   getNotificationPushPublicKey, saveNotificationPushSubscription, removeNotificationPushSubscription,
   type User, type NotificationPreferences, type NotificationContact,
 } from "@/lib/api";
@@ -110,6 +110,19 @@ export default function SettingsPage() {
     finally { setContactBusy(false); }
   }
 
+  async function saveMessagingConsent() {
+    setContactBusy(true); setMessage(""); setError("");
+    try {
+      const updated=await saveNotificationContactConsent({consent_sms:consentSms,consent_whatsapp:consentWhatsapp});
+      setContact(updated);
+      if (prefs) setPrefs({...prefs,channels:{...prefs.channels,
+        sms:consentSms ? prefs.channels.sms : false,
+        whatsapp:consentWhatsapp ? prefs.channels.whatsapp : false}});
+      setMessage("Messaging consent preferences updated. Withdrawn channels have been disabled.");
+    } catch(err) { setError(err instanceof Error ? err.message : "Could not update messaging consent."); }
+    finally { setContactBusy(false); }
+  }
+
   async function confirmPhoneCode() {
     setContactBusy(true); setMessage(""); setError("");
     try {
@@ -180,6 +193,7 @@ export default function SettingsPage() {
             <label><input type="checkbox" checked={consentSms} onChange={e => setConsentSms(e.target.checked)} /> I consent to receive PrepCompass service notifications by SMS</label>
             <label><input type="checkbox" checked={consentWhatsapp} onChange={e => setConsentWhatsapp(e.target.checked)} /> I consent to receive PrepCompass service notifications by WhatsApp</label>
             <button type="button" className="pc-notification-refresh" disabled={contactBusy || !consentSms || !phone} onClick={requestPhoneCode}>{contactBusy ? "Please wait…" : "Send verification code"}</button>
+            {contact?.phone_verified_at && <button type="button" className="pc-notification-refresh" disabled={contactBusy} onClick={saveMessagingConsent}>Save messaging consent</button>}
             {verificationSent && <><label>Six-digit verification code <input inputMode="numeric" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="000000" /></label><button type="button" className="pc-notification-refresh" disabled={contactBusy || otp.length!==6} onClick={confirmPhoneCode}>Verify phone number</button></>}
           </div>
           <div className="pc-account-detail"><span>SMS DELIVERY</span><label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.sms} disabled={!contact?.phone_verified_at || !contact.consent_sms} onChange={e => update("channels",{...prefs.channels,sms:e.target.checked})} /> Enable SMS alerts</label></div>
