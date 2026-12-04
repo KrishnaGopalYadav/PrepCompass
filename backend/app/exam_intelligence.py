@@ -96,6 +96,7 @@ def ensure_exam_intelligence_schema(database_path: str) -> None:
             fetched_at TEXT NOT NULL,http_status INTEGER NOT NULL,content_hash TEXT NOT NULL,
             page_title TEXT NOT NULL DEFAULT '',content_excerpt TEXT NOT NULL DEFAULT '',
             link_count INTEGER NOT NULL DEFAULT 0,change_status TEXT NOT NULL,
+            parse_status TEXT NOT NULL DEFAULT 'pending',
             UNIQUE(source_key,content_hash))""")
         db.execute("""CREATE TABLE IF NOT EXISTS exam_intelligence_notices(
             id INTEGER PRIMARY KEY AUTOINCREMENT,source_key TEXT NOT NULL,snapshot_id INTEGER NOT NULL,
@@ -105,6 +106,9 @@ def ensure_exam_intelligence_schema(database_path: str) -> None:
             confidence REAL NOT NULL DEFAULT 0,evidence_excerpt TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending_review',review_note TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,reviewed_at TEXT,UNIQUE(source_key,snapshot_id,exam_id,event_type,title))""")
+        snapshot_columns = {row[1] for row in db.execute("PRAGMA table_info(exam_intelligence_snapshots)")}
+        if "parse_status" not in snapshot_columns:
+            db.execute("ALTER TABLE exam_intelligence_snapshots ADD COLUMN parse_status TEXT NOT NULL DEFAULT 'pending'")
         db.execute("CREATE INDEX IF NOT EXISTS idx_exam_notices_status ON exam_intelligence_notices(status,exam_date,application_deadline)")
         for source in SOURCES:
             db.execute("""INSERT OR IGNORE INTO exam_intelligence_sources
@@ -220,13 +224,13 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                 old = db.execute("SELECT last_content_hash FROM exam_intelligence_sources WHERE source_key=?",
                                  (source["source_key"],)).fetchone()
                 changed_page = not old or old["last_content_hash"] != digest
-                cur = db.execute("""INSERT OR IGNORE INTO exam_intelligence_snapshots
-                    (source_key,fetched_at,http_status,content_hash,page_title,content_excerpt,link_count,change_status)
-                    VALUES(?,?,?,?,?,?,?,?)""",
+                db.execute("""INSERT OR IGNORE INTO exam_intelligence_snapshots
+                    (source_key,fetched_at,http_status,content_hash,page_title,content_excerpt,link_count,change_status,parse_status)
+                    VALUES(?,?,?,?,?,?,?,?,?)""",
                     (source["source_key"], utc_now(), response["status"], digest,
                      source["name"], page_text[:14000], len(links),
-                     "changed" if changed_page else "unchanged"))
-                snap = db.execute("SELECT id FROM exam_intelligence_snapshots WHERE source_key=? AND content_hash=?",
+                     "changed" if changed_page else "unchanged", "pending" if changed_page else "complete"))
+                snap = db.execute("SELECT id,parse_status FROM exam_intelligence_snapshots WHERE source_key=? AND content_hash=?",
                                   (source["source_key"], digest)).fetchone()
                 snapshot_id = snap["id"]
                 db.execute("""UPDATE exam_intelligence_sources SET last_checked_at=?,last_status=?,
@@ -235,8 +239,10 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                     (utc_now(), "changed" if changed_page else "unchanged", response["status"], digest,
                      int(changed_page), utc_now(), utc_now(), source["source_key"]))
                 db.commit()
+            should_parse = changed_page or snap["parse_status"] in {"pending", "failed"}
             if changed_page:
                 changed += 1
+            if should_parse:
                 try:
                     proposals = (extractor or _extract_proposals)(page_text, source["url"], links)
                     for raw in proposals:
@@ -254,9 +260,13 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                                     "exam_date","syllabus_change","confidence","evidence_excerpt","status","created_at")))
                             db.commit()
                         proposed += 1
+                    with sqlite3.connect(database_path) as db:
+                        db.execute("UPDATE exam_intelligence_snapshots SET parse_status='complete' WHERE id=?", (snapshot_id,))
+                        db.commit()
                 except Exception:
-                    # Preserve the source snapshot; the next scheduled check retries changed pages.
-                    pass
+                    with sqlite3.connect(database_path) as db:
+                        db.execute("UPDATE exam_intelligence_snapshots SET parse_status='failed' WHERE id=?", (snapshot_id,))
+                        db.commit()
         except Exception as exc:
             failed += 1
             with sqlite3.connect(database_path) as db:
