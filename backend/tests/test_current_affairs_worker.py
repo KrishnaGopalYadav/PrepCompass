@@ -149,6 +149,7 @@ def test_pyq_source_discovery_only_persists_official_pdf_candidates(tmp_path, mo
 
 
 def test_scheduled_pyq_discovery_infers_paper_metadata_without_approving_candidate(tmp_path, monkeypatch):
+    import sqlite3
     import app.current_affairs_worker as worker
     from app import db
     from app.resource_catalog import ensure_resource_schema
@@ -171,6 +172,7 @@ def test_scheduled_pyq_discovery_infers_paper_metadata_without_approving_candida
     )
     assert result["pdf_links_discovered"] == 1
     with db.connect(path) as connection:
+        connection.row_factory = sqlite3.Row
         row = connection.execute("SELECT * FROM discovered_pdf_links").fetchone()
     assert row["inferred_exam_ids_json"] == '["upsc_cse"]'
     assert row["inferred_cycle_year"] == 2026
