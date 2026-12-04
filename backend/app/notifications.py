@@ -173,6 +173,7 @@ def verify_phone_number(database_path, user_id, code):
     secret=os.getenv("NOTIFICATION_OTP_SECRET","")
     if len(secret)<32:
         raise RuntimeError("Phone verification is not configured")
+    incorrect=False
     with _connect_rows(database_path) as conn:
         row=conn.execute("SELECT * FROM notification_contacts WHERE user_id=?",(user_id,)).fetchone()
         if not row or not row["verification_hash"]:
@@ -184,10 +185,13 @@ def verify_phone_number(database_path, user_id, code):
         digest=hmac.new(secret.encode(),f"{user_id}:{row['phone_e164']}:{code}".encode(),hashlib.sha256).hexdigest()
         if not hmac.compare_digest(digest,row["verification_hash"]):
             conn.execute("UPDATE notification_contacts SET verification_attempts=verification_attempts+1 WHERE user_id=?",(user_id,))
-            raise ValueError("Incorrect verification code")
-        conn.execute("""UPDATE notification_contacts SET phone_verified_at=?,verification_hash='',
-            verification_expires_at=NULL,verification_attempts=0,updated_at=? WHERE user_id=?""",
-            (now_iso(),now_iso(),user_id))
+            incorrect=True
+        else:
+            conn.execute("""UPDATE notification_contacts SET phone_verified_at=?,verification_hash='',
+                verification_expires_at=NULL,verification_attempts=0,updated_at=? WHERE user_id=?""",
+                (now_iso(),now_iso(),user_id))
+    if incorrect:
+        raise ValueError("Incorrect verification code")
     return get_notification_contact(database_path,user_id)
 
 
