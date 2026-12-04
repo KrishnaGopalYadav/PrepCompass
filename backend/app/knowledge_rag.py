@@ -150,7 +150,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
@@ -167,6 +167,30 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                 source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
                 paper_code=row["paper_code"], cycle_year=row["cycle_year"],
                 section_locator=row["source_locator"] or row["paper_code"], text_content=text)
+
+
+        # Curated resource links are indexed as navigation guidance, not as the full linked publication.
+        try:
+            resource_rows = db.execute("""SELECT l.node_id,l.topic_id,l.relevance,l.rationale,
+                n.exam_id,n.stage,n.paper_code,n.title node_title,
+                s.title source_title,s.source_type,s.canonical_url,s.authority_level
+                FROM syllabus_node_resource_links l
+                JOIN syllabus_nodes n ON n.node_id=l.node_id
+                JOIN resource_sources s ON s.source_id=l.source_id AND s.enabled=1
+                ORDER BY n.exam_id,n.node_id,s.title""").fetchall()
+        except sqlite3.OperationalError:
+            resource_rows = []
+        for row in resource_rows:
+            body = (f"{row['source_title']}\\nRecommended for: {row['node_title']}\\n"
+                    f"Rationale: {row['rationale']}\\nRelevance: {row['relevance']}\\n"
+                    f"Authority: {row['authority_level']}")
+            counts["study_resources"] += _add_chunks(
+                db, owner_user_id=None, source_type="study_resource",
+                source_key=f"study-resource:{row['node_id']}:{row['topic_id']}:{row['source_title']}",
+                title=row["source_title"], source_label=f"Curated study resource link · {row['authority_level']}",
+                source_url=row["canonical_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=None, topic_ids=[row["topic_id"]],
+                section_locator=row["node_title"], text_content=body)
 
         for row in db.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,
                     q.topic_ids_json,q.page_number,d.id AS document_id,d.title,d.document_url,
