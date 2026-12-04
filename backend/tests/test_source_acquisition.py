@@ -132,3 +132,45 @@ def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_q
     assert json.loads(rows[0][3])["provider"] == "ollama"
     assert json.loads(rows[1][1]) == []
     assert rows[1][2] == "needs_auto_reprocess"
+
+
+def test_same_publisher_html_publications_are_extracted_with_provenance(tmp_path):
+    import json
+    from app import db
+
+    path = str(tmp_path / "source-linked-html.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    landing = """<html><body><h1>Official publications</h1>
+    <p>Official portal for annual reports, biodiversity, forest management, conservation,
+    environmental policy and research publications. Browse current publications below.</p>
+    <a href="/reports/forest-policy.html">Forest policy annual report</a>
+    </body></html>"""
+    publication = """<html><body><h1>Forest policy annual report</h1>
+    <p>Forest governance includes conservation planning, biodiversity monitoring, community
+    participation, sustainable forest management, ecosystem restoration, climate adaptation,
+    forest inventory, wildlife corridors, protected areas, and the role of state forest
+    departments. The report describes institutional responsibilities, field implementation,
+    monitoring indicators, community forest rights, and landscape-level restoration practices.
+    It also discusses forest fire prevention, invasive species management, and ecological
+    restoration priorities for degraded forest landscapes.</p></body></html>"""
+
+    def fetch(url):
+        if url.endswith("forest-policy.html"):
+            return publication, 200
+        return landing, 200
+
+    result = run_source_acquisition(path, fetcher=fetch, source_ids=["fsi-isfr"])
+    assert result["sources_succeeded"] == 1
+    with db.connect(path) as connection:
+        connection.row_factory = db.Row
+        row = connection.execute("""SELECT excerpt_text,extraction_status,content_type,
+            document_kind,ocr_status,content_hash FROM source_ingestion_documents
+            WHERE document_url LIKE '%forest-policy.html'""").fetchone()
+    assert row is not None
+    assert "biodiversity monitoring" in row["excerpt_text"].lower()
+    assert row["extraction_status"] == "extracted_html"
+    assert row["content_type"] == "text/html"
+    assert row["document_kind"] == "linked_publication"
+    assert row["ocr_status"] == "not_applicable"
+    assert len(row["content_hash"]) == 64
