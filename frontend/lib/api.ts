@@ -288,3 +288,26 @@ export const reclassifyPendingPyqQuestions = (examId?:string,documentId?:number,
     "/api/resources/questions/reclassify?"+params.toString(),{method:"POST"}
   );
 };
+
+
+export type ExamIntelligenceSource = {
+  source_key:string; name:string; source_url:string; last_checked_at:string|null;
+  last_status:string; last_http_status:number|null; last_change_at:string|null; last_error:string;
+};
+export type ExamIntelligenceNotice = {
+  id:number; exam_id:string; event_type:string; title:string; notice_url:string;
+  notification_date:string|null; application_start_date:string|null;
+  application_deadline:string|null; fee_deadline:string|null; exam_date:string|null;
+  syllabus_change:number; confidence:number; evidence_excerpt:string; status:string;
+};
+export const getExamIntelligenceSources = () =>
+  request<{items:ExamIntelligenceSource[]}>("/api/exam-intelligence/sources");
+export const getExamIntelligenceNotices = (status="pending_review",examId?:string) => {
+  const params = new URLSearchParams({status});
+  if(examId) params.set("exam_id",examId);
+  return request<{items:ExamIntelligenceNotice[]}>("/api/exam-intelligence/notices?"+params.toString());
+};
+export const reviewExamIntelligenceNotice = (id:number,decision:"approved"|"rejected",note="") =>
+  request<ExamIntelligenceNotice>(`/api/exam-intelligence/notices/${id}/review`,{
+    method:"POST",body:JSON.stringify({decision,note})
+  });
