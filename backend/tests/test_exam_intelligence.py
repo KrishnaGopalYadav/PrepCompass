@@ -1,4 +1,5 @@
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -7,6 +8,8 @@ from app.exam_intelligence import (
     ensure_exam_intelligence_schema,
     list_exam_notices,
     list_exam_sources,
+    list_user_deadline_alerts,
+    review_exam_notice,
     run_exam_source_check,
 )
 
@@ -104,3 +107,50 @@ def test_unsubstantiated_dates_and_unsafe_notice_links_are_not_trusted(tmp_path)
     )
     assert result["proposed_notices"] == 0
     assert list_exam_notices(path) == []
+
+
+def test_dates_not_present_in_the_evidence_excerpt_are_not_saved(tmp_path):
+    path = setup_db(tmp_path)
+    raw = proposal()[0]
+    raw["evidence_excerpt"] = "Civil Services Examination 2027 application notice is now available."
+    result = run_exam_source_check(
+        path, "upsc-active-examinations",
+        fetcher=lambda _url: {"html": html_page(), "status": 200},
+        extractor=lambda *_args: [raw],
+    )
+    assert result["proposed_notices"] == 1
+    notice = list_exam_notices(path)[0]
+    assert notice["application_deadline"] is None
+    assert notice["exam_date"] is None
+
+
+def test_deadline_alerts_only_include_approved_dates_for_selected_exams(tmp_path):
+    import sqlite3
+    path = setup_db(tmp_path)
+    deadline = (date.today() + timedelta(days=5)).isoformat()
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE candidate_exam_targets(user_id INTEGER,exam_id TEXT)")
+        db.executemany("INSERT INTO candidate_exam_targets VALUES(?,?)",
+                       [(1,"upsc_cse"),(2,"uppsc_pcs")])
+        db.execute("""INSERT INTO exam_intelligence_snapshots
+            (id,source_key,fetched_at,http_status,content_hash,change_status)
+            VALUES(1,'upsc-active-examinations','2026-12-01',200,'hash','changed')""")
+        db.execute("""INSERT INTO exam_intelligence_notices
+            (id,source_key,snapshot_id,exam_id,event_type,title,notice_url,application_deadline,
+             confidence,evidence_excerpt,status,created_at)
+            VALUES(1,'upsc-active-examinations',1,'upsc_cse','application_deadline',
+             'UPSC CSE application deadline','https://upsc.gov.in/exam-notification/',?,
+             0.95,'Civil Services Examination application last date', 'approved','2026-12-01')""",
+             (deadline,))
+        db.execute("""INSERT INTO exam_intelligence_notices
+            (id,source_key,snapshot_id,exam_id,event_type,title,notice_url,application_deadline,
+             confidence,evidence_excerpt,status,created_at)
+            VALUES(2,'upsc-active-examinations',1,'uppsc_pcs','application_deadline',
+             'UPPSC PCS application deadline','https://uppsc.up.nic.in/',?,
+             0.95,'UPPSC PCS last date', 'pending_review','2026-12-01')""",
+             (deadline,))
+    alerts = list_user_deadline_alerts(path,1)
+    assert len(alerts)==1
+    assert alerts[0]["exam_id"]=="upsc_cse"
+    assert alerts[0]["days_remaining"]==5
+    assert alerts[0]["urgency"]=="soon"
