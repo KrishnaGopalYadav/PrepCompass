@@ -1,0 +1,45 @@
+# PrepCompass notifications and preparation progress
+
+## Implemented
+
+- Per-account notification preferences with exam filters, deadline reminder offsets, digest preferences and quiet hours.
+- Persistent in-app inbox with read/unread state.
+- Deduplication by user and event key.
+- Durable delivery queue with attempts, retry backoff, delivery timestamps and last-error details.
+- Background worker polls the delivery queue independently of content acquisition.
+- Approved official examination notices create in-app alerts for students targeting that exam.
+- Approved official application, fee and examination dates create reminders at the configured 30/14/7/3/1-day offsets.
+- Logging a study session that reaches the configured daily study-hour goal creates a progress notification.
+- Weekly preparation report compares logged minutes with the configured weekly target and lists the three most-studied subjects.
+- Newly generated exam-specific current-affairs editions create an in-app notification.
+- External email delivery is available through SMTP when server credentials are configured and the user opts in.
+- Non-urgent external messages respect the account's configured quiet hours. Urgent notices bypass quiet hours.
+
+## Important limitations
+
+- SMS is not active: verified phone-number capture, consent and verification are not implemented.
+- WhatsApp is not active: verified phone-number capture, Meta Business onboarding and approved-template testing are not implemented.
+- Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
+- Daily and monthly digest preferences are stored but only the weekly report is currently generated.
+- Weekly report is deterministic (actual vs planned minutes and subject totals), not yet an AI-generated diagnostic with mock/PYQ accuracy, revision debt and weak-topic analysis.
+- Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
+- SMS/WhatsApp provider variables in `.env.example` are placeholders only; adding credentials does not activate those channels.
+
+## Local configuration
+
+1. Copy `backend/.env.example` to `backend/.env` if it does not already exist.
+2. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` to a test/transactional SMTP account.
+3. Restart the API and worker with `docker compose up -d --build api current-affairs-worker`.
+4. In PrepCompass open **Settings → Notifications & reminders**, enable email, select target exams and reminder offsets, then save.
+5. Open **Notification inbox** to see in-app events. The delivery worker records successful sends and failures in `notification_deliveries`.
+
+Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery and unsubscribe/consent policies are reviewed for production.
+
+## API
+
+- `GET /api/notifications`
+- `POST /api/notifications/{id}/read`
+- `GET /api/notifications/preferences`
+- `PUT /api/notifications/preferences`
+
+All endpoints require an authenticated PrepCompass session.
