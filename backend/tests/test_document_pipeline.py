@@ -207,3 +207,41 @@ def test_ifos_geology_classifier_suggests_specific_topics():
         exam_id="upsc_ifos",
     )
     assert "ifos.geology.groundwater_aquifers" in [item["topic_id"] for item in aquifers]
+
+
+def test_context_aware_pyq_classifier_uses_exam_and_optional_paper_context():
+    from app.document_pipeline import classify_question
+
+    geology = classify_question(
+        "Explain the optical properties of feldspar and pyroxene minerals.",
+        "upsc_ifos", stage="mains", paper_code="Geology Paper II", cycle_year=2025,
+    )
+    assert geology["exam_id"] == "upsc_ifos"
+    assert geology["paper_code"] == "GEOLOGY-PAPER-II"
+    assert geology["subject"] == "Geology"
+    assert geology["topic_ids"]
+    assert all(topic.startswith("ifos.geology.") for topic in geology["topic_ids"])
+    assert geology["mapping_status"] == "auto_mapped_pending_review"
+    assert geology["review_required"] is True
+    assert {"exam_id", "cycle_year", "stage", "paper_code"} == set(geology["context_dimensions"])
+
+
+def test_general_studies_paper_context_excludes_optional_specialist_topics():
+    from app.document_pipeline import classify_question
+
+    result = classify_question(
+        "Discuss the role of forests in biodiversity conservation.",
+        "upsc_ifos", stage="preliminary", paper_code="GS-I", cycle_year=2025,
+    )
+    assert all(not topic.startswith(("ifos.geology.", "ifos.forestry.")) for topic in result["topic_ids"])
+    assert result["review_required"] is True
+
+
+def test_context_aware_classifier_does_not_invent_missing_paper_metadata():
+    from app.document_pipeline import classify_question
+
+    result = classify_question("A question with no recognisable syllabus terms.", "uppsc_pcs")
+    assert result["cycle_year"] is None
+    assert result["stage"] is None
+    assert result["paper_code"] is None
+    assert result["review_required"] is True
