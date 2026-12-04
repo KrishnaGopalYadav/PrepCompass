@@ -19,8 +19,8 @@
 
 ## Important limitations
 
-- SMS is implemented behind Twilio configuration: students can request an OTP, verify an E.164 phone number, explicitly consent, and enable SMS delivery. Real delivery still requires Twilio credentials and a live send test.
-- WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; Meta Business onboarding and a live template send test remain required.
+- SMS is implemented behind Twilio configuration: students can request an OTP, verify an E.164 phone number, explicitly consent, enable delivery and withdraw consent. Withdrawal disables the channel and cancels queued messages. Real delivery still requires Twilio credentials and a live send test.
+- WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; consent can be withdrawn. Meta Business onboarding and a live template send test remain required.
 - Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
 - Daily and monthly reports are deterministic. Weekly reports enrich study-time data with available mock/PYQ topic accuracy, mastery and revision-due signals, then optionally request recommendations from the configured free/local AI provider. If no provider is available, the report falls back to factual metrics.
 - Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
@@ -46,6 +46,7 @@ Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery
 - `GET /api/notifications/preferences`
 - `PUT /api/notifications/preferences`
 - `GET /api/notifications/contact`
+- `PUT /api/notifications/contact/consent`
 - `POST /api/notifications/contact/request-verification`
 - `POST /api/notifications/contact/verify`
 - `GET /api/notifications/push/public-key`
