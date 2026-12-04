@@ -116,6 +116,7 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
     assert second["source_counts"]["official_source_materials"] > 0
+    assert second["source_counts"]["pyq_paper_catalog"] > 0
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["study_resources"] == 1
     geology_material = retrieve_knowledge(
@@ -127,6 +128,8 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
         and "ifos.geology.plate_tectonics" in item["topic_ids"]
         for item in geology_material
     )
+    paper_results = retrieve_knowledge(path, 1, "Link-only paper UPSC CSE preliminary 2024 GS-I")
+    assert any(item["source_type"] == "pyq_paper_catalog" for item in paper_results)
     source_results = retrieve_knowledge(path, 1, "India Code fundamental rights equality before law")
     assert any(item["source_type"] == "official_source_material" for item in source_results)
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
