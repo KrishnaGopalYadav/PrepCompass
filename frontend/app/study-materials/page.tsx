@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, ExternalLink, Search, RefreshCw } from "lucide-react";
 import AppShell from "@/components/AppShell";
-import { getCurrentUser, getBaseMaterialCatalog, type BaseMaterialCatalog, type User } from "@/lib/api";
+import { getCurrentUser, getBaseMaterialCatalog, getMaterialAcquisitionStatus, type BaseMaterialCatalog, type MaterialAcquisitionStatus, type User } from "@/lib/api";
 
 const exams=[
  ["","All examinations"],
@@ -17,7 +17,7 @@ const exams=[
 export default function StudyMaterialsPage(){
  const router=useRouter();
  const[user,setUser]=useState<User|null>(null);
- const[data,setData]=useState<BaseMaterialCatalog|null>(null);
+ const[data,setData]=useState<BaseMaterialCatalog|null>(null);\n const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);
  const[exam,setExam]=useState("");
  const[domain,setDomain]=useState("");
  const[query,setQuery]=useState("");
@@ -25,7 +25,7 @@ export default function StudyMaterialsPage(){
  const[error,setError]=useState("");
  const load=useCallback(async()=>{
   setLoading(true);setError("");
-  try{setData(await getBaseMaterialCatalog(exam||undefined,domain||undefined,query||undefined))}
+  try{const [catalog,status]=await Promise.all([getBaseMaterialCatalog(exam||undefined,domain||undefined,query||undefined),getMaterialAcquisitionStatus()]);setData(catalog);setAcquisition(status)}
   catch(e){setError(e instanceof Error?e.message:"Unable to load the study catalogue")}
   finally{setLoading(false)}
  },[exam,domain,query]);
@@ -38,7 +38,7 @@ export default function StudyMaterialsPage(){
    <div><div className="pc-kicker">POPULATED KNOWLEDGE BASE · AUTOMATIC TOPIC MAPPING</div><h1>Study materials</h1><p>Topic-wise learning paths, official source links, study objectives and practice guidance across all four examinations.</p></div>
    <button className="pc-secondary" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh catalogue</button>
   </div>
-  <div className="pc-grid" style={{marginBottom:16}}>
+  <section className="pc-panel" style={{marginBottom:16}}><div className="pc-section-head"><div><div className="pc-kicker">BACKGROUND KNOWLEDGE PIPELINE</div><h2 className="pc-section-title">Automatic source acquisition</h2></div><span className="pc-count">{acquisition?.sources.filter(x=>x.status==="completed").length??0} sources refreshed</span></div><p className="pc-stat-note">{acquisition?.notice??"Publisher sources are checked automatically in the background."}</p><div className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",marginTop:12}}><div><div className="pc-stat-label">PUBLISHER RECORDS</div><div className="pc-stat-value">{acquisition?.documents_indexed??0}</div></div><div><div className="pc-stat-label">AUTO-CLASSIFIED</div><div className="pc-stat-value">{acquisition?.automatically_classified??0}</div></div><div><div className="pc-stat-label">METADATA ONLY</div><div className="pc-stat-value">{acquisition?.metadata_only??0}</div></div><div><div className="pc-stat-label">SCHEDULED SOURCES</div><div className="pc-stat-value">{acquisition?.sources.length??0}</div></div></div><details style={{marginTop:12}}><summary style={{cursor:"pointer",fontWeight:700}}>View source refresh health</summary><div style={{overflowX:"auto",marginTop:10}}><table className="pc-table"><thead><tr><th>Publisher</th><th>Status</th><th>Records</th><th>Last successful refresh</th><th>Failures</th></tr></thead><tbody>{(acquisition?.sources??[]).map(source=><tr key={source.source_id}><td>{source.title}</td><td>{source.status.replaceAll("_"," ")}</td><td>{source.documents_seen}</td><td>{source.last_success_at?new Date(source.last_success_at).toLocaleString():"Awaiting first run"}</td><td>{source.failure_count}{source.last_error&&<div className="pc-stat-note">{source.last_error}</div>}</td></tr>)}</tbody></table></div></details></section>\n  <div className="pc-grid" style={{marginBottom:16}}>
    <section className="pc-panel"><div className="pc-stat-label">TOPIC LEARNING PATHS</div><div className="pc-stat-value">{data?.counts.topics??148}</div><div className="pc-stat-note">Automatically mapped from the shared topic taxonomy</div></section>
    <section className="pc-panel"><div className="pc-stat-label">SUBJECT DOMAINS</div><div className="pc-stat-value">{data?.counts.domains??15}</div><div className="pc-stat-note">General studies and specialist domains</div></section>
    <section className="pc-panel"><div className="pc-stat-label">CURATED SOURCES</div><div className="pc-stat-value">{data?.counts.sources??58}</div><div className="pc-stat-note">Official publishers and learning repositories</div></section>
