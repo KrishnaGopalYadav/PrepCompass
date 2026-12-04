@@ -208,7 +208,7 @@ async def generate_topic_materials(database_path: str, user_id: int,
                 insufficient += 1
                 processed += 1
                 continue
-            notes = re.sub(r"\\[source:\\s*(\\d+)\\]",
+            notes = re.sub(r"\[source:\s*(\d+)\]",
                            lambda match: match.group(0) if int(match.group(1)) in set(selected_ids) else "",
                            notes)
             with db.connect(database_path) as connection:
