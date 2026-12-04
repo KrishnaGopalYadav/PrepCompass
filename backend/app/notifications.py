@@ -207,6 +207,33 @@ def get_notification_contact(database_path, user_id):
             "consent_sms":bool(row["consent_sms"]),"consent_whatsapp":bool(row["consent_whatsapp"])}
 
 
+def update_notification_contact_consent(database_path,user_id,consent_sms,consent_whatsapp):
+    contact=get_notification_contact(database_path,user_id)
+    if not contact["phone_verified_at"]:
+        raise ValueError("Verify a phone number before changing messaging consent")
+    with _connect_rows(database_path) as conn:
+        row=conn.execute("SELECT channels_json FROM notification_preferences WHERE user_id=?",(user_id,)).fetchone()
+        channels=json.loads(row["channels_json"]) if row else dict(DEFAULT_CHANNELS)
+        if not consent_sms: channels["sms"]=False
+        if not consent_whatsapp: channels["whatsapp"]=False
+        conn.execute("""UPDATE notification_contacts SET consent_sms=?,consent_whatsapp=?,updated_at=?
+            WHERE user_id=?""",(int(bool(consent_sms)),int(bool(consent_whatsapp)),now_iso(),user_id))
+        if row:
+            conn.execute("UPDATE notification_preferences SET channels_json=?,updated_at=? WHERE user_id=?",
+                         (json.dumps(channels),now_iso(),user_id))
+        if not consent_sms:
+            conn.execute("""UPDATE notification_deliveries SET status='cancelled',
+                last_error='SMS consent withdrawn by account holder' WHERE channel='sms'
+                AND status IN ('queued','retry') AND notification_id IN
+                (SELECT id FROM notifications WHERE user_id=?)""",(user_id,))
+        if not consent_whatsapp:
+            conn.execute("""UPDATE notification_deliveries SET status='cancelled',
+                last_error='WhatsApp consent withdrawn by account holder' WHERE channel='whatsapp'
+                AND status IN ('queued','retry') AND notification_id IN
+                (SELECT id FROM notifications WHERE user_id=?)""",(user_id,))
+    return get_notification_contact(database_path,user_id)
+
+
 def request_phone_verification(database_path, user_id, phone_e164, consent_sms, consent_whatsapp=False):
     if not isinstance(phone_e164,str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}",phone_e164):
         raise ValueError("Enter a valid phone number in international E.164 format, e.g. +919876543210")
