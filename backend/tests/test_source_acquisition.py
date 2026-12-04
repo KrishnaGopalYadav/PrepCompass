@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.resource_catalog import ensure_resource_schema
 from app.source_acquisition import (
-    ensure_source_acquisition_schema, run_source_acquisition,
+    ensure_source_acquisition_schema, run_source_acquisition, classify_source_documents_with_ai,
 )
 
 
@@ -81,3 +81,51 @@ def test_source_acquisition_is_idempotent_and_records_retry_backoff(tmp_path):
     with db.connect(path) as connection:
         retry = connection.execute("SELECT status,failure_count,next_attempt_at FROM source_ingestion_state WHERE source_id='fsi-isfr'").fetchone()
     assert retry[0] == "failed" and retry[1] == 1 and retry[2] > "2000"
+
+
+
+def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_queued(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from app import db
+    import app.source_acquisition as acquisition
+
+    path = str(tmp_path / "source-ai-classification.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    with db.connect(path) as connection:
+        for document_id in (1, 2):
+            connection.execute("""INSERT INTO source_ingestion_documents(
+                id,source_id,document_url,title,publisher,excerpt_text,exam_ids_json,
+                classification_confidence,classification_status,rights_status,content_hash,fetched_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (document_id,"indiacode",f"https://www.indiacode.nic.in/doc/{document_id}",
+                 "Constitutional rights","India Code",
+                 "The Constitution protects fundamental rights and constitutional remedies. "
+                 "This official legal text explains equality, liberty, judicial review and "
+                 "the powers of Parliament in the constitutional framework.",
+                 '["upsc_cse"]',0,"metadata_only","link_only",f"hash-{document_id}","2026-12-04"))
+
+    async def fake_generate_json(**kwargs):
+        docs = kwargs["input_data"]["documents"]
+        return {"data":{"classifications":[
+            {"document_id":docs[0]["document_id"],
+             "topic_ids":["gs.polity_governance.constitution"],"confidence":0.93,
+             "rationale":"The excerpt explicitly discusses constitutional rights."},
+            {"document_id":docs[1]["document_id"],
+             "topic_ids":["gs.polity_governance.constitution"],"confidence":0.31,
+             "rationale":"Evidence is too broad."},
+        ]},"provider":"ollama","model":"test-local-model"}
+
+    monkeypatch.setattr(acquisition,"generate_json",fake_generate_json)
+    result = asyncio.run(classify_source_documents_with_ai(path))
+    assert result["documents_processed"] == 2
+    assert result["documents_classified"] == 1
+    with db.connect(path) as connection:
+        rows = connection.execute("""SELECT id,topic_ids_json,classification_status,
+            classification_context_json FROM source_ingestion_documents ORDER BY id""").fetchall()
+    assert json.loads(rows[0][1]) == ["gs.polity_governance.constitution"]
+    assert rows[0][2] == "auto_classified"
+    assert json.loads(rows[0][3])["provider"] == "ollama"
+    assert json.loads(rows[1][1]) == []
+    assert rows[1][2] == "needs_auto_reprocess"
