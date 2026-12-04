@@ -345,7 +345,7 @@ export type NotificationChannelPreferences = { email:boolean; sms:boolean; whats
 export type NotificationPreferences = {
   channels: NotificationChannelPreferences; exam_ids:string[];
   daily_digest:boolean; weekly_digest:boolean; monthly_digest:boolean;
-  quiet_start:string; quiet_end:string; deadline_reminders:number[];
+  quiet_start:string; quiet_end:string; deadline_reminders:number[]; paused:boolean;
 };
 export type AppNotification = {
   id:number; category:string; title:string; body:string; priority:string;
