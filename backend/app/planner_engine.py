@@ -233,7 +233,26 @@ def build_long_range_roadmap(database_path: str, user_id: int, today: date | Non
                 {"quarter": "Q3", "goal": objectives[2]},
                 {"quarter": "Q4", "goal": objectives[3]},
             ]
+            monthly_milestones = []
+            for month in range(1, 13):
+                quarter_index = (month - 1) // 3
+                monthly_milestones.append({
+                    "month": month,
+                    "quarter": f"Q{quarter_index + 1}",
+                    "milestone": objectives[quarter_index],
+                    "checkpoint": (
+                        "Review topic completion, PYQ accuracy, revision backlog and available study hours; "
+                        "resequence the next month without deleting completed history."
+                    ),
+                    "suggested_assessment": "One timed sectional practice test plus a written error-log review.",
+                })
+            annual_milestone = {
+                "outcome": label,
+                "completion_gate": "Review verified syllabus coverage, topic mastery, PYQ coverage and mock-test trend.",
+                "preserve_history": True,
+            }
             years.append({"year": year, "phase": phase, "label": label, "quarter_goals": quarter_goals,
+                          "monthly_milestones": monthly_milestones, "annual_milestone": annual_milestone,
                           "date_confidence": "official_dates_pending" if year == target_year else "roadmap_estimate"})
         official_events = []
         relevant_cycle_years = {target_year - 1, target_year}
