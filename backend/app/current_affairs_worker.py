@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
-from app.notifications import ensure_notifications_schema, process_delivery_queue
+from app.notifications import (ensure_notifications_schema, process_delivery_queue,\n                               run_exam_deadline_notifications, run_weekly_progress_notifications)
 from app.exam_intelligence import ensure_exam_intelligence_schema, run_exam_source_check
 from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
 from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
@@ -386,6 +386,8 @@ def main():
     ensure_exam_intelligence_schema(DATABASE)
     ensure_notifications_schema(DATABASE)
     delivery_result = process_delivery_queue(DATABASE)
+    print(f"Exam deadline reminders: {run_exam_deadline_notifications(DATABASE)}", flush=True)
+    print(f"Weekly progress reports: {run_weekly_progress_notifications(DATABASE)}", flush=True)
     print(f"Notification delivery queue: {delivery_result}", flush=True)
     ensure_resource_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
@@ -419,6 +421,8 @@ def main():
             )
             next_archive = time.monotonic() + ARCHIVE_INTERVAL
         if now >= next_notification_delivery:
+            print(f"Exam deadline reminders: {run_exam_deadline_notifications(DATABASE)}", flush=True)
+            print(f"Weekly progress reports: {run_weekly_progress_notifications(DATABASE)}", flush=True)
             delivery_result = process_delivery_queue(DATABASE)
             print(f"Notification delivery queue: {delivery_result}", flush=True)
             next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
