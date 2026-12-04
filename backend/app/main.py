@@ -2101,7 +2101,10 @@ def current_affairs_items(status: str = "pending_review", limit: int = 50,
 def current_affairs_review(item_id: int, payload: CurrentAffairsReviewInput,
                            user=Depends(current_user)):
     try:
-        return review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+        result = review_current_affairs_item(DATABASE_PATH, item_id, user["id"], payload.decision, payload.note)
+        if payload.decision == "approved":
+            rebuild_knowledge_index(DATABASE_PATH, user["id"])
+        return result
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
