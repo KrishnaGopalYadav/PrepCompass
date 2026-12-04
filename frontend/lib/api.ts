@@ -161,7 +161,13 @@ export const getDocumentQuestions = (documentId:number,status="pending_review") 
 export const editPyqQuestion = (questionId:number,payload:Pick<PyqQuestion,"question_text"|"options"|"question_type"|"topic_ids"|"page_number"|"marks"|"negative_marks"|"difficulty_level">) => request<{id:number;status:string;review_status:string}>("/api/resources/questions/"+questionId,{method:"PATCH",body:JSON.stringify(payload)});
 export const reviewPyqQuestion = (questionId:number,decision:"approve"|"reject"|"needs_changes",reviewer_note:string) => request<{id:number;review_status:string}>("/api/resources/questions/"+questionId+"/review",{method:"PATCH",body:JSON.stringify({decision,reviewer_note})});
 export const getResourceCoverage = () => request<any>("/api/resources/coverage");
-export type DiscoveredPyqLink={source_id:string;document_url:string;first_seen_at:string;last_seen_at:string;discovery_count:number;review_status:string};
+export type DiscoveredPyqLink={
+  source_id:string;document_url:string;first_seen_at:string;last_seen_at:string;
+  discovery_count:number;review_status:string;inferred_exam_ids_json?:string;
+  inferred_cycle_year?:number|null;inferred_stage?:string|null;inferred_paper_code?:string|null;
+  inferred_title?:string|null;inferred_language?:string|null;inference_confidence?:number;
+  metadata_status?:string;last_inferred_at?:string|null;
+};
 export type PyqLinkMapping={source_id:string;document_url:string;document_id:number;user_id:number;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;language:string;rights_status:string;review_status:string;created_at:string};
 export type PyqCoverageMatrix={papers:{id:number;exam_id:string;cycle_year:number;stage:string;paper_code:string;title:string;verification_status:string;extraction_status:string;rights_status:string;page_count:number|null;file_size:number|null;extracted_questions:number;approved_questions:number}[];discovery_candidates:{source_id:string;review_status:string;count:number}[];notice:string};
 export const discoverOfficialPyqPdfs=(sourceId:string)=>request<{source_id:string;discovered_this_check:number;total_candidates:number;auto_mapped:number;needs_metadata_review:number;items:DiscoveredPyqLink[];notice:string}>("/api/resources/sources/"+encodeURIComponent(sourceId)+"/discover-pdfs",{method:"POST"});
