@@ -7,7 +7,7 @@ import AppShell from "@/components/AppShell";
 import {
   acquireMappedOfficialPyq, discoverOfficialPyqPdfs, getCurrentUser, getDiscoveredPyqMappings,
   getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources,
-  updatePyqRights, uploadResourcePdf, verifyPyqDocument, DiscoveredPyqLink, PyqLinkMapping,
+  updatePyqRights, uploadResourcePdf, verifyPyqDocument, autoClassifyPendingPyqs, DiscoveredPyqLink, PyqLinkMapping,
   PyqCoverageMatrix, ResourceSource, User
 } from "@/lib/api";
 
@@ -93,6 +93,16 @@ export default function PyqLibraryPage() {
     finally { setBusy(false); }
   }
 
+  async function classifyAllPending() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await autoClassifyPendingPyqs();
+      setNotice(`AI classification processed ${result.questions_processed} questions across ${result.documents_processed} papers; ${result.questions_classified} received topic mappings and ${result.questions_needing_review} remain flagged for low-confidence review.`);
+      await refresh();
+    } catch(e) { setError(e instanceof Error ? e.message : "Automatic classification failed"); }
+    finally { setBusy(false); }
+  }
+
   async function verifyPaper(e:FormEvent<HTMLFormElement>, documentId:number) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -151,7 +161,7 @@ export default function PyqLibraryPage() {
     </section>
 
     <section className="pc-panel" style={{marginBottom:16}}>
-      <div className="pc-section-head"><div><div className="pc-kicker">STEP 2–4</div><h2 className="pc-section-title">Automatically mapped papers</h2></div></div>
+      <div className="pc-section-head"><div><div className="pc-kicker">STEP 2–4</div><h2 className="pc-section-title">Automatically mapped papers</h2><p className="pc-stat-note">Question-level classification is performed in batches by the AI agent. No individual topic tagging is expected from candidates.</p></div><button className="pc-primary" disabled={busy} onClick={classifyAllPending}><RefreshCw size={14}/> Classify all pending questions</button></div>
       {mappings.length ? mappings.map(m=>{
         const paper=coverage?.papers.find(p=>p.id===m.document_id);
         return <article key={m.document_id} className="pc-review-source" style={{padding:"14px 0",borderBottom:"1px solid var(--pc-border, #e5e7eb)",alignItems:"flex-start"}}>
