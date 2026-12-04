@@ -108,15 +108,16 @@ def generate_rolling_plan(database_path: str, user_id: int, horizon_days: int = 
         version = latest + 1
         end = start + timedelta(days=horizon_days - 1)
         assumptions = {
-            "engine": "deterministic-v1",
+            "engine": "deterministic-v2",
             "horizon_days": horizon_days,
+            "target_attempt_years": {t["exam_id"]: t["attempt_year"] for t in conn.execute("SELECT exam_id,attempt_year FROM candidate_exam_targets WHERE user_id=?", (user_id,)).fetchall()},
             "daily_hours": float(profile["daily_hours"]),
             "capacity_buffer_percent": 15,
             "selected_days": sorted(selected_days),
             "exam_ids": exam_ids,
             "exam_ids_meaning": "Selected exam context only; not a claim that every provisional topic satisfies each exam syllabus.",
             "syllabus_status": "provisional",
-            "notice": "Starter topics are illustrative planning scaffolds, not a complete or notification-verified syllabus. Confirm exam stages, syllabus and dates against the relevant official notification.",
+            "notice": "This is a rolling near-term schedule inside a long-range attempt roadmap. Starter topics are illustrative planning scaffolds, not a complete or notification-verified syllabus. Officially verified syllabus, dates and application deadlines take precedence when available.",
         }
         cursor = conn.execute(
             "INSERT INTO study_plans(user_id,version,start_date,end_date,status,assumptions_json,created_at) VALUES(?,?,?,?,?,?,?)",
