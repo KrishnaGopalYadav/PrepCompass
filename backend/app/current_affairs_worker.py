@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
+from app.notifications import ensure_notifications_schema, process_delivery_queue
 from app.exam_intelligence import ensure_exam_intelligence_schema, run_exam_source_check
 from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
 from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
@@ -52,6 +53,7 @@ EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SE
 EXAM_MONITOR_INTERVAL = max(3600, int(os.getenv("EXAM_INTELLIGENCE_POLL_SECONDS", "43200")))
 KNOWLEDGE_REFRESH_INTERVAL = max(3600, int(os.getenv("KNOWLEDGE_INDEX_REFRESH_SECONDS", "86400")))
 PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS", "86400")))
+NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
 try:
     LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
 except Exception:
@@ -382,6 +384,9 @@ def main():
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
     ensure_current_affairs_schema(DATABASE)
     ensure_exam_intelligence_schema(DATABASE)
+    ensure_notifications_schema(DATABASE)
+    delivery_result = process_delivery_queue(DATABASE)
+    print(f\"Notification delivery queue: {delivery_result}\", flush=True)
     ensure_resource_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
@@ -398,6 +403,7 @@ def main():
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
     next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
     next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
+    next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
     next_archive = 0.0
     next_feed = time.monotonic() + FEED_INTERVAL
     next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
@@ -412,6 +418,10 @@ def main():
                 flush=True,
             )
             next_archive = time.monotonic() + ARCHIVE_INTERVAL
+        if now >= next_notification_delivery:
+            delivery_result = process_delivery_queue(DATABASE)
+            print(f\"Notification delivery queue: {delivery_result}\", flush=True)
+            next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
         if now >= next_feed:
             run_feed_poll()
             next_feed = time.monotonic() + FEED_INTERVAL
