@@ -22,9 +22,9 @@
 - SMS is implemented behind Twilio configuration: students can request an OTP, verify an E.164 phone number, explicitly consent, and enable SMS delivery. Real delivery still requires Twilio credentials and a live send test.
 - WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; Meta Business onboarding and a live template send test remain required.
 - Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
-- Progress summaries are deterministic calculations, not AI-generated diagnostics; weak-topic, mock/PYQ accuracy and revision-debt analysis remain future work.
+- Daily and monthly reports are deterministic. Weekly reports enrich study-time data with available mock/PYQ topic accuracy, mastery and revision-due signals, then optionally request recommendations from the configured free/local AI provider. If no provider is available, the report falls back to factual metrics.
 - Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
-- SMS/WhatsApp require live provider credentials, successful phone verification, explicit channel consent and (for WhatsApp) an approved template. Browser push requires VAPID keys and HTTPS; code-level support does not mean a real provider send has been verified.
+- SMS/WhatsApp require live provider credentials, successful phone verification, explicit channel consent and (for WhatsApp) an approved template. Browser push requires a matching VAPID key pair and HTTPS; code-level support does not mean a real provider send has been verified.
 
 ## Local configuration
 
