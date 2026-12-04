@@ -197,6 +197,8 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
     queued = 0
     for profile in profiles:
         user_id = int(profile["user_id"])
+        if not get_preferences(database_path, user_id)["weekly_digest"]:
+            continue
         with db.connect(database_path) as conn:
             totals = conn.execute("""SELECT COALESCE(SUM(duration_minutes),0) AS minutes,
                 COUNT(*) AS sessions FROM study_sessions
