@@ -37,6 +37,17 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
             CREATE TABLE document_pages(
                 document_id INTEGER, page_number INTEGER, text_content TEXT, text_hash TEXT
             );
+            CREATE TABLE exam_intelligence_notices(
+                id INTEGER, exam_id TEXT, event_type TEXT, title TEXT, notice_url TEXT,
+                notification_date TEXT, application_start_date TEXT, application_deadline TEXT,
+                fee_deadline TEXT, exam_date TEXT, syllabus_change INTEGER,
+                evidence_excerpt TEXT, confidence REAL, status TEXT, created_at TEXT
+            );
+            INSERT INTO exam_intelligence_notices VALUES(
+                1,'upsc_cse','application_deadline','UPSC CSE 2027 application deadline',
+                'https://upsc.gov.in/exam-notification/',NULL,NULL,'2026-12-22',NULL,'2027-05-23',
+                0,'Civil Services Examination 2027 last date 2026-12-22.',0.95,'approved','2026-12-01'
+            );
             INSERT INTO syllabus_sources VALUES(
                 'official','UPSC CSE syllabus','UPSC','https://upsc.gov.in/syllabus',2026,'official'
             );
@@ -75,6 +86,9 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["document_pages"] == 1
     assert second["source_counts"]["approved_pyq"] == 1
+    assert second["source_counts"]["exam_notices"] == 1
+    official_notice = retrieve_knowledge(path, 1, "UPSC CSE application deadline 2026")
+    assert any(item["source_type"] == "official_exam_notice" for item in official_notice)
     owner_one = retrieve_knowledge(path, 1, "Fundamental Rights Constitution")
     owner_two = retrieve_knowledge(path, 2, "Fundamental Rights Constitution")
     assert any(item["source_type"] == "document_page" for item in owner_one)
