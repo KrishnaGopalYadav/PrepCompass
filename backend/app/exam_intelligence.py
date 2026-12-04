@@ -9,7 +9,7 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
@@ -330,7 +330,7 @@ def _fetch_page(url: str) -> dict:
 def list_user_deadline_alerts(database_path: str, user_id: int, today=None) -> list[dict]:
     """Return only approved, source-backed dates for the user's selected exams."""
     from datetime import date
-    current = today or date.today()
+    current = today or datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     with sqlite3.connect(database_path) as db:
         db.row_factory = sqlite3.Row
         targets = [row["exam_id"] for row in db.execute(
