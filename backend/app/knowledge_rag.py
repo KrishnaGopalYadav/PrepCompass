@@ -150,7 +150,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0}
+        counts: dict[str, int] = {"syllabus": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
@@ -227,6 +227,29 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                     source_label=f"{row['source_name']} · {row['trust_tier']} · approved current affairs",
                     source_url=row["canonical_url"],exam_id=exam,stage=None,paper_code=None,cycle_year=None,
                     topic_ids=topics,section_locator=f"Published {row['published_at'] or 'date unavailable'}",text_content=body)
+
+
+        # Only human-approved official exam notices enter shared retrieval.
+        try:
+            notices = db.execute("""SELECT id,exam_id,event_type,title,notice_url,
+                notification_date,application_start_date,application_deadline,fee_deadline,
+                exam_date,syllabus_change,evidence_excerpt,confidence
+                FROM exam_intelligence_notices WHERE status='approved' ORDER BY created_at DESC""").fetchall()
+        except sqlite3.OperationalError:
+            notices = []
+        for row in notices:
+            facts = [f"{field.replace('_', ' ')}: {row[field]}" for field in
+                     ("notification_date","application_start_date","application_deadline","fee_deadline","exam_date")
+                     if row[field]]
+            body = (f"{row['title']}\\nExam: {row['exam_id']}\\nEvent: {row['event_type']}\\n" +
+                    "\\n".join(facts) + f"\\nEvidence: {row['evidence_excerpt']}")
+            counts["exam_notices"] += _add_chunks(
+                db, owner_user_id=None, source_type="official_exam_notice",
+                source_key=f"exam-notice:{row['id']}", title=row["title"],
+                source_label=f"Official exam notice · human approved · confidence {row['confidence']}",
+                source_url=row["notice_url"], exam_id=row["exam_id"], stage=None,
+                paper_code=None, cycle_year=None, section_locator=row["event_type"],
+                text_content=body)
 
         total = sum(counts.values())
         db.execute("""INSERT INTO knowledge_index_state(owner_user_id,indexed_at,chunk_count,source_counts_json)
