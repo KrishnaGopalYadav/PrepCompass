@@ -340,3 +340,26 @@ export type PlannerRoadmapExam = {
 };
 export const getPlannerRoadmap = () =>
   request<{configured:boolean;current_year?:number;roadmaps:PlannerRoadmapExam[]}>("/api/planner/roadmap");
+
+export type NotificationChannelPreferences = { email:boolean; sms:boolean; whatsapp:boolean; push:boolean };
+export type NotificationPreferences = {
+  channels: NotificationChannelPreferences; exam_ids:string[];
+  daily_digest:boolean; weekly_digest:boolean; monthly_digest:boolean;
+  quiet_start:string; quiet_end:string; deadline_reminders:number[];
+};
+export type AppNotification = {
+  id:number; category:string; title:string; body:string; priority:string;
+  source_url:string; created_at:string; read_at:string|null;
+};
+export const getNotificationPreferences = () =>
+  request<NotificationPreferences>("/api/notifications/preferences");
+export const saveNotificationPreferences = (payload:NotificationPreferences) =>
+  request<NotificationPreferences>("/api/notifications/preferences",{
+    method:"PUT",body:JSON.stringify(payload)
+  });
+export const getNotifications = (limit=50,unreadOnly=false) =>
+  request<{items:AppNotification[]}>("/api/notifications?"+new URLSearchParams({
+    limit:String(limit),unread_only:String(unreadOnly)
+  }).toString());
+export const markNotificationRead = (id:number) =>
+  request<{status:string;id:number}>(`/api/notifications/${id}/read`,{method:"POST"});
