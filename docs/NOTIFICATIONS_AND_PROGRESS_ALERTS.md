@@ -23,16 +23,15 @@
 - WhatsApp delivery is implemented behind Meta Cloud API configuration and approved templates. Phone verification and explicit WhatsApp consent are enforced; Meta Business onboarding and a live template send test remain required.
 - Browser/native push is not active: service-worker subscription, VAPID key management and device registration are not implemented.
 - Progress summaries are deterministic calculations, not AI-generated diagnostics; weak-topic, mock/PYQ accuracy and revision-debt analysis remain future work.
-- Weekly report is deterministic (actual vs planned minutes and subject totals), not yet an AI-generated diagnostic with mock/PYQ accuracy, revision debt and weak-topic analysis.
 - Quiet hours currently use the configured PrepCompass timezone (default Asia/Kolkata). Per-device timezone preferences are not yet available.
-- SMS/WhatsApp provider variables in `.env.example` are placeholders only; adding credentials does not activate those channels.
+- SMS/WhatsApp require live provider credentials, successful phone verification, explicit channel consent and (for WhatsApp) an approved template. Browser push requires VAPID keys and HTTPS; code-level support does not mean a real provider send has been verified.
 
 ## Local configuration
 
 1. Copy `backend/.env.example` to `backend/.env` if it does not already exist.
 2. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` to a test/transactional SMTP account.
-3. Set `NOTIFICATION_OTP_SECRET` for phone verification. Configure Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`) for OTP and SMS. Configure Meta WhatsApp Cloud API credentials and an approved template for WhatsApp.
-4. Generate `NOTIFICATION_OTP_SECRET` with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Configure Twilio credentials for OTP/SMS and WhatsApp Cloud API credentials plus a pre-approved template with two body parameters (title and body) for WhatsApp.
+3. Generate `NOTIFICATION_OTP_SECRET` with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+4. Configure Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`) for OTP and SMS. Configure Meta WhatsApp Cloud API credentials and an approved template with two body parameters (title and body) for WhatsApp.
 5. For browser push, generate a VAPID key pair (for example, with the `web-push` CLI) and configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`.
 6. Restart the API, frontend and worker with `docker compose up -d --build api frontend current-affairs-worker`.
 7. In PrepCompass open **Settings → Notifications & reminders**, verify your phone before opting into SMS/WhatsApp, enable browser push on each browser, select target exams and reminder offsets, then save.
@@ -46,5 +45,11 @@ Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery
 - `POST /api/notifications/{id}/read`
 - `GET /api/notifications/preferences`
 - `PUT /api/notifications/preferences`
+- `GET /api/notifications/contact`
+- `POST /api/notifications/contact/request-verification`
+- `POST /api/notifications/contact/verify`
+- `GET /api/notifications/push/public-key`
+- `POST /api/notifications/push/subscribe`
+- `POST /api/notifications/push/unsubscribe`
 
 All endpoints require an authenticated PrepCompass session.
