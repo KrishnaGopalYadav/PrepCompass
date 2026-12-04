@@ -1,4 +1,5 @@
 import sys
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -207,3 +208,33 @@ def test_official_notification_pdf_text_is_used_for_deadline_extraction(tmp_path
     assert notice["application_deadline"]=="2026-12-22"
     assert notice["exam_date"]=="2027-05-23"
     assert notice["notice_url"]==event["notice_url"]
+
+
+def test_syllabus_change_proposals_require_exact_source_quotes(tmp_path):
+    path = setup_db(tmp_path)
+    quote = "The revised syllabus adds climate adaptation and ecosystem resilience."
+    page = f"<html><body><p>Civil Services Examination syllabus amendment. {quote}</p></body></html>"
+    event = {
+        "exam_id":"upsc_cse","event_type":"syllabus_change",
+        "title":"Civil Services Examination syllabus amendment",
+        "notice_url":"https://upsc.gov.in/exam-notification/",
+        "syllabus_change":True,
+        "syllabus_change_summary":"Adds climate adaptation and ecosystem resilience.",
+        "proposed_topic_changes":[
+            {"action":"add","topic":"Climate adaptation and ecosystem resilience",
+             "description":"New environment topic","evidence_excerpt":quote},
+            {"action":"add","topic":"Unverified topic","description":"Must be discarded",
+             "evidence_excerpt":"This wording does not appear in the official source."},
+        ],
+        "confidence":0.93,"evidence_excerpt":quote,
+    }
+    result = run_exam_source_check(
+        path,"upsc-examination-notifications",
+        fetcher=lambda *_args:{"html":page,"status":200},
+        extractor=lambda *_args:[event],
+    )
+    assert result["proposed_notices"]==1
+    notice=list_exam_notices(path)[0]
+    changes=json.loads(notice["proposed_topic_changes_json"])
+    assert len(changes)==1
+    assert changes[0]["topic"]=="Climate adaptation and ecosystem resilience"
