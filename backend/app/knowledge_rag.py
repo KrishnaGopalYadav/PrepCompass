@@ -312,9 +312,9 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             paper_rows = []
         for row in paper_rows:
             owner = row["created_by_user_id"]
-            body = (f"{row['title']}\\nExam: {row['exam_id']}\\nYear: {row['cycle_year']}\\n"
-                    f"Stage: {row['stage']}\\nPaper: {row['paper_code']}\\n"
-                    f"Publisher: {row['publisher']}\\nRights status: {row['rights_status']}\\n"
+            body = (f"{row['title']}\nExam: {row['exam_id']}\nYear: {row['cycle_year']}\n"
+                    f"Stage: {row['stage']}\nPaper: {row['paper_code']}\n"
+                    f"Publisher: {row['publisher']}\nRights status: {row['rights_status']}\n"
                     "The original paper remains hosted by its publisher; this record stores metadata and a link only.")
             counts["pyq_paper_catalog"] += _add_chunks(
                 db, owner_user_id=owner, source_type="pyq_paper_catalog",
