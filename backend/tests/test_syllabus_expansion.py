@@ -2,6 +2,7 @@ import sqlite3
 
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
 from app.syllabus_expansion import EXPANSIONS, seed_syllabus_expansions
+from app.base_materials import auto_map_syllabus_nodes
 
 
 def test_official_cycle_expansions_are_hierarchical_and_taxonomy_linked(tmp_path):
@@ -128,3 +129,27 @@ def test_ifos_geology_expansion_topic_ids_exist_in_taxonomy():
     geology_rows = [row for row in EXPANSIONS if row[0].startswith("ifos-geology-")]
     assert len(geology_rows) == 48
     assert {row[2] for row in geology_rows} <= known
+
+
+def test_syllabus_taxonomy_crosswalk_runs_automatically_and_is_repeatable(tmp_path):
+    path = str(tmp_path / "syllabus-auto-map.db")
+    ensure_syllabus_schema(path)
+    seed_syllabus_catalog(path)
+    seed_syllabus_expansions(path)
+
+    first = auto_map_syllabus_nodes(path)
+    second = auto_map_syllabus_nodes(path)
+
+    assert first["syllabus_nodes"] > 0
+    assert first["mapped_nodes"] > 0
+    assert first["topic_mappings"] >= first["mapped_nodes"]
+    assert second["syllabus_nodes"] == first["syllabus_nodes"]
+    with sqlite3.connect(path) as db:
+        mapped = db.execute(
+            "SELECT COUNT(*) FROM syllabus_nodes WHERE taxonomy_topic_id <> ''"
+        ).fetchone()[0]
+        crosswalks = db.execute(
+            "SELECT COUNT(*) FROM syllabus_node_auto_mappings"
+        ).fetchone()[0]
+    assert mapped > 0
+    assert crosswalks >= first["topic_mappings"]
