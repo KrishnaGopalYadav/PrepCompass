@@ -27,6 +27,10 @@ CAPABILITIES = [
     "mock_question_drafting",
     "answer_feedback",
     "weekly_magazine_drafting",
+    "official_exam_notice_extraction",
+    "syllabus_change_detection",
+    "exam_deadline_monitoring",
+    "grounded_knowledge_refresh",
 ]
 
 
