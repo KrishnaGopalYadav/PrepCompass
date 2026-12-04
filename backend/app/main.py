@@ -46,6 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
+from app.notifications import ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -182,6 +183,7 @@ ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
 ensure_exam_intelligence_schema(DATABASE_PATH)
+ensure_notifications_schema(DATABASE_PATH)
 ensure_learning_schema(DATABASE_PATH)
 ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
@@ -2030,6 +2032,46 @@ class CurrentAffairsReviewInput(BaseModel):
 def current_affairs_relevance_status(user=Depends(current_user)):
     return relevance_engine_status(DATABASE_PATH)
 
+
+
+class NotificationPreferencesInput(BaseModel):
+    channels: dict[str, bool] = Field(default_factory=dict)
+    exam_ids: list[str] = Field(default_factory=list)
+    daily_digest: bool = False
+    weekly_digest: bool = True
+    monthly_digest: bool = True
+    quiet_start: str = "22:00"
+    quiet_end: str = "07:00"
+    deadline_reminders: list[int] = Field(default_factory=lambda: [30, 14, 7, 3, 1])
+
+
+@app.get("/api/notifications/preferences")
+def notification_preferences(user=Depends(current_user)):
+    return get_preferences(DATABASE_PATH, user["id"])
+
+
+@app.put("/api/notifications/preferences")
+def update_notification_preferences(payload: NotificationPreferencesInput,
+                                     user=Depends(current_user)):
+    try:
+        return save_preferences(DATABASE_PATH, user["id"], payload.model_dump())
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/notifications")
+def notification_inbox(limit: int = 50, unread_only: bool = False,
+                       user=Depends(current_user)):
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 100")
+    return {"items": list_notifications(DATABASE_PATH, user["id"], limit, unread_only)}
+
+
+@app.post("/api/notifications/{notification_id}/read")
+def notification_mark_read(notification_id: int, user=Depends(current_user)):
+    if not mark_read(DATABASE_PATH, user["id"], notification_id):
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {"status": "read", "id": notification_id}
 
 
 @app.get("/api/exam-intelligence/sources")
