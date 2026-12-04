@@ -311,3 +311,18 @@ export const reviewExamIntelligenceNotice = (id:number,decision:"approved"|"reje
   request<ExamIntelligenceNotice>(`/api/exam-intelligence/notices/${id}/review`,{
     method:"POST",body:JSON.stringify({decision,note})
   });
+
+
+export type PlannerRoadmapYear = {
+  year:number; phase:string; label:string;
+  quarter_goals:{quarter:string;goal:string}[];
+  date_confidence:string;
+};
+export type PlannerRoadmapExam = {
+  exam_id:string; exam_name:string; short_name:string; target_attempt_year:number;
+  start_year:number; years:PlannerRoadmapYear[];
+  official_events:{event_type:string;title:string;notice_url:string;application_deadline:string|null;exam_date:string|null}[];
+  notice:string;
+};
+export const getPlannerRoadmap = () =>
+  request<{configured:boolean;current_year?:number;roadmaps:PlannerRoadmapExam[]}>("/api/planner/roadmap");
