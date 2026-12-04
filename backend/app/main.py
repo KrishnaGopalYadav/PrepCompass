@@ -51,6 +51,7 @@ from app.notifications import (ensure_notifications_schema, get_preferences, sav
 from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage, auto_map_syllabus_nodes
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.source_acquisition import ensure_source_acquisition_schema
+from app.topic_materials import ensure_topic_material_schema, list_generated_topic_materials
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -187,6 +188,7 @@ ensure_syllabus_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
 ensure_document_pipeline_schema(DATABASE_PATH)
 ensure_knowledge_schema(DATABASE_PATH)
+ensure_topic_material_schema(DATABASE_PATH)
 ensure_current_affairs_schema(DATABASE_PATH)
 ensure_exam_intelligence_schema(DATABASE_PATH)
 ensure_notifications_schema(DATABASE_PATH)
@@ -1155,6 +1157,16 @@ def material_acquisition_status(user=Depends(current_user)):
         },
         "notice": "PrepCompass refreshes registered publisher sources automatically. It stores bounded source excerpts and provenance, not unauthorised copies of books or PDFs. Linked files remain publisher-hosted unless their reuse rights permit ingestion."
     }
+
+
+@app.get("/api/materials/generated")
+def generated_topic_materials(exam_id: Optional[str] = None, topic_id: Optional[str] = None,
+                              limit: int = 200, user=Depends(current_user)):
+    if exam_id and exam_id not in {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Unsupported exam_id")
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    return list_generated_topic_materials(DATABASE_PATH, exam_id, topic_id, limit)
 
 
 @app.get("/api/materials/topics/{topic_id}")
