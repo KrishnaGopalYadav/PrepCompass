@@ -90,7 +90,7 @@ class _VisiblePage(HTMLParser):
 def ensure_exam_intelligence_schema(database_path: str) -> None:
     with sqlite3.connect(database_path) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS exam_intelligence_sources(
-            source_key TEXT PRIMARY KEY,name TEXT NOT NULL,source_url TEXT NOT NULL,
+            id INTEGER,source_key TEXT PRIMARY KEY,name TEXT NOT NULL,source_url TEXT NOT NULL,
             last_checked_at TEXT,last_status TEXT NOT NULL DEFAULT 'never_checked',
             last_http_status INTEGER,last_content_hash TEXT,last_change_at TEXT,
             last_error TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL)""")
@@ -110,6 +110,10 @@ def ensure_exam_intelligence_schema(database_path: str) -> None:
             confidence REAL NOT NULL DEFAULT 0,evidence_excerpt TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending_review',review_note TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,reviewed_at TEXT,UNIQUE(source_key,snapshot_id,exam_id,event_type,title))""")
+        source_columns = {row[1] for row in db.execute("PRAGMA table_info(exam_intelligence_sources)")}
+        if "id" not in source_columns:
+            # The PostgreSQL compatibility layer adds RETURNING id to INSERT OR IGNORE.
+            db.execute("ALTER TABLE exam_intelligence_sources ADD COLUMN id INTEGER")
         snapshot_columns = {row[1] for row in db.execute("PRAGMA table_info(exam_intelligence_snapshots)")}
         if "parse_status" not in snapshot_columns:
             db.execute("ALTER TABLE exam_intelligence_snapshots ADD COLUMN parse_status TEXT NOT NULL DEFAULT 'pending'")
