@@ -28,7 +28,7 @@ def now_iso():
 
 @contextmanager
 def _connect_rows(database_path):
-    with _connect_rows(database_path) as conn:
+    with db.connect(database_path) as conn:
         conn.row_factory = db.Row
         yield conn
 
