@@ -135,3 +135,26 @@ def test_pausing_external_delivery_keeps_in_app_notification(tmp_path):
     with db.connect(path) as conn:
         count=conn.execute("SELECT COUNT(*) FROM notification_deliveries").fetchone()[0]
     assert count == 0
+
+
+def test_daily_and_monthly_reports_are_scheduled_and_deduplicated(tmp_path):
+    from datetime import datetime, timezone, timedelta
+    from app.notifications import run_daily_and_monthly_progress_notifications
+    path=setup_db(tmp_path)
+    with db.connect(path) as conn:
+        conn.execute("""CREATE TABLE planner_profiles (
+            user_id INTEGER PRIMARY KEY,daily_hours REAL,selected_days TEXT)""")
+        conn.execute("""CREATE TABLE study_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,subject TEXT,
+            duration_minutes INTEGER,studied_on TEXT)""")
+        conn.execute("INSERT INTO planner_profiles VALUES(1,2.0,'[0,1,2,3,4,5,6]')")
+        conn.execute("INSERT INTO study_sessions(user_id,subject,duration_minutes,studied_on) VALUES(1,'Polity',120,'2026-12-31')")
+    save_preferences(path,1,{"daily_digest":True,"monthly_digest":True})
+    before=run_daily_and_monthly_progress_notifications(path,datetime(2026,12,31,19,0,tzinfo=timezone(timedelta(hours=5,minutes=30))))
+    assert before["status"] == "not_due"
+    due=run_daily_and_monthly_progress_notifications(path,datetime(2026,12,31,20,30,tzinfo=timezone(timedelta(hours=5,minutes=30))))
+    assert due == {"status":"completed","daily_queued":1,"monthly_queued":1}
+    run_daily_and_monthly_progress_notifications(path,datetime(2026,12,31,21,0,tzinfo=timezone(timedelta(hours=5,minutes=30))))
+    items=list_notifications(path,1)
+    assert len(items) == 2
+    assert {item["title"] for item in items} == {"Your daily preparation summary","Your monthly preparation report"}
