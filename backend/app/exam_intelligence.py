@@ -281,9 +281,12 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                     with sqlite3.connect(database_path) as db:
                         db.execute("UPDATE exam_intelligence_snapshots SET parse_status='complete' WHERE id=?", (snapshot_id,))
                         db.commit()
-                except Exception:
+                except Exception as exc:
                     with sqlite3.connect(database_path) as db:
                         db.execute("UPDATE exam_intelligence_snapshots SET parse_status='failed' WHERE id=?", (snapshot_id,))
+                        db.execute("""UPDATE exam_intelligence_sources SET last_status='parse_failed',
+                            last_error=?,updated_at=? WHERE source_key=?""",
+                            (type(exc).__name__ + ": " + str(exc)[:250], utc_now(), source["source_key"]))
                         db.commit()
         except Exception as exc:
             failed += 1
