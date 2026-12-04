@@ -546,19 +546,23 @@ def create_study_session(payload: StudySessionCreate, user=Depends(current_user)
         profile = connection.execute(
             "SELECT daily_hours FROM planner_profiles WHERE user_id=?", (user["id"],)
         ).fetchone()
+        goal_achieved = False
+        day_total = 0
+        goal_minutes = 0
         if profile:
             day_total = connection.execute(
                 "SELECT COALESCE(SUM(duration_minutes),0) FROM study_sessions WHERE user_id=? AND studied_on=?",
                 (user["id"], payload.studied_on.isoformat()),
             ).fetchone()[0]
             goal_minutes = int(round(float(profile["daily_hours"]) * 60))
-            if goal_minutes > 0 and int(day_total) >= goal_minutes:
-                enqueue_notification(
-                    DATABASE_PATH, user["id"], "preparation_progress",
-                    "Daily study goal completed",
-                    f"You logged {int(day_total)} study minutes against your {goal_minutes}-minute daily goal. Great work.",
-                    f"daily-goal:{payload.studied_on.isoformat()}", "normal",
-                )
+            goal_achieved = goal_minutes > 0 and int(day_total) >= goal_minutes
+    if goal_achieved:
+        enqueue_notification(
+            DATABASE_PATH, user["id"], "preparation_progress",
+            "Daily study goal completed",
+            f"You logged {int(day_total)} study minutes against your {goal_minutes}-minute daily goal. Great work.",
+            f"daily-goal:{payload.studied_on.isoformat()}", "normal",
+        )
     return dict(row)
 
 
