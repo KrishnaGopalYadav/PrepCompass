@@ -931,7 +931,7 @@ def learning_record_revision(payload: LearningRevisionInput,user=Depends(current
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
     except LookupError as exc:
-        raise HTTPException(status_code=404,detail=str(exc))
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/learning/weekly-proposals",status_code=201)
