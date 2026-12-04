@@ -63,6 +63,25 @@ def test_syllabus_nodes_are_automatically_crosswalked(tmp_path):
     assert count >= 1
 
 
+def test_domain_specific_sources_are_attached_to_each_topic():
+    geology = get_base_material_topic("ifos.geology.plate_tectonics")
+    assert geology is not None
+    source_ids = {source["id"] for source in geology["resources"]}
+    assert "gsi-geoscience" in source_ids
+    assert "isro" in source_ids
+    assert any("Geological Survey of India" in source["title"] for source in geology["resources"])
+
+    forests = get_base_material_topic("gs.environment.forests")
+    forest_sources = {source["id"] for source in forests["resources"]}
+    assert {"moefcc", "fsi-isfr", "icfre-nirantar"} <= forest_sources
+
+
+def test_base_material_search_includes_learning_guidance_and_source_names():
+    result = list_base_materials(query="Geological Survey of India")
+    assert result["count"] > 0
+    assert any(item["domain_id"] == "ifos.geology" for item in result["items"])
+
+
 def test_runtime_source_registry_includes_base_material_sources(tmp_path):
     from app.resource_catalog import ensure_resource_schema, list_sources
     path = str(tmp_path / "sources.db")
