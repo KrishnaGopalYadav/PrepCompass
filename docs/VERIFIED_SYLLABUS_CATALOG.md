@@ -116,3 +116,17 @@ Editorial study units decompose these headings into earth origin and geodynamics
 - The official [UPPSC notifications/advertisements page](https://uppsc.up.nic.in/CandidatePages/Notifications.aspx) is the current advertisement discovery endpoint. A live page check on 3 December 2026 showed other 2026 advertisements, but not a current PCS/ACF-RFO syllabus notice in the visible rows.
 - The official [UPPSC previous-paper index](https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues) lists PCS 2025 Prelims GS-I/GS-II and Mains papers including GS-I–GS-VI. This verifies the question-paper index and paper listings, not detailed syllabus wording.
 - The PCS/ACF-RFO detailed syllabus copies remain marked official_document_copy_mirrored. No official-hosted detailed syllabus PDF was located in this check. No mirrored copy has been promoted to official-hosted status.
+
+
+## UPPSC PCS 2026 evidence refresh (4 December 2026)
+
+- The UPPSC homepage currently lists a notice for Advertisement **A-1/E-1/2026**, Combined State / Upper Subordinate Services (PCS) (General/Special Recruitment) Preliminary Examination 2026. Official portal: https://uppsc.up.nic.in/
+- The accessible full advertisement copy identifies Advertisement A-1/E-1/2026, dated 25 June 2026, and contains the preliminary syllabus in Appendix 3 and the mains syllabus in Appendix 4: https://sdsvm.in/wp-content/uploads/2026/11/uppsc-pcs-2026-notification-advt-a-1-e-1-2026.pdf
+- Appendix 3 lists GS-I topics (current events; Indian history and national movement; India/world geography; polity and governance; economic and social development; environmental ecology, biodiversity and climate change; general science) and GS-II topics (comprehension, communication, reasoning, decision making, mental ability, elementary mathematics, General English and General Hindi).
+- The syllabus catalogue now records a separate 2026 PCS preliminary baseline and granular taxonomy-linked study subdivisions. These subdivisions are editorial planning aids, not verbatim official clauses.
+- **Verification limitation:** the full PDF currently accessible for detailed syllabus extraction is hosted on a third-party mirror, not the UPPSC domain. The Commission's homepage corroborates the advertisement number and examination, but does not independently authenticate every syllabus page. The 2026 syllabus source therefore remains `official_document_copy_mirrored`; do not treat it as a Commission-hosted PDF.
+- The 2025 PCS and ACF/RFO syllabus records remain separately versioned. The PCS 2026 advertisement is not evidence of a 2026 ACF/RFO recruitment syllabus. The latter remains on its 2025 mirrored baseline pending an applicable official notice.
+
+## PYQ topic coverage semantics
+
+The authenticated endpoint `GET /api/syllabus/pyq-coverage` reconciles taxonomy-linked syllabus nodes with questions currently stored in PrepCompass. It reports nodes with/without mapped PYQs, questions without a matching taxonomy tag, documents without stored answer-key versions, and catalogue nodes not yet linked to the taxonomy. Coverage describes the local corpus only: an empty node is not proof that an official PYQ does not exist. Suggested/extracted mappings remain pending review and are not counted as approved questions.
