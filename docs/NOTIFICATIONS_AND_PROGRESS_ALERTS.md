@@ -2,7 +2,7 @@
 
 ## Implemented
 
-- Per-account notification preferences with exam filters, deadline reminder offsets, digest preferences and quiet hours.
+- Per-account notification preferences with exam filters, deadline reminder offsets, digest preferences, quiet hours and an external-delivery pause switch.
 - Persistent in-app inbox with read/unread state.
 - Deduplication by user and event key.
 - Durable delivery queue with attempts, retry backoff, delivery timestamps and last-error details.
