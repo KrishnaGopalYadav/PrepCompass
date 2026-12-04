@@ -1,4 +1,5 @@
 import json
+from datetime import date
 import sys
 from pathlib import Path
 
@@ -110,3 +111,22 @@ def test_regeneration_versions_plan_without_deleting_old_tasks(tmp_path, monkeyp
     assert old_plan["status"] == "superseded"
     assert old_count == len(first_tasks)
     assert client.get("/api/planner/plan").json()["plan"]["version"] == second["version"]
+
+
+def test_attempt_target_supports_five_year_lookahead_and_rejects_six(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    register(client, "five-year@example.com")
+    payload = {
+        "preparation_start_date": "2026-12-07", "medium": "English",
+        "daily_hours": 2.5, "current_level": "beginner",
+        "selected_days": [0, 1, 2, 3, 4, 5], "rest_day": "Sunday",
+        "exam_targets": [{"exam_id": "upsc_cse", "attempt_year": date.today().year + 5, "priority": 1}],
+    }
+    accepted = client.post("/api/planner/setup", json=payload)
+    assert accepted.status_code == 200
+    saved = client.get("/api/planner/setup").json()
+    assert saved["exam_targets"][0]["attempt_year"] == date.today().year + 5
+
+    payload["exam_targets"][0]["attempt_year"] = date.today().year + 6
+    rejected = client.post("/api/planner/setup", json=payload)
+    assert rejected.status_code == 422
