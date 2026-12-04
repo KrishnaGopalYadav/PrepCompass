@@ -185,7 +185,7 @@ def classify_question(question_text: str, exam_id: str | None = None, *,
     """
     suggestions = suggest_topic_ids(question_text, limit=8, exam_id=exam_id)
     code = re.sub(r"[^A-Z0-9]+", "-", (paper_code or "").upper()).strip("-")
-    code = re.sub(r"^GS-?(\\d+)$", r"GS-\\1", code)
+    code = re.sub(r"^GS-?(\d+)$", r"GS-\1", code)
     normalized_stage = {"prelims": "preliminary", "pre": "preliminary", "main": "mains"}.get(
         (stage or "").strip().lower(), (stage or "").strip().lower() or None
     )
