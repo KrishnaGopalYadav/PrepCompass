@@ -171,6 +171,8 @@ def _valid_event(raw: dict, source: dict, snapshot_id: int, page_text: str) -> d
         return None
     if evidence.casefold() not in re.sub(r"\s+", " ", page_text).casefold():
         return None
+    if not any(alias in (title + " " + evidence).casefold() for alias in EXAM_ALIASES[exam_id]):
+        return None
     notice_url = str(raw.get("notice_url") or source["url"])
     parsed = urlparse(urljoin(source["url"], notice_url))
     if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
