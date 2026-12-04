@@ -144,10 +144,10 @@ def test_multiple_attempts_and_monthly_roadmap_milestones(tmp_path, monkeypatch)
     register(client,"attempts@example.com")
     assert configure(client).status_code==200
     response=client.post("/api/planner/attempts",json={
-        "exam_id":"upsc_cse","attempt_year":date.today().year+2,"priority":1,"label":"second attempt"
+        "exam_id":"upsc_cse","attempt_year":date.today().year+3,"priority":1,"label":"second attempt"
     })
     assert response.status_code==201
-    assert response.json()["attempt_year"]==date.today().year+2
+    assert response.json()["attempt_year"]==date.today().year+3
     attempts=client.get("/api/planner/attempts").json()["items"]
     assert len(attempts)==1
     roadmap=client.get("/api/planner/roadmap").json()
