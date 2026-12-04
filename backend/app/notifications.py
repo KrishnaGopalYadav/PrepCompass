@@ -85,6 +85,8 @@ def save_preferences(database_path, user_id, payload):
     ensure_notifications_schema(database_path)
     channels = dict(DEFAULT_CHANNELS)
     channels.update({key: bool(value) for key, value in (payload.get("channels") or {}).items() if key in CHANNELS})
+    if channels["sms"] or channels["whatsapp"] or channels["push"]:
+        raise ValueError("SMS, WhatsApp and push delivery are not enabled until phone verification or push subscription setup is complete")
     exams = sorted(set(str(x) for x in payload.get("exam_ids", []) if str(x) in
                        {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}))
     reminders = sorted(set(int(x) for x in payload.get("deadline_reminders", [30,14,7,3,1])
