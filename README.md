@@ -5,7 +5,7 @@
 PrepCompass is a local-first study management application for integrated preparation for UPSC Civil Services, Indian Forest Service, UPPSC PCS and UPPSC ACF/RFO.
 
 ## Product principles
-- Local-first: study data is stored in SQLite on your own machine.
+- Local-first and self-hostable: Docker Compose uses PostgreSQL by default; the SQLite compatibility path remains available for lightweight tests and development.
 - Practical planning: daily targets, syllabus progress, study sessions, revision and tests.
 - Multi-exam aware: shared General Studies foundation with exam-specific requirements.
 - AI-assisted, not AI-dependent: exportable progress snapshots can be shared with ChatGPT for analysis and plan adjustments.
@@ -25,7 +25,7 @@ See [Stage 2D and 2E implementation notes](docs/STAGE_2D_2E_IMPLEMENTATION.md) f
 ## Technology
 - Frontend: Next.js, React and TypeScript
 - Backend: FastAPI (Python)
-- Database: SQLite
+- Database: PostgreSQL (Docker default), with SQLite compatibility for tests and development
 - Local runtime: Docker Compose
 
 ## Current milestone: Planner C — source-linked syllabus and optional-subject catalogue
@@ -201,3 +201,10 @@ PrepCompass is being prepared for a single connected product across the website,
 - macOS and Windows packages use signed Tauri updater artifacts.
 
 See [Cross-platform launch and update architecture](docs/CROSS_PLATFORM_LAUNCH_AND_RELEASES.md) and [Release operations runbook](docs/RELEASE_OPERATIONS_RUNBOOK.md). Native store credentials, signing identities, production hosting and a public domain are deployment prerequisites and are not included in source control.
+
+
+## Five-year preparation and autonomous exam intelligence
+PrepCompass supports attempt years up to five years ahead, annual/quarterly roadmaps, scheduled UPSC/UPPSC source monitoring, review-gated official date extraction, exam-specific current-affairs editions, and a user-scoped grounded knowledge index. See [Five-year roadmap and automation](docs/FIVE_YEAR_ROADMAP_AND_AUTOMATION.md).
+
+## Notifications and preparation progress
+The app includes a persistent in-app notification inbox, per-account preferences, approved official-exam alerts, deadline reminders, daily goal achievements, weekly study progress reports, and an optional SMTP email delivery queue. SMS, WhatsApp and browser/native push require further verification and provider integration; see [Notifications and progress alerts](docs/NOTIFICATIONS_AND_PROGRESS_ALERTS.md).
