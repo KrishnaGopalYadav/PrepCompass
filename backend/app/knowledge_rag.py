@@ -150,7 +150,62 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"base_materials": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+
+        # The curated base-material catalogue is shared knowledge, not merely UI navigation.
+        # Index objectives, study sequence, revision checklist and publisher links so the
+        # tutor can retrieve topic-specific guidance before users upload their own documents.
+        catalogue_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "base_material_catalog.json"
+        if catalogue_path.exists():
+            try:
+                catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                catalogue = {}
+            source_catalogue = {item.get("id"): item for item in catalogue.get("sources", [])}
+            for pack in catalogue.get("topic_packs", []):
+                topic_id = str(pack.get("topic_id", "")).strip()
+                if not topic_id:
+                    continue
+                source_ids = list(dict.fromkeys(
+                    [*pack.get("resource_ids", []),
+                     *(source_id for step in pack.get("study_sequence", [])
+                       for source_id in step.get("source_ids", []))]
+                ))
+                linked_sources = [source_catalogue[source_id] for source_id in source_ids
+                                  if source_id in source_catalogue]
+                source_lines = [
+                    f"{source.get('title', source.get('id', 'Publisher source'))}: "
+                    f"{source.get('url', '')} ({source.get('authority', 'authority not specified')})"
+                    for source in linked_sources
+                ]
+                sequence_lines = [
+                    f"Step {step.get('step', index + 1)} — {step.get('title', 'Study')}: "
+                    f"{step.get('guidance', '')}"
+                    for index, step in enumerate(pack.get('study_sequence', []))
+                ]
+                body_parts = [
+                    f"Topic: {pack.get('title', topic_id)}",
+                    f"Domain: {pack.get('domain', pack.get('domain_id', ''))}",
+                    f"Scope: {pack.get('scope_note', '')}",
+                    "Learning objectives: " + "; ".join(pack.get("learning_objectives", [])),
+                    "Study sequence: " + " ".join(sequence_lines),
+                    "Revision checklist: " + "; ".join(pack.get("checklist", [])),
+                    "Practice plan: " + json.dumps(pack.get("practice_plan", {}), ensure_ascii=False),
+                    "Recommended source links: " + " | ".join(source_lines),
+                ]
+                body = "\n".join(part for part in body_parts if part.strip())
+                primary_source = linked_sources[0] if linked_sources else {}
+                for exam in pack.get("exam_ids", []):
+                    counts["base_materials"] += _add_chunks(
+                        db, owner_user_id=None, source_type="base_material",
+                        source_key=f"base-material:{exam}:{topic_id}",
+                        title=f"{pack.get('title', topic_id)} · {pack.get('domain', 'Study material')}",
+                        source_label="PrepCompass curated topic learning path · publisher links are authoritative",
+                        source_url=primary_source.get("url", ""),
+                        exam_id=exam, stage=None, paper_code=None, cycle_year=None,
+                        topic_ids=[topic_id], section_locator="Objectives, study sequence and revision plan",
+                        text_content=body,
+                    )
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
