@@ -124,3 +124,14 @@ def test_queued_delivery_is_cancelled_after_user_opts_out(tmp_path):
     with db.connect(path) as conn:
         row=conn.execute("SELECT status FROM notification_deliveries WHERE notification_id=?",(notification_id,)).fetchone()
     assert row[0] == "cancelled"
+
+
+def test_pausing_external_delivery_keeps_in_app_notification(tmp_path):
+    from app.notifications import save_preferences
+    path=setup_db(tmp_path)
+    save_preferences(path,1,{"channels":{"email":True},"paused":True})
+    enqueue_notification(path,1,"progress","Paused","Still in app","paused-event")
+    assert len(list_notifications(path,1)) == 1
+    with db.connect(path) as conn:
+        count=conn.execute("SELECT COUNT(*) FROM notification_deliveries").fetchone()[0]
+    assert count == 0
