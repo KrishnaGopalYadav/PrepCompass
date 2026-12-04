@@ -350,6 +350,7 @@ export type NotificationPreferences = {
 export type AppNotification = {
   id:number; category:string; title:string; body:string; priority:string;
   source_url:string; created_at:string; read_at:string|null;
+  deliveries?:{channel:string;status:string;attempt_count:number;delivered_at:string|null;last_error:string}[];
 };
 export const getNotificationPreferences = () =>
   request<NotificationPreferences>("/api/notifications/preferences");
