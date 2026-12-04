@@ -101,3 +101,48 @@ def test_relevance_refresh_records_failures_without_stopping_worker():
     assert "RuntimeError" in result["error"]
     assert calls[0][1] == "relevance_refresh"
     assert calls[0][2] == "failed"
+
+
+def test_knowledge_refresh_rebuilds_each_user_index(tmp_path):
+    from app import db
+    from app.current_affairs_worker import run_knowledge_refresh
+    path = str(tmp_path / "knowledge-refresh.db")
+    with db.connect(path) as connection:
+        connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+        connection.executemany("INSERT INTO users(id) VALUES(?)", [(1,), (2,), (3,)])
+    calls, jobs = [], []
+    def rebuild(database_path, user_id):
+        calls.append((database_path, user_id))
+        return {"chunk_count": user_id * 10}
+    result = run_knowledge_refresh(
+        path, rebuild_fn=rebuild, record_fn=lambda *args: jobs.append(args)
+    )
+    assert result == {"status": "completed", "users_refreshed": 3, "indexed_chunks": 60, "error": ""}
+    assert [item[1] for item in calls] == [1, 2, 3]
+    assert jobs[0][1] == "knowledge_refresh"
+
+
+def test_pyq_source_discovery_only_persists_official_pdf_candidates(tmp_path, monkeypatch):
+    import app.current_affairs_worker as worker
+    from app.resource_catalog import ensure_resource_schema
+    path = str(tmp_path / "pyq-discovery.db")
+    ensure_resource_schema(path)
+    monkeypatch.setattr(worker, "list_resource_sources", lambda _path: [{
+        "source_id": "upsc-pyq-current", "enabled": 1,
+        "landing_url": "https://www.upsc.gov.in/exam-documents/question-papers/",
+    }])
+    saved, jobs = [], []
+    def record_links(database_path, source_id, urls):
+        saved.append((source_id, urls))
+        return [{"review_status": "pending_mapping"} for _ in urls]
+    result = worker.run_pyq_source_discovery(
+        path,
+        fetcher=lambda *_args: "<html>official listing</html>",
+        discoverer=lambda *_args: [{"url":"https://www.upsc.gov.in/files/cse-2026.pdf","label":"CSE 2026"}],
+        record_links_fn=record_links,
+        record_fn=lambda *args: jobs.append(args),
+    )
+    assert result["status"] == "completed"
+    assert result["pdf_links_discovered"] == 1
+    assert saved == [("upsc-pyq-current", ["https://www.upsc.gov.in/files/cse-2026.pdf"])]
+    assert jobs[0][1] == "pyq_source_discovery"
