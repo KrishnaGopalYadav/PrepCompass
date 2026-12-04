@@ -300,6 +300,13 @@ export type ExamIntelligenceNotice = {
   application_deadline:string|null; fee_deadline:string|null; exam_date:string|null;
   syllabus_change:number; confidence:number; evidence_excerpt:string; status:string;
 };
+export type ExamDeadlineAlert = {
+  notice_id:number; exam_id:string; title:string; event_type:string; event_date:string;
+  days_remaining:number; notice_url:string; source_key:string; evidence_excerpt:string;
+  urgency:"urgent"|"soon"|"upcoming";
+};
+export const getExamIntelligenceAlerts = () =>
+  request<{items:ExamDeadlineAlert[]}>("/api/exam-intelligence/alerts");
 export const getExamIntelligenceSources = () =>
   request<{items:ExamIntelligenceSource[]}>("/api/exam-intelligence/sources");
 export const getExamIntelligenceNotices = (status="pending_review",examId?:string) => {
