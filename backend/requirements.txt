@@ -8,3 +8,4 @@ pytesseract==0.3.13
 Pillow==11.0.0
 python-multipart==0.0.20
 psycopg[binary]==3.2.3
+pywebpush==2.0.3
