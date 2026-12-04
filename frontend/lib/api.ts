@@ -250,3 +250,29 @@ export const recordLearningRevision=(exam_id:string,topic_id:string,quality:numb
 export const createLearningWeeklyProposal=()=>request<{id:number;week_start:string;week_end:string;status:string;summary:string;items:LearningProposalItem[]}>("/api/learning/weekly-proposals",{method:"POST"});
 export const decideLearningWeeklyProposal=(id:number,decision:"accept"|"reject")=>request<{id:number;status:string;created_tasks:number}>("/api/learning/weekly-proposals/"+id+"/decision",{method:"POST",body:JSON.stringify({decision})});
 export const updateLearningFocusTask=(id:number,status:"planned"|"in_progress"|"completed"|"skipped")=>request<LearningFocusTask>("/api/learning/focus-tasks/"+id,{method:"PATCH",body:JSON.stringify({status})});
+
+
+export type SyllabusPyqCoverageTopic = {
+  node_id:string; exam_id:string; stage:string; paper_code:string; title:string; node_type:string;
+  taxonomy_topic_id:string; cycle_year:number; verification_status:string; document_url:string;
+  mapped_questions:number; approved_questions:number; has_pyq:boolean; mapping_coverage:"covered"|"no_mapped_pyq";
+};
+export type SyllabusPyqCoverageReport = {
+  filters:{exam_id:string|null;cycle_year:number|null;stage:string|null};
+  summary:{
+    syllabus_nodes:number;taxonomy_linked_nodes:number;nodes_without_taxonomy_link:number;
+    nodes_with_pyq:number;nodes_without_pyq:number;topic_coverage_percent:number;
+    documents:number;questions:number;questions_with_taxonomy_mapping:number;unmapped_questions:number;
+    documents_with_answer_keys:number;documents_missing_answer_keys:number;
+  };
+  topics:SyllabusPyqCoverageTopic[];
+  nodes_without_taxonomy_link:{node_id:string;exam_id:string;stage:string;paper_code:string;title:string;node_type:string;cycle_year:number}[];
+  notice:string;
+};
+export const getSyllabusPyqCoverage = (examId?:string,cycleYear?:number,stage?:string) => {
+  const params = new URLSearchParams();
+  if(examId) params.set("exam_id",examId);
+  if(cycleYear) params.set("cycle_year",String(cycleYear));
+  if(stage) params.set("stage",stage);
+  return request<SyllabusPyqCoverageReport>("/api/syllabus/pyq-coverage"+(params.size?"?"+params.toString():""));
+};
