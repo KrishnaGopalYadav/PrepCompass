@@ -292,3 +292,51 @@ def test_syllabus_pyq_coverage_reports_mapped_and_unmapped_questions_and_missing
     assert payload["summary"]["taxonomy_linked_nodes"] > 0
     assert any(item["has_pyq"] for item in payload["topics"])
     assert "does not prove that no official PYQ exists" in payload["notice"]
+
+
+def test_bulk_reclassification_backfills_paper_context_without_approving_questions(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    document_id = paper(client)
+    uploaded = client.post(f"/api/resources/documents/{document_id}/upload",
+                           files={"file": ("questions.pdf", question_pdf(), "application/pdf")})
+    assert uploaded.status_code == 201
+    with main.db_connection() as connection:
+        connection.execute(
+            """UPDATE pyq_questions SET topic_ids_json='[]',tagging_status='untagged',
+               subject='Unclassified',classification_confidence=0,classification_status='unclassified',
+               classification_context_json='{}' WHERE document_id=?""",
+            (document_id,),
+        )
+
+    refreshed = client.post("/api/resources/questions/reclassify?exam_id=upsc_cse&limit=20")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["processed"] == 1
+    assert refreshed.json()["mapped"] == 1
+    questions = client.get(f"/api/resources/documents/{document_id}/questions")
+    item = questions.json()["items"][0]
+    assert item["review_status"] == "pending_review"
+    assert "gs.polity_governance.constitution" in item["topic_ids"]
+    assert item["classification_context"]["cycle_year"] == 2024
+    assert item["classification_context"]["paper_code"] == "GS-1"
+    assert item["classification_context"]["review_required"] is True
+
+
+def test_bulk_reclassification_skips_approved_and_user_confirmed_questions(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    document_id = paper(client)
+    uploaded = client.post(f"/api/resources/documents/{document_id}/upload",
+                           files={"file": ("questions.pdf", question_pdf(), "application/pdf")})
+    assert uploaded.status_code == 201
+    with main.db_connection() as connection:
+        connection.execute(
+            "UPDATE pyq_questions SET classification_status='user_confirmed' WHERE document_id=?",
+            (document_id,),
+        )
+        connection.execute(
+            "UPDATE pyq_questions SET review_status='approved' WHERE document_id=?",
+            (document_id,),
+        )
+    refreshed = client.post("/api/resources/questions/reclassify?exam_id=upsc_cse")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["processed"] == 0
+    assert "user-confirmed" in refreshed.json()["notice"]
