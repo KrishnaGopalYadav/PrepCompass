@@ -191,7 +191,7 @@ def _valid_event(raw: dict, source: dict, snapshot_id: int, page_text: str) -> d
         return None
     notice_url = str(raw.get("notice_url") or source["url"])
     parsed = urlparse(urljoin(source["url"], notice_url))
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS or parsed.port not in (None, 443) or parsed.username or parsed.password:
         notice_url = source["url"]
     dates = {}
     for field in DATE_FIELDS:
@@ -236,7 +236,7 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                 candidate = urlparse(urljoin(source["url"], link["href"]))
                 if candidate.scheme == "https" and candidate.hostname in ALLOWED_HOSTS:
                     links.append({"title": link["title"], "url": candidate.geturl()})
-            digest = hashlib.sha256(page_text.encode("utf-8")).hexdigest()
+            digest = hashlib.sha256((page_text + "\\n" + json.dumps(links, sort_keys=True)).encode("utf-8")).hexdigest()
             with sqlite3.connect(database_path) as db:
                 db.row_factory = sqlite3.Row
                 old = db.execute("SELECT last_content_hash FROM exam_intelligence_sources WHERE source_key=?",
@@ -268,7 +268,16 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                         if not event:
                             continue
                         with sqlite3.connect(database_path) as db:
-                            db.execute("""INSERT OR IGNORE INTO exam_intelligence_notices(
+                            prior = db.execute("""SELECT id,notification_date,application_start_date,
+                                application_deadline,fee_deadline,exam_date,status
+                                FROM exam_intelligence_notices WHERE source_key=? AND exam_id=?
+                                  AND event_type=? AND title=? ORDER BY id DESC LIMIT 1""",
+                                (event["source_key"],event["exam_id"],event["event_type"],event["title"])).fetchone()
+                            date_tuple = tuple(event[k] for k in ("notification_date","application_start_date",
+                                "application_deadline","fee_deadline","exam_date"))
+                            if prior and tuple(prior[i] for i in range(1,6)) == date_tuple and prior[6] in {"pending_review","approved"}:
+                                continue
+                            cur = db.execute("""INSERT OR IGNORE INTO exam_intelligence_notices(
                                 source_key,snapshot_id,exam_id,event_type,title,notice_url,
                                 notification_date,application_start_date,application_deadline,fee_deadline,
                                 exam_date,syllabus_change,confidence,evidence_excerpt,status,created_at)
@@ -277,7 +286,7 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                                     "notification_date","application_start_date","application_deadline","fee_deadline",
                                     "exam_date","syllabus_change","confidence","evidence_excerpt","status","created_at")))
                             db.commit()
-                        proposed += 1
+                        proposed += int(cur.rowcount > 0)
                     with sqlite3.connect(database_path) as db:
                         db.execute("UPDATE exam_intelligence_snapshots SET parse_status='complete' WHERE id=?", (snapshot_id,))
                         db.commit()
