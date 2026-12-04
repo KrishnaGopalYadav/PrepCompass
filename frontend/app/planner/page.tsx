@@ -147,11 +147,11 @@ export default function PlannerPage() {
                       <span className="planner-exam-symbol">{exam.exam_id.includes("ifos")||exam.exam_id.includes("acf")?<Leaf size={20}/>:<GraduationCap size={20}/>}</span>
                       <span className="planner-exam-body"><b>{exam.short_name}</b><strong>{exam.name}</strong><small>{exam.conducting_body}</small></span>
                       <span className="planner-exam-desc">{exam.description}</span>
-                      {checked && <span className="planner-year-control" onClick={e=>e.stopPropagation()}><label htmlFor={"year-"+exam.exam_id}>TARGET ATTEMPT</label><select id={"year-"+exam.exam_id} value={targets[exam.exam_id].year} onChange={e=>setYear(exam.exam_id,Number(e.target.value))}>{Array.from({length:8},(_,i)=>currentYear+i).map(y=><option key={y} value={y}>{y}</option>)}</select></span>}
+                      {checked && <span className="planner-year-control" onClick={e=>e.stopPropagation()}><label htmlFor={"year-"+exam.exam_id}>TARGET ATTEMPT</label><select id={"year-"+exam.exam_id} value={targets[exam.exam_id].year} onChange={e=>setYear(exam.exam_id,Number(e.target.value))}>{Array.from({length:6},(_,i)=>currentYear+i).map(y=><option key={y} value={y}>{y}{y===currentYear+5?" · 5-year target":""}</option>)}</select></span>}
                     </button>;
                   })}
                 </div>
-                <div className="planner-inline-note"><Info size={15}/><span>You can set a different attempt year for each exam. Dates and syllabus details will be checked against the relevant official notification as the planner is developed.</span></div>
+                <div className="planner-inline-note"><Info size={15}/><span>Choose any attempt year from the current year through five years ahead. PrepCompass maintains a long-range roadmap and refines near-term tasks as official notifications are published.</span></div>
               </section>}
 
               {step === 2 && <section className="planner-step-content">
