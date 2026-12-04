@@ -70,11 +70,29 @@ def ensure_source_acquisition_schema(database_path: str) -> None:
             fetched_at TEXT NOT NULL,
             published_at TEXT,
             http_status INTEGER,
+            extraction_status TEXT NOT NULL DEFAULT 'metadata_only',
+            ocr_status TEXT NOT NULL DEFAULT 'not_applicable',
+            content_type TEXT NOT NULL DEFAULT 'text/html',
+            document_kind TEXT NOT NULL DEFAULT 'publisher_page',
+            source_modified_at TEXT,
+            last_error TEXT NOT NULL DEFAULT '',
+            retry_count INTEGER NOT NULL DEFAULT 0,
             UNIQUE(source_id, document_url)
         )""")
         columns = {row[1] for row in connection.execute("PRAGMA table_info(source_ingestion_documents)")}
-        if "classification_context_json" not in columns:
-            connection.execute("ALTER TABLE source_ingestion_documents ADD COLUMN classification_context_json TEXT NOT NULL DEFAULT '{}' ")
+        additions = {
+            "classification_context_json": "TEXT NOT NULL DEFAULT '{}'",
+            "extraction_status": "TEXT NOT NULL DEFAULT 'metadata_only'",
+            "ocr_status": "TEXT NOT NULL DEFAULT 'not_applicable'",
+            "content_type": "TEXT NOT NULL DEFAULT 'text/html'",
+            "document_kind": "TEXT NOT NULL DEFAULT 'publisher_page'",
+            "source_modified_at": "TEXT",
+            "last_error": "TEXT NOT NULL DEFAULT ''",
+            "retry_count": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for column, definition in additions.items():
+            if column not in columns:
+                connection.execute(f"ALTER TABLE source_ingestion_documents ADD COLUMN {column} {definition}")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_exam ON source_ingestion_documents(classification_status, source_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_hash ON source_ingestion_documents(content_hash)")
         connection.commit()
@@ -183,7 +201,10 @@ def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
 
 
 def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
-                 links: list[dict[str, str]], status_code: int) -> None:
+                 links: list[dict[str, str]], status_code: int,
+                 extraction_status: str = "metadata_only",
+                 content_type: str = "text/html",
+                 document_kind: str = "publisher_page") -> None:
     exams, topics, confidence = _classify(title, excerpt, source.get("exam_scope", ""))
     if confidence < 0.55:
         topics = []
@@ -199,11 +220,16 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
           exam_ids_json=excluded.exam_ids_json,topic_ids_json=excluded.topic_ids_json,
           classification_confidence=excluded.classification_confidence,
           classification_status=excluded.classification_status,content_hash=excluded.content_hash,
-          fetched_at=excluded.fetched_at,http_status=excluded.http_status""",
+          fetched_at=excluded.fetched_at,http_status=excluded.http_status,
+          extraction_status=excluded.extraction_status,ocr_status=excluded.ocr_status,
+          content_type=excluded.content_type,document_kind=excluded.document_kind,
+          last_error='',retry_count=0""",
         (source["source_id"], url, title[:500], source["title"], title[:500], excerpt[:EXCERPT_CHARS],
          json.dumps(links[:MAX_LINKS_PER_SOURCE], ensure_ascii=False), json.dumps(exams),
          json.dumps(topics), confidence, "auto_classified" if topics else "metadata_only",
-         "link_only", digest, now_iso(), status_code))
+         "link_only", digest, now_iso(), status_code, extraction_status,
+         "not_applicable" if content_type.startswith("text/") else "pending_rights_check",
+         content_type, document_kind))
 
 
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
@@ -220,7 +246,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
         sources = [source for source in sources if source["source_id"] in allowed]
     checked = succeeded = failed = records = 0
     errors: list[str] = []
-    batch_size = max(1, min(30, int(batch_size)))
+    batch_size = max(1, min(60, int(batch_size)))
     for source in sources:
         if checked >= batch_size:
             break
@@ -260,13 +286,45 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             with db.connect(database_path) as connection:
                 _record_page(connection, source, source["landing_url"], page_title,
                              excerpt, clean_links, status_code)
+                extracted_html = 0
                 for link in clean_links:
                     label = link["label"]
-                    # Store linked publication metadata, not the linked file bytes.
-                    if not re.search(r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data", label, re.I):
+                    if not re.search(r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data|guideline|manual|strategy|plan", label, re.I):
                         continue
-                    _record_page(connection, source, link["url"], label, label,
-                                 [], status_code)
+                    target = link["url"]
+                    target_parsed = urlparse(target)
+                    is_pdf = target_parsed.path.lower().endswith(".pdf") or bool(re.search(r"\bpdf\b", label, re.I))
+                    target_host = (target_parsed.hostname or "").lower()
+                    excerpt_text = label
+                    extraction_status = "metadata_only"
+                    content_type = "application/pdf" if is_pdf else "text/html"
+                    # Fetch real text only from the registered publisher host. Cross-host
+                    # links remain references until their host is independently allowlisted.
+                    # PDFs remain link-only until item-level reuse rights are established.
+                    if not is_pdf and target_host == host and extracted_html < 8:
+                        try:
+                            linked_html, linked_status = (fetcher(target) if fetcher
+                                else _fetch_page(target, host))
+                            linked_parser = _PageParser()
+                            linked_parser.feed(linked_html)
+                            candidate_text = re.sub(r"\s+", " ", " ".join(linked_parser.parts)).strip()
+                            if len(candidate_text) >= 120:
+                                excerpt_text = candidate_text
+                                extraction_status = "extracted_html"
+                                content_type = "text/html"
+                                linked_status = int(linked_status)
+                                extracted_html += 1
+                            else:
+                                linked_status = int(linked_status)
+                        except Exception:
+                            # A failed linked page must not discard the publisher's URL.
+                            linked_status = status_code
+                    else:
+                        linked_status = status_code
+                    _record_page(connection, source, target, label, excerpt_text,
+                                 [], linked_status, extraction_status=extraction_status,
+                                 content_type=content_type,
+                                 document_kind="pdf_reference" if is_pdf else "linked_publication")
                     records += 1
                     source_records += 1
                 records += 1
