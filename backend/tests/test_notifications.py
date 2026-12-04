@@ -242,3 +242,25 @@ def test_browser_push_endpoint_cannot_be_reassigned_to_another_user(tmp_path):
     save_push_subscription(path,1,subscription)
     with pytest.raises(ValueError,match="another account"):
         save_push_subscription(path,2,subscription)
+
+
+def test_browser_push_delivery_uses_vapid_and_registered_subscriptions(tmp_path,monkeypatch):
+    import sys
+    import types
+    from app.notifications import save_push_subscription
+    path=setup_db(tmp_path)
+    save_push_subscription(path,1,{"endpoint":"https://fcm.googleapis.com/fcm/send/push-test",
+        "keys":{"p256dh":"p256dh","auth":"auth"}})
+    save_preferences(path,1,{"channels":{"push":True},"quiet_start":"00:00","quiet_end":"00:00"})
+    enqueue_notification(path,1,"exam","Official notice","Open the source","push-delivery")
+    calls=[]
+    module=types.ModuleType("pywebpush")
+    module.webpush=lambda **kwargs:calls.append(kwargs)
+    module.WebPushException=Exception
+    monkeypatch.setitem(sys.modules,"pywebpush",module)
+    monkeypatch.setenv("VAPID_PRIVATE_KEY","test-vapid-private-key")
+    monkeypatch.setenv("VAPID_SUBJECT","mailto:test@example.com")
+    result=process_delivery_queue(path)
+    assert result["sent"] == 1
+    assert calls[0]["subscription_info"]["endpoint"].startswith("https://fcm.googleapis.com/")
+    assert '"title": "Official notice"' in calls[0]["data"]
