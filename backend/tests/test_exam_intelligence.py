@@ -155,3 +155,27 @@ def test_deadline_alerts_only_include_approved_dates_for_selected_exams(tmp_path
     assert alerts[0]["exam_id"]=="upsc_cse"
     assert alerts[0]["days_remaining"]==5
     assert alerts[0]["urgency"]=="soon"
+
+
+def test_approved_syllabus_change_flags_existing_syllabus_source_for_review(tmp_path):
+    import sqlite3
+    path = setup_db(tmp_path)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE syllabus_sources(source_id TEXT PRIMARY KEY,verification_status TEXT)")
+        db.execute("CREATE TABLE syllabus_nodes(node_id TEXT,exam_id TEXT,source_id TEXT)")
+        db.execute("INSERT INTO syllabus_sources VALUES('cse-2026','official')")
+        db.execute("INSERT INTO syllabus_nodes VALUES('cse-gs1','upsc_cse','cse-2026')")
+        db.execute("""INSERT INTO exam_intelligence_snapshots
+            (id,source_key,fetched_at,http_status,content_hash,change_status)
+            VALUES(1,'upsc-examination-notifications','2026-12-01',200,'hash','changed')""")
+        db.execute("""INSERT INTO exam_intelligence_notices
+            (id,source_key,snapshot_id,exam_id,event_type,title,notice_url,syllabus_change,
+             confidence,evidence_excerpt,status,created_at)
+            VALUES(1,'upsc-examination-notifications',1,'upsc_cse','syllabus_change',
+             'UPSC CSE syllabus amendment','https://upsc.gov.in/exam-notification/',1,
+             0.92,'Civil Services Examination syllabus revised', 'pending_review','2026-12-01')""")
+    approved = review_exam_notice(path,1,"approved","Checked the official corrigendum")
+    assert approved["status"]=="approved"
+    with sqlite3.connect(path) as db:
+        status = db.execute("SELECT verification_status FROM syllabus_sources WHERE source_id='cse-2026'").fetchone()[0]
+    assert status=="update_detected_needs_review"
