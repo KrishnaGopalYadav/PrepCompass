@@ -42,13 +42,13 @@ def list_base_materials(*, exam_id: str | None = None, domain_id: str | None = N
     catalog = load_base_material_catalog()
     sources = {item["id"]: item for item in catalog.get("sources", [])}
     terms = (query or "").strip().lower()
+    learning_map = load_resource_learning_map()
     packs = []
     for pack in catalog.get("topic_packs", []):
         if exam_id and exam_id not in pack.get("exam_ids", []):
             continue
         if domain_id and pack.get("domain_id") != domain_id:
             continue
-        learning_map = load_resource_learning_map()
         domain_rule = next((rule for rule in learning_map.get("mappings", [])
                             if rule.get("topic_domain_id") == pack.get("domain_id")), {})
         priority_ids = domain_rule.get("priority_sources", [])
