@@ -112,7 +112,7 @@ export default function DailyPlanPage() {
             {tasks.map(task => <article className={"daily-task-card "+(task.status==="completed"?"task-done":"")} key={task.id}>
               <div className="daily-task-type"><BookOpen size={16}/></div>
               <div className="daily-task-body"><div className="daily-task-meta">{task.subject} · {task.task_type.replace("_"," ").toUpperCase()} · {task.syllabus_status.toUpperCase()}</div>
-                <h3>{task.topic}</h3><p>{task.instruction}</p>
+                <h3>{task.topic}</h3><p>{task.instruction}</p><Link className="pc-inline-link" href={`/planner/task/${task.id}`}>Study resources &amp; practice test →</Link>
                 <div className="daily-task-foot"><span><Clock3 size={13}/> {minutes(task.estimated_minutes)}</span><span>Selected exam context: {task.exam_ids.join(", ")}</span></div>
               </div>
               <div className="daily-task-controls">
