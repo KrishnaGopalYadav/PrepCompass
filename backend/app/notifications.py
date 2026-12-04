@@ -158,6 +158,72 @@ def mark_read(database_path, user_id, notification_id):
         return cur.rowcount > 0
 
 
+def run_exam_deadline_notifications(database_path=DATABASE):
+    """Queue reminders only for approved, target-exam dates and user-selected intervals."""
+    from app.exam_intelligence import list_user_deadline_alerts
+    ensure_notifications_schema(database_path)
+    with db.connect(database_path) as conn:
+        users = [int(row["id"]) for row in conn.execute("SELECT id FROM users").fetchall()]
+    queued = 0
+    for user_id in users:
+        prefs = get_preferences(database_path, user_id)
+        allowed_exams = set(prefs["exam_ids"])
+        reminders = set(prefs["deadline_reminders"])
+        for alert in list_user_deadline_alerts(database_path, user_id):
+            days = int(alert["days_remaining"])
+            if days not in reminders or (allowed_exams and alert["exam_id"] not in allowed_exams):
+                continue
+            event_key = f"exam-deadline:{alert['notice_id']}:{alert['event_type']}:{days}"
+            title = f"{alert['title']} — {alert['event_type'].replace('_',' ')}"
+            body = f"Deadline/event date: {alert['event_date']} ({days} days remaining). This is based on an approved official notice. Verify the details on the source portal."
+            enqueue_notification(database_path,user_id,"government_exam",title,body,event_key,
+                                 "urgent" if days <= 3 else "normal",alert["notice_url"])
+            queued += 1
+    return {"users_checked":len(users),"reminders_queued":queued}
+
+
+def run_weekly_progress_notifications(database_path=DATABASE, now=None):
+    """Create a deterministic weekly progress snapshot after the week has ended."""
+    local_now = now or datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    if local_now.tzinfo is None:
+        local_now = local_now.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    if local_now.weekday() != 6 or local_now.hour < 20:
+        return {"status":"not_due","reports_queued":0}
+    week_start = (local_now.date()-timedelta(days=6)).isoformat()
+    week_end = local_now.date().isoformat()
+    with db.connect(database_path) as conn:
+        profiles = conn.execute("""SELECT p.user_id,p.daily_hours,p.selected_days,u.display_name
+            FROM planner_profiles p JOIN users u ON u.id=p.user_id""").fetchall()
+    queued = 0
+    for profile in profiles:
+        user_id = int(profile["user_id"])
+        with db.connect(database_path) as conn:
+            totals = conn.execute("""SELECT COALESCE(SUM(duration_minutes),0) AS minutes,
+                COUNT(*) AS sessions FROM study_sessions
+                WHERE user_id=? AND studied_on BETWEEN ? AND ?""",
+                (user_id,week_start,week_end)).fetchone()
+            subjects = conn.execute("""SELECT subject,SUM(duration_minutes) AS minutes
+                FROM study_sessions WHERE user_id=? AND studied_on BETWEEN ? AND ?
+                GROUP BY subject ORDER BY minutes DESC LIMIT 3""",
+                (user_id,week_start,week_end)).fetchall()
+        try:
+            selected_days = json.loads(profile["selected_days"] or "[]")
+        except (TypeError,ValueError):
+            selected_days = []
+        planned = int(round(float(profile["daily_hours"] or 0)*60*len(selected_days)))
+        actual = int(totals["minutes"] or 0)
+        subject_summary = ", ".join(f"{row['subject']}: {int(row['minutes'])} min" for row in subjects) or "No logged study sessions"
+        percentage = round(actual/planned*100) if planned else 0
+        title = "Your weekly preparation report"
+        body = (f"Week {week_start} to {week_end}: {actual} of {planned} planned minutes "
+                f"({percentage}%). Logged {int(totals['sessions'] or 0)} study sessions. "
+                f"Top subjects: {subject_summary}. Use your dashboard to review weak areas and plan next week.")
+        enqueue_notification(database_path,user_id,"preparation_progress",title,body,
+                             f"weekly-progress:{week_start}", "normal")
+        queued += 1
+    return {"status":"completed","reports_queued":queued}
+
+
 def _send_email(recipient, title, body):
     host = os.getenv("SMTP_HOST", "")
     if not host: raise RuntimeError("SMTP_HOST is not configured")
