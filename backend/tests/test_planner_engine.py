@@ -8,12 +8,14 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.planner_engine import ensure_planning_schema
+from app.study_support import ensure_study_support_schema
 
 
 def client_for(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "DATABASE_PATH", str(tmp_path / "plan-engine.db"))
     main.initialise_database()
     ensure_planning_schema(main.DATABASE_PATH)
+    ensure_study_support_schema(main.DATABASE_PATH)
     return TestClient(main.app)
 
 
@@ -135,3 +137,49 @@ def test_attempt_target_supports_five_year_lookahead_and_rejects_six(tmp_path, m
     payload["exam_targets"][0]["attempt_year"] = date.today().year + 6
     rejected = client.post("/api/planner/setup", json=payload)
     assert rejected.status_code == 422
+
+
+def test_multiple_attempts_and_monthly_roadmap_milestones(tmp_path, monkeypatch):
+    client=client_for(tmp_path,monkeypatch)
+    register(client,"attempts@example.com")
+    assert configure(client).status_code==200
+    response=client.post("/api/planner/attempts",json={
+        "exam_id":"upsc_cse","attempt_year":date.today().year+2,"priority":1,"label":"second attempt"
+    })
+    assert response.status_code==201
+    assert response.json()["attempt_year"]==date.today().year+2
+    attempts=client.get("/api/planner/attempts").json()["items"]
+    assert len(attempts)==1
+    roadmap=client.get("/api/planner/roadmap").json()
+    assert roadmap["additional_attempts"][0]["label"]=="second attempt"
+    year=roadmap["roadmaps"][0]["years"][0]
+    assert len(year["monthly_milestones"])==12
+    assert year["annual_milestone"]["preserve_history"] is True
+    updated=client.patch(f"/api/planner/attempts/{response.json()['id']}",json={"status":"completed"})
+    assert updated.status_code==200
+    assert updated.json()["status"]=="completed"
+
+
+def test_planner_task_study_pack_and_scored_practice_test_are_private(tmp_path,monkeypatch):
+    client=client_for(tmp_path,monkeypatch)
+    register(client,"study-pack@example.com")
+    assert configure(client).status_code==200
+    assert client.post("/api/planner/generate",json={"horizon_days":7}).status_code==200
+    task=client.get("/api/planner/plan").json()["tasks"][0]
+    pack=client.get(f"/api/planner/tasks/{task['id']}/study-pack")
+    assert pack.status_code==200
+    data=pack.json()
+    assert data["study_resources"]
+    questions=data["practice_test"]["questions"]
+    assert len(questions)>=3
+    assert all("correct_option" not in question for question in questions)
+    answers={question["id"]:0 for question in questions}
+    submitted=client.post(f"/api/planner/tasks/{task['id']}/practice-test",json={"answers":answers})
+    assert submitted.status_code==200
+    assert submitted.json()["total"]==len(questions)
+    history=client.get(f"/api/planner/tasks/{task['id']}/practice-history")
+    assert history.status_code==200 and len(history.json()["items"])==1
+    assert client.post("/api/auth/logout").status_code==200
+    register(client,"another-study-pack@example.com")
+    assert client.get(f"/api/planner/tasks/{task['id']}/study-pack").status_code==404
+    assert client.post(f"/api/planner/tasks/{task['id']}/practice-test",json={"answers":{}}).status_code==404
