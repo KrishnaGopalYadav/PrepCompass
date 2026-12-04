@@ -46,7 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
-from app.notifications import ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification
+from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number)
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -2054,6 +2054,16 @@ def current_affairs_relevance_status(user=Depends(current_user)):
 
 
 
+class NotificationPhoneVerificationRequest(BaseModel):
+    phone_e164: str = Field(min_length=9,max_length=16)
+    consent_sms: bool
+    consent_whatsapp: bool = False
+
+
+class NotificationPhoneVerificationConfirm(BaseModel):
+    code: str = Field(min_length=6,max_length=6,pattern=r"^\\d{6}$")
+
+
 class NotificationPreferencesInput(BaseModel):
     channels: dict[str, bool] = Field(default_factory=dict)
     exam_ids: list[str] = Field(default_factory=list)
@@ -2064,6 +2074,34 @@ class NotificationPreferencesInput(BaseModel):
     quiet_end: str = "07:00"
     deadline_reminders: list[int] = Field(default_factory=lambda: [30, 14, 7, 3, 1])
     paused: bool = False
+
+
+@app.get("/api/notifications/contact")
+def notification_contact(user=Depends(current_user)):
+    return get_notification_contact(DATABASE_PATH,user["id"])
+
+
+@app.post("/api/notifications/contact/request-verification")
+def notification_contact_request(payload: NotificationPhoneVerificationRequest,
+                                  user=Depends(current_user)):
+    try:
+        return request_phone_verification(DATABASE_PATH,user["id"],payload.phone_e164,
+                                          payload.consent_sms,payload.consent_whatsapp)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
+
+
+@app.post("/api/notifications/contact/verify")
+def notification_contact_verify(payload: NotificationPhoneVerificationConfirm,
+                                user=Depends(current_user)):
+    try:
+        return verify_phone_number(DATABASE_PATH,user["id"],payload.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
 
 
 @app.get("/api/notifications/preferences")
