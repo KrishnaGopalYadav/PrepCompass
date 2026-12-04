@@ -158,3 +158,36 @@ def test_daily_and_monthly_reports_are_scheduled_and_deduplicated(tmp_path):
     items=list_notifications(path,1)
     assert len(items) == 2
     assert {item["title"] for item in items} == {"Your daily preparation summary","Your monthly preparation report"}
+
+
+def test_phone_verification_enables_only_consented_messaging_channels(tmp_path,monkeypatch):
+    import re
+    from app.notifications import request_phone_verification,verify_phone_number,get_notification_contact
+    monkeypatch.setenv("NOTIFICATION_OTP_SECRET","test-secret-that-is-at-least-32-characters-long")
+    sent=[]
+    monkeypatch.setattr("app.notifications._send_sms",lambda phone,body:sent.append((phone,body)))
+    path=setup_db(tmp_path)
+    result=request_phone_verification(path,1,"+919876543210",True,True)
+    assert result["status"] == "sent"
+    assert sent[0][0] == "+919876543210"
+    code=re.search(r"code is (\\d{6})",sent[0][1]).group(1)
+    contact=verify_phone_number(path,1,code)
+    assert contact["phone_verified_at"]
+    assert contact["consent_sms"] and contact["consent_whatsapp"]
+    saved=save_preferences(path,1,{"channels":{"sms":True,"whatsapp":True}})
+    assert saved["channels"]["sms"] and saved["channels"]["whatsapp"]
+    assert get_notification_contact(path,1)["phone_e164"] == "+919876543210"
+
+
+def test_phone_verification_rejects_bad_code_and_persists_attempt(tmp_path,monkeypatch):
+    from app.notifications import request_phone_verification,verify_phone_number
+    import pytest
+    monkeypatch.setenv("NOTIFICATION_OTP_SECRET","test-secret-that-is-at-least-32-characters-long")
+    monkeypatch.setattr("app.notifications._send_sms",lambda *_:None)
+    path=setup_db(tmp_path)
+    request_phone_verification(path,1,"+919876543210",True,False)
+    with pytest.raises(ValueError,match="Incorrect"):
+        verify_phone_number(path,1,"000000")
+    with db.connect(path) as conn:
+        attempts=conn.execute("SELECT verification_attempts FROM notification_contacts WHERE user_id=1").fetchone()[0]
+    assert attempts == 1
