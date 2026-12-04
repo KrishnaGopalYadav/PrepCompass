@@ -31,9 +31,11 @@
 
 1. Copy `backend/.env.example` to `backend/.env` if it does not already exist.
 2. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` to a test/transactional SMTP account.
-3. Restart the API and worker with `docker compose up -d --build api current-affairs-worker`.
-4. In PrepCompass open **Settings → Notifications & reminders**, enable email, select target exams and reminder offsets, then save.
-5. Open **Notification inbox** to see in-app events. The delivery worker records successful sends and failures in `notification_deliveries`.
+3. Set `NOTIFICATION_OTP_SECRET` for phone verification. Configure Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`) for OTP and SMS. Configure Meta WhatsApp Cloud API credentials and an approved template for WhatsApp.
+4. For browser push, generate a VAPID key pair and configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`.
+5. Restart the API, frontend and worker with `docker compose up -d --build api frontend current-affairs-worker`.
+6. In PrepCompass open **Settings → Notifications & reminders**, verify your phone before opting into SMS/WhatsApp, enable browser push on each browser, select target exams and reminder offsets, then save.
+7. Open **Notification inbox** to see in-app events and per-channel delivery status. The delivery worker records successful sends and failures in `notification_deliveries`.
 
 Do not commit real credentials. Use a dedicated SMTP test mailbox until delivery and unsubscribe/consent policies are reviewed for production.
 
