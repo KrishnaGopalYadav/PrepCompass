@@ -45,7 +45,7 @@ export default function PlannerPage() {
         const next: TargetState = {};
         exams.forEach(exam => {
           const existing = setup.exam_targets.find(t => t.exam_id === exam.exam_id);
-          next[exam.exam_id] = { selected: !!existing, year: existing?.attempt_year ?? 2028, priority: existing?.priority ?? 1 };
+          next[exam.exam_id] = { selected: !!existing, year: existing?.attempt_year >= currentYear && existing.attempt_year <= currentYear + 5 ? existing.attempt_year : currentYear + 2, priority: existing?.priority ?? 1 };
         });
         setTargets(next);
         if (setup.profile) {
