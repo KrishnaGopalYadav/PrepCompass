@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
-import { getCurrentUser, getSyllabusPyqCoverage, SyllabusPyqCoverageReport, User } from "@/lib/api";
+import { getCurrentUser, getSyllabusPyqCoverage, reclassifyPendingPyqQuestions, SyllabusPyqCoverageReport, User } from "@/lib/api";
 
 const exams = [
   ["upsc_cse","UPSC CSE"],["upsc_ifos","UPSC IFoS"],
@@ -19,6 +19,8 @@ export default function PyqCoveragePage() {
   const [report,setReport] = useState<SyllabusPyqCoverageReport|null>(null);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState("");
+  const [actionNotice,setActionNotice] = useState("");
+  const [backfillBusy,setBackfillBusy] = useState(false);
 
   useEffect(() => {
     getCurrentUser().then(setUser).catch(() => router.replace("/login"));
@@ -34,6 +36,17 @@ export default function PyqCoveragePage() {
       .finally(() => { if(active) setLoading(false); });
     return () => { active = false; };
   },[user,exam,cycle,stage]);
+
+  async function backfillMappings() {
+    setBackfillBusy(true); setError(""); setActionNotice("");
+    try {
+      const result = await reclassifyPendingPyqQuestions(exam,undefined,500);
+      setActionNotice(`Refreshed ${result.processed} pending extracted questions: ${result.mapped} mapped and ${result.unmapped} still unclassified. ${result.notice}`);
+      const next = await getSyllabusPyqCoverage(exam,cycle ? Number(cycle) : undefined,stage || undefined);
+      setReport(next);
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not refresh pending PYQ mappings"); }
+    finally { setBackfillBusy(false); }
+  }
 
   if(!user) return <main className="auth-loading">Loading syllabus coverage…</main>;
 
@@ -52,12 +65,17 @@ export default function PyqCoveragePage() {
         <h1>Syllabus and PYQ coverage</h1>
         <p>See which taxonomy-linked syllabus topics have stored PYQs, where questions remain unmapped, and which paper documents still lack an answer-key record.</p>
       </div>
-      <button className="pc-secondary" onClick={() => {
-        setLoading(true); setError("");
-        getSyllabusPyqCoverage(exam,cycle ? Number(cycle) : undefined,stage || undefined)
-          .then(setReport).catch(e => setError(e instanceof Error ? e.message : "Refresh failed"))
-          .finally(() => setLoading(false));
-      }}>Refresh coverage</button>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        <button className="pc-secondary" disabled={loading || backfillBusy} onClick={() => {
+          setLoading(true); setError(""); setActionNotice("");
+          getSyllabusPyqCoverage(exam,cycle ? Number(cycle) : undefined,stage || undefined)
+            .then(setReport).catch(e => setError(e instanceof Error ? e.message : "Refresh failed"))
+            .finally(() => setLoading(false));
+        }}>Refresh coverage</button>
+        <button className="pc-primary" disabled={loading || backfillBusy} onClick={backfillMappings}>
+          {backfillBusy ? "Reclassifying…" : "Reclassify pending PYQs"}
+        </button>
+      </div>
     </div>
 
     <section className="pc-panel" style={{marginBottom:16}}>
@@ -85,6 +103,7 @@ export default function PyqCoveragePage() {
     </section>
 
     {error && <div className="pc-alert">{error}</div>}
+    {actionNotice && <div className="pc-alert" style={{marginTop:8}}>{actionNotice}</div>}
     {loading && <div className="pc-panel">Calculating topic and question coverage…</div>}
     {!loading && report && <>
       <section className="pc-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",marginBottom:16}}>

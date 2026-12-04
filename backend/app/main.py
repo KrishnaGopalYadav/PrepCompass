@@ -35,7 +35,7 @@ from app.stage2_engine import (
     ensure_stage2_schema, coverage_report, source_check_record, create_document,
     add_question, create_mock,
 )
-from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, subject_for_topic, MAX_PDF_BYTES, STORAGE_ROOT)
+from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, classify_question, subject_for_topic, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
 from app.semantic_rag import index_semantic_embeddings, semantic_status
 from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
@@ -1518,6 +1518,68 @@ def syllabus_pyq_coverage(exam_id: Optional[str] = None, cycle_year: Optional[in
         "topics": items,
         "nodes_without_taxonomy_link": not_linked,
         "notice": "Coverage is computed from records currently stored in PrepCompass. No mapped question means no matching question is currently recorded; it does not prove that no official PYQ exists. Extracted and suggested mappings are not approved until reviewed.",
+    }
+
+
+
+@app.post("/api/resources/questions/reclassify")
+def reclassify_pending_extracted_questions(
+    exam_id: Optional[str] = None, document_id: Optional[int] = None,
+    limit: int = 200, user=Depends(current_user),
+):
+    """Backfill improved classifier context onto pending machine-extracted questions only."""
+    valid_exams = {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+    if exam_id and exam_id not in valid_exams:
+        raise HTTPException(status_code=422, detail="Invalid examination")
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    clauses = [
+        "q.review_source='pdf_extraction'",
+        "q.review_status='pending_review'",
+        "COALESCE(q.classification_status,'')!='user_confirmed'",
+        "(d.created_by_user_id IS NULL OR d.created_by_user_id=?)",
+    ]
+    values = [user["id"]]
+    if exam_id:
+        clauses.append("d.exam_id=?"); values.append(exam_id)
+    if document_id:
+        clauses.append("d.id=?"); values.append(document_id)
+    with db_connection() as connection:
+        rows = connection.execute(
+            """SELECT q.id,q.question_text,d.exam_id,d.cycle_year,d.stage,d.paper_code
+               FROM pyq_questions q JOIN resource_documents d ON d.id=q.document_id
+               WHERE """ + " AND ".join(clauses) + " ORDER BY q.id LIMIT ?",
+            values + [limit],
+        ).fetchall()
+        processed = mapped = unmapped = 0
+        for row in rows:
+            result = classify_question(
+                row["question_text"], exam_id=row["exam_id"], cycle_year=row["cycle_year"],
+                stage=row["stage"], paper_code=row["paper_code"],
+            )
+            topic_ids = result["topic_ids"]
+            status = "auto_suggested" if topic_ids else "unclassified"
+            context = {
+                "exam_id": result["exam_id"], "cycle_year": result["cycle_year"],
+                "stage": result["stage"], "paper_code": result["paper_code"],
+                "mapping_status": result["mapping_status"],
+                "context_dimensions": result["context_dimensions"],
+                "review_required": True,
+            }
+            connection.execute(
+                """UPDATE pyq_questions SET topic_ids_json=?,tagging_status=?,subject=?,
+                   classification_confidence=?,classification_status=?,classification_context_json=?
+                   WHERE id=? AND review_status='pending_review' AND classification_status!='user_confirmed'""",
+                (_json.dumps(topic_ids), "suggested" if topic_ids else "untagged",
+                 result["subject"], result["confidence"], status, _json.dumps(context), row["id"]),
+            )
+            processed += 1
+            mapped += bool(topic_ids)
+            unmapped += not bool(topic_ids)
+    return {
+        "processed": processed, "mapped": mapped, "unmapped": unmapped,
+        "exam_id": exam_id, "document_id": document_id, "limit": limit,
+        "notice": "Only pending PDF-extracted questions were refreshed. Approved, rejected and user-confirmed mappings were not changed; every refreshed question remains pending human review.",
     }
 
 

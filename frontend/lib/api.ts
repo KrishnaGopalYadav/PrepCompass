@@ -277,3 +277,14 @@ export const getSyllabusPyqCoverage = (examId?:string,cycleYear?:number,stage?:s
   const query = params.toString();
   return request<SyllabusPyqCoverageReport>("/api/syllabus/pyq-coverage"+(query?"?"+query:""));
 };
+
+
+export const reclassifyPendingPyqQuestions = (examId?:string,documentId?:number,limit=200) => {
+  const params = new URLSearchParams();
+  if(examId) params.set("exam_id",examId);
+  if(documentId) params.set("document_id",String(documentId));
+  params.set("limit",String(limit));
+  return request<{processed:number;mapped:number;unmapped:number;exam_id:string|null;document_id:number|null;limit:number;notice:string}>(
+    "/api/resources/questions/reclassify?"+params.toString(),{method:"POST"}
+  );
+};
