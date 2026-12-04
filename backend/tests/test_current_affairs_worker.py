@@ -4,7 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.current_affairs_worker import archive_window, run_archive_poll, run_relevance_refresh
+from app.current_affairs_worker import (archive_window, run_archive_poll, run_relevance_refresh,
+                                        run_pending_pyq_classification)
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -179,3 +180,40 @@ def test_scheduled_pyq_discovery_infers_paper_metadata_without_approving_candida
     assert row["inferred_paper_code"] == "GS-I"
     assert row["metadata_status"] == "suggested"
     assert row["review_status"] == "pending_mapping"
+
+
+
+def test_background_worker_classifies_pending_pyqs_without_candidate_action(tmp_path):
+    import asyncio
+    import sqlite3
+
+    path = str(tmp_path / "auto-classify.db")
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE users(id INTEGER PRIMARY KEY);
+            INSERT INTO users(id) VALUES(1),(2);
+            CREATE TABLE resource_documents(
+                id INTEGER PRIMARY KEY, created_by_user_id INTEGER
+            );
+            INSERT INTO resource_documents(id,created_by_user_id) VALUES(10,1),(11,NULL);
+            CREATE TABLE pyq_questions(
+                id INTEGER PRIMARY KEY, document_id INTEGER, review_source TEXT,
+                review_status TEXT, classification_status TEXT
+            );
+            INSERT INTO pyq_questions VALUES
+                (1,10,'pdf_extraction','pending_review','unclassified'),
+                (2,11,'pdf_extraction','pending_review','unclassified');
+        """)
+
+    calls = []
+    async def fake_classifier(database_path, document_id, user_id, limit=100):
+        calls.append((document_id, user_id, limit))
+        return {"processed": 1, "ai_classified": 1, "provider_failures": []}
+
+    result = run_pending_pyq_classification(path, classifier=fake_classifier)
+    assert result["documents_processed"] == 3
+    assert result["questions_processed"] == 3
+    assert result["questions_classified"] == 3
+    assert len(calls) == 3
+    assert (10, 1, 100) in calls
+    assert (11, 1, 100) in calls and (11, 2, 100) in calls
