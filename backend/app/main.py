@@ -2110,8 +2110,7 @@ def notification_push_subscribe(payload: NotificationPushSubscriptionInput,
 @app.post("/api/notifications/push/unsubscribe")
 def notification_push_unsubscribe(payload: NotificationPushUnsubscribeInput,
                                    user=Depends(current_user)):
-    if not remove_push_subscription(DATABASE_PATH,user["id"],payload.endpoint):
-        raise HTTPException(status_code=404,detail="Push subscription not found")
+    remove_push_subscription(DATABASE_PATH,user["id"],payload.endpoint)
     return {"status":"unsubscribed"}
 
 
