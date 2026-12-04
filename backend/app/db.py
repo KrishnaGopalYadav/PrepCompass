@@ -119,4 +119,7 @@ def connect(database_path=None,timeout=15,**kwargs):
     url=target if target.startswith(("postgres://","postgresql://")) else (os.getenv("DATABASE_URL","").strip() if not target else "")
     if url.startswith(("postgres://","postgresql://")): return PgConnection(url,timeout)
     path=target or os.getenv("DATABASE_PATH","data/prepcompass.db")
-    return _sqlite3.connect(path,timeout=timeout,**kwargs)
+    row_factory=kwargs.pop("row_factory",Row)
+    connection=_sqlite3.connect(path,timeout=timeout,**kwargs)
+    connection.row_factory=row_factory
+    return connection
