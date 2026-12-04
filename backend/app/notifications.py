@@ -454,7 +454,7 @@ def _generate_weekly_coach_summary(input_data):
 
 
 def run_weekly_progress_notifications(database_path=DATABASE, now=None):
-    """Create a deterministic weekly progress snapshot after the week has ended."""
+    """Create a progress snapshot with optional free/local AI coaching after week end."""
     local_now = now or datetime.now(timezone(timedelta(hours=5, minutes=30)))
     if local_now.tzinfo is None:
         local_now = local_now.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
@@ -502,6 +502,8 @@ def run_weekly_progress_notifications(database_path=DATABASE, now=None):
                 f"Top subjects: {subject_summary}.")
         if coach:
             body += " AI study coach: " + (coach["summary"] or "Review your performance dashboard.")
+            if coach["weak_topics"]:
+                body += " Topics to revisit: " + "; ".join(coach["weak_topics"])
             if coach["next_week_actions"]:
                 body += " Next-week priorities: " + "; ".join(coach["next_week_actions"])
         else:
