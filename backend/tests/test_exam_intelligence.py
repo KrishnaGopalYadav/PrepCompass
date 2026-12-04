@@ -179,3 +179,31 @@ def test_approved_syllabus_change_flags_existing_syllabus_source_for_review(tmp_
     with sqlite3.connect(path) as db:
         status = db.execute("SELECT verification_status FROM syllabus_sources WHERE source_id='cse-2026'").fetchone()[0]
     assert status=="update_detected_needs_review"
+
+
+def test_official_notification_pdf_text_is_used_for_deadline_extraction(tmp_path):
+    path = setup_db(tmp_path)
+    page = """<html><body><h1>UPSC Examination Notifications</h1>
+    <p>Official notification document attached.</p>
+    <a href="https://upsc.gov.in/files/cse-notification-2027.pdf">Civil Services Examination 2027 Notification PDF</a>
+    </body></html>"""
+    pdf_text = "Civil Services Examination 2027 application closing date 22/12/2026 and preliminary examination date 23/05/2027."
+    event = {
+        "exam_id":"upsc_cse","event_type":"application_deadline",
+        "title":"Civil Services Examination 2027 application deadline",
+        "notice_url":"https://upsc.gov.in/files/cse-notification-2027.pdf",
+        "application_deadline":"2026-12-22","exam_date":"2027-05-23",
+        "confidence":0.97,
+        "evidence_excerpt":pdf_text,
+    }
+    result = run_exam_source_check(
+        path,"upsc-examination-notifications",
+        fetcher=lambda *_args:{"html":page,"status":200},
+        pdf_fetcher=lambda _url:pdf_text,
+        extractor=lambda *_args:[event],
+    )
+    assert result["proposed_notices"]==1
+    notice=list_exam_notices(path)[0]
+    assert notice["application_deadline"]=="2026-12-22"
+    assert notice["exam_date"]=="2027-05-23"
+    assert notice["notice_url"]==event["notice_url"]
