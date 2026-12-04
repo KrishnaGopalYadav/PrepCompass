@@ -126,6 +126,11 @@ def test_attempt_target_supports_five_year_lookahead_and_rejects_six(tmp_path, m
     assert accepted.status_code == 200
     saved = client.get("/api/planner/setup").json()
     assert saved["exam_targets"][0]["attempt_year"] == date.today().year + 5
+    roadmap = client.get("/api/planner/roadmap")
+    assert roadmap.status_code == 200
+    assert roadmap.json()["configured"] is True
+    assert len(roadmap.json()["roadmaps"][0]["years"]) == 6
+    assert roadmap.json()["roadmaps"][0]["target_attempt_year"] == date.today().year + 5
 
     payload["exam_targets"][0]["attempt_year"] = date.today().year + 6
     rejected = client.post("/api/planner/setup", json=payload)
