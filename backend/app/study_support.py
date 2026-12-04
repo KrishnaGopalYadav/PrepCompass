@@ -166,3 +166,38 @@ def score_practice_test(questions: list[dict], answers: dict[str, int]) -> dict:
                         "explanation": question["explanation"]})
     return {"total": len(questions), "correct": correct, "incorrect": len(questions)-correct,
             "percentage": round(correct/len(questions)*100, 1), "results": results}
+
+
+def ensure_study_support_schema(database_path: str) -> None:
+    from app import db as sqlite3
+    with sqlite3.connect(database_path) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS study_pack_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            task_id INTEGER NOT NULL REFERENCES plan_tasks(id) ON DELETE CASCADE,
+            score INTEGER NOT NULL,
+            total INTEGER NOT NULL,
+            percentage REAL NOT NULL,
+            answers_json TEXT NOT NULL,
+            results_json TEXT NOT NULL,
+            submitted_at TEXT NOT NULL
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_study_pack_attempts_user_task ON study_pack_attempts(user_id,task_id,submitted_at)")
+        db.commit()
+
+
+def save_test_attempt(database_path: str, user_id: int, task_id: int, score: dict,
+                      answers: dict[str, int]) -> dict:
+    import json
+    from datetime import datetime, timezone
+    from app import db as sqlite3
+    with sqlite3.connect(database_path) as db:
+        cursor = db.execute("""INSERT INTO study_pack_attempts
+            (user_id,task_id,score,total,percentage,answers_json,results_json,submitted_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (user_id, task_id, score["correct"], score["total"], score["percentage"],
+             json.dumps(answers), json.dumps(score["results"]),
+             datetime.now(timezone.utc).isoformat()))
+        attempt_id = cursor.lastrowid
+        db.commit()
+    return {"attempt_id": attempt_id, **score}
