@@ -410,3 +410,33 @@ export const getNotifications = (limit=50,unreadOnly=false) =>
   }).toString());
 export const markNotificationRead = (id:number) =>
   request<{status:string;id:number}>(`/api/notifications/${id}/read`,{method:"POST"});
+
+
+export type BaseMaterialSource = {
+  id: string; title: string; type: string; url: string; authority: string;
+  frequency: string; scope: string; notes: string;
+};
+export type BaseMaterialTopic = {
+  topic_id: string; domain_id: string; domain: string; title: string;
+  exam_ids: string[]; material_status: string; scope_note: string;
+  learning_objectives: string[];
+  study_sequence: {step:number;title:string;guidance:string;source_ids:string[];resources:BaseMaterialSource[]}[];
+  checklist: string[];
+  practice_plan: {prelims:string;mains:string;revision:string};
+  resource_ids: string[]; resources: BaseMaterialSource[];
+};
+export type BaseMaterialCatalog = {
+  status: string; counts: {domains:number;topics:number;sources:number};
+  domains: {id:string;name:string;topic_count:number;exam_ids:string[]}[];
+  items: BaseMaterialTopic[]; count:number; notice:string;
+};
+export const getBaseMaterialCatalog = (examId?:string, domainId?:string, query?:string) => {
+  const params = new URLSearchParams();
+  if (examId) params.set("exam_id",examId);
+  if (domainId) params.set("domain_id",domainId);
+  if (query) params.set("q",query);
+  return request<BaseMaterialCatalog>("/api/materials/catalog?"+params.toString());
+};
+export const getBaseMaterialCoverage = () => request<any>("/api/materials/coverage");
+export const autoClassifyPyqQuestions = (documentId:number) =>
+  request<any>(`/api/resources/questions/auto-classify?document_id=${documentId}`,{method:"POST"});

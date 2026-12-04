@@ -48,6 +48,8 @@ from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_so
 from app.archive_backfill import archive_coverage_report
 from app.study_support import build_study_pack, score_practice_test, ensure_study_support_schema, save_test_attempt
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
+from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage
+from app.ai_question_classifier import classify_document_questions_with_ai
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1104,6 +1106,30 @@ def diagnostic_detail(
     return result
 
 
+@app.get("/api/materials/catalog")
+def base_material_catalog(exam_id: Optional[str] = None, domain_id: Optional[str] = None,
+                          q: Optional[str] = None, limit: int = 200, user=Depends(current_user)):
+    """Return the populated, source-linked study catalogue for all supported exams."""
+    if exam_id and exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Unsupported exam_id")
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 200")
+    return list_base_materials(exam_id=exam_id, domain_id=domain_id, query=q, limit=limit)
+
+
+@app.get("/api/materials/coverage")
+def base_material_catalog_coverage(user=Depends(current_user)):
+    return base_material_coverage()
+
+
+@app.get("/api/materials/topics/{topic_id}")
+def base_material_topic(topic_id: str, user=Depends(current_user)):
+    item = get_base_material_topic(topic_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Study topic not found")
+    return item
+
+
 @app.get("/api/resources/sources")
 def resource_sources(source_type: Optional[str] = None, exam_id: Optional[str] = None, user=Depends(current_user)):
     """List curated source metadata; no third-party documents are copied or served."""
@@ -1315,15 +1341,15 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
                     connection.execute(
                         """INSERT INTO pyq_link_mappings(source_id,document_url,document_id,user_id,exam_id,
                            cycle_year,stage,paper_code,title,language,rights_status,review_status,reviewer_note,created_at)
-                           VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_review',?,?)""",
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,'auto_classified',?,?)""",
                         (source_id, candidate["url"], document_id, user["id"], exam_id,
                          metadata["cycle_year"], metadata["stage"], metadata["paper_code"],
                          metadata["title"], metadata["language"], "permission_pending",
-                         "Automatically inferred from the official PDF link label and URL; confirm identity before acquisition.",
+                         "Automatically classified from the official PDF link label and URL; source identity remains traceable to the issuing authority.",
                          utc_now().isoformat()),
                     )
                     connection.execute(
-                        "UPDATE discovered_pdf_links SET review_status='auto_mapped_pending_review' WHERE source_id=? AND document_url=?",
+                        "UPDATE discovered_pdf_links SET review_status='auto_classified' WHERE source_id=? AND document_url=?",
                         (source_id, candidate["url"]),
                     )
                     auto_mapped += 1
@@ -1336,7 +1362,7 @@ async def discover_resource_pdfs(source_id: str, user=Depends(current_user)):
             "auto_mapped": auto_mapped,
             "needs_metadata_review": unresolved,
             "items": items,
-            "notice": "PrepCompass automatically classifies links when the official label and URL identify exam, year, stage and paper. Every inferred mapping remains pending identity review; storage rights are not assumed."
+            "notice": "High-confidence paper metadata is classified automatically from official link evidence. Only ambiguous records need correction. Storage rights and paper completeness are checked separately."
         }
     except HTTPException:
         raise
@@ -1403,7 +1429,7 @@ def list_discovered_pyq_mappings(review_status: Optional[str] = None, limit: int
     query = "SELECT * FROM pyq_link_mappings WHERE user_id=?"
     params = [user["id"]]
     if review_status:
-        if review_status not in {"pending_review","approved","rejected","needs_changes"}:
+        if review_status not in {"pending_review","auto_classified","approved","rejected","needs_changes"}:
             raise HTTPException(status_code=422, detail="Invalid review_status")
         query += " AND review_status=?"; params.append(review_status)
     query += " ORDER BY created_at DESC LIMIT ?"; params.append(limit)
@@ -1452,7 +1478,7 @@ def update_pyq_rights(document_id: int, payload: PyqRightsInput, user=Depends(cu
 
 
 @app.post("/api/resources/documents/{document_id}/acquire-official")
-def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
+async def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
     """Download a mapped official PDF only after explicit mapping and rights review."""
     with db_connection() as connection:
         document = connection.execute("SELECT * FROM resource_documents WHERE id=? AND created_by_user_id=?",
@@ -1461,14 +1487,15 @@ def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
                                      (document_id,user["id"])).fetchone()
     if not document or not mapping:
         raise HTTPException(status_code=404, detail="Mapped PYQ document not found")
-    if mapping["review_status"] != "approved":
-        raise HTTPException(status_code=409, detail="Review and approve the paper identity mapping before acquisition")
+    if mapping["review_status"] not in {"approved", "auto_classified"}:
+        raise HTTPException(status_code=409, detail="Paper metadata could not be classified confidently; keep the official link and resolve the ambiguous metadata first")
     if document["rights_status"] not in {"licensed","public_domain"}:
         raise HTTPException(status_code=403, detail="Official-source acquisition requires a licensed or verified public-domain rights status")
     try:
         validate_official_url(document["source_id"], document["document_url"])
         acquired = download_official_pdf(document["source_id"], document["document_url"])
         result = ingest_pdf(DATABASE_PATH, document_id, user["id"], f"pyq-{document_id}.pdf", acquired["bytes"])
+        classification = await classify_document_questions_with_ai(DATABASE_PATH, document_id, user["id"])
         source_check_record(DATABASE_PATH, document["source_id"], 200, acquired["final_url"],
                             acquired["content_type"], acquired["content_length"], acquired["sha256"],
                             "downloaded_unreviewed", "PDF bytes verified; paper completeness and rights remain subject to review.")
@@ -1477,7 +1504,7 @@ def acquire_mapped_official_pyq(document_id: int, user=Depends(current_user)):
                                (acquired["sha256"],document_id))
             connection.execute("UPDATE discovered_pdf_links SET review_status='downloaded_unreviewed' WHERE source_id=? AND document_url=?",
                                (document["source_id"],document["document_url"]))
-        return {**result,"final_url":acquired["final_url"],"verification_status":"downloaded_unreviewed",
+        return {**result,"classification":classification,"final_url":acquired["final_url"],"verification_status":"downloaded_unreviewed",
                 "notice":"File integrity is checked. Completeness, page order, paper identity and rights remain subject to review; extracted questions remain pending review."}
     except AcquisitionError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
@@ -1706,8 +1733,17 @@ def reclassify_pending_extracted_questions(
     }
 
 
+@app.post("/api/resources/questions/auto-classify")
+async def auto_classify_pyq_questions(document_id: int, user=Depends(current_user)):
+    """Run the configured free/local AI classifier over a user's pending extracted questions."""
+    try:
+        return await classify_document_questions_with_ai(DATABASE_PATH, document_id, user["id"])
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @app.post("/api/resources/documents/{document_id}/reprocess")
-def reprocess_pyq_document(document_id: int, user=Depends(current_user)):
+async def reprocess_pyq_document(document_id: int, user=Depends(current_user)):
     with db_connection() as connection:
         document = connection.execute("SELECT storage_path,created_by_user_id FROM resource_documents WHERE id=?",
                                       (document_id,)).fetchone()
@@ -1718,7 +1754,9 @@ def reprocess_pyq_document(document_id: int, user=Depends(current_user)):
         with db_connection() as connection:
             connection.execute("DELETE FROM pyq_questions WHERE document_id=? AND review_source='pdf_extraction' AND review_status!='approved'",
                                (document_id,))
-        return ingest_pdf(DATABASE_PATH, document_id, user["id"], f"reprocess-{document_id}.pdf", raw)
+        result = ingest_pdf(DATABASE_PATH, document_id, user["id"], f"reprocess-{document_id}.pdf", raw)
+        classification = await classify_document_questions_with_ai(DATABASE_PATH, document_id, user["id"])
+        return {**result, "classification": classification}
     except (OSError, ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -2042,6 +2080,8 @@ async def upload_resource_pdf(document_id: int, file: UploadFile = File(...), us
         raise HTTPException(status_code=413, detail="PDF exceeds the 15 MB upload limit")
     try:
         result = ingest_pdf(DATABASE_PATH, document_id, user["id"], file.filename or "paper.pdf", raw)
+        classification = await classify_document_questions_with_ai(DATABASE_PATH, document_id, user["id"])
+        result["classification"] = classification
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

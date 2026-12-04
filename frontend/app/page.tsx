@@ -16,6 +16,7 @@ const modules=[
   {icon:CalendarDays,title:"Exam planner",description:"Set exam targets, attempt years and study availability",href:"/planner",group:"PLAN"},
   {icon:Target,title:"Daily study plan",description:"Generate and complete your rolling study schedule",href:"/planner/daily",group:"PLAN"},
   {icon:BookOpen,title:"Syllabus library",description:"Explore source-linked stage and paper outlines",href:"/syllabus",group:"LEARN"},
+  {icon:BookOpen,title:"Study materials",description:"148 topic-wise learning paths linked to official resources",href:"/study-materials",group:"LEARN"},
   {icon:FileText,title:"Official PYQ library",description:"Discover papers and automatically classify metadata",href:"/pyq-library",group:"PRACTISE"},
   {icon:ClipboardCheck,title:"Question review",description:"Review extracted questions and their suggested topics",href:"/pyq-review",group:"PRACTISE"},
   {icon:GraduationCap,title:"Mock assessments",description:"Build and attempt tests from approved question records",href:"/assessments",group:"PRACTISE"},

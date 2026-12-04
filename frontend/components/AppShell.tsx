@@ -56,6 +56,7 @@ const preparationLinks: NavigationItem[] = [
   { href: "/planner/roadmap", label: "Five-year roadmap", icon: CalendarDays },
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
+  { href: "/study-materials", label: "Study materials", icon: BookOpen },
   { href: "/resources", label: "PYQ documents", icon: FileText },
   { href: "/pyq-library", label: "Official PYQ pipeline", icon: FileText },
   { href: "/pyq-coverage", label: "Syllabus & PYQ coverage", icon: BarChart3 },

@@ -145,12 +145,14 @@ export default function SettingsPage() {
   }
 
   function toggleExam(id: string) {
+    if (!prefs) return;
     const selected = new Set(prefs.exam_ids);
     if (selected.has(id)) selected.delete(id); else selected.add(id);
     update("exam_ids", Array.from(selected));
   }
 
   function toggleReminder(day: number) {
+    if (!prefs) return;
     const selected = new Set(prefs.deadline_reminders);
     if (selected.has(day)) selected.delete(day); else selected.add(day);
     update("deadline_reminders", Array.from(selected).sort((a,b) => b-a));

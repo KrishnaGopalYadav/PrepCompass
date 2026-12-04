@@ -138,13 +138,11 @@ def test_discovery_automatically_maps_clear_exam_year_stage_and_paper_metadata(t
     assert all(item["cycle_year"] == 2025 for item in mappings)
     assert all(item["stage"] == "preliminary" for item in mappings)
     assert all(item["paper_code"] == "GS-I" for item in mappings)
-    assert all(item["review_status"] == "pending_review" for item in mappings)
+    assert all(item["review_status"] == "auto_classified" for item in mappings)
     assert all(item["rights_status"] == "permission_pending" for item in mappings)
 
     document_id = mappings[0]["document_id"]
-    approved = client.patch(f"/api/resources/documents/{document_id}/mapping-review",
-                            json={"decision":"approve","reviewer_note":"Checked official paper label."})
-    assert approved.status_code == 200
+    # Metadata is already auto-classified; the user only confirms storage rights if they attach a copy.
     rights = client.patch(f"/api/resources/documents/{document_id}/rights", json={
         "rights_status":"user_provided","rights_confirmed":True,
         "reviewer_note":"I will upload a copy I am permitted to use."

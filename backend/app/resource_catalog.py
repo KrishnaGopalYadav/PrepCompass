@@ -5,6 +5,8 @@ mirror copyrighted books, coaching PDFs, or complete third-party question banks.
 """
 from app import db as sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
+import json
 
 SOURCES = [
     ("upsc-pyq-current", "UPSC Previous Question Papers", "exam_authority", "https://www.upsc.gov.in/exam-documents/question-papers/", "https://www.upsc.gov.in/exam-documents/question-papers/", "official", "daily", "CSE, IFoS and other UPSC exams", "Question-paper landing page; discover year/exam/paper links from the official portal."),
@@ -42,6 +44,32 @@ SOURCES = [
     ("parliament", "Digital Sansad", "parliament", "https://sansad.in/", "https://sansad.in/", "official", "weekly", "Polity, governance, legislation", "Questions, debates, committee reports and parliamentary documents."),
     ("gsi-geoscience", "Geological Survey of India — Geoscience Publications and Data", "government_research", "https://gsi.gov.in/", "https://gsi.gov.in/publications/gsi-publications/", "official", "monthly", "IFoS Geology, mineral resources, Indian stratigraphy, palaeontology and geohazards", "Official GSI publications, geological maps, palaeontology resources and geoscience data; confirm document-level access and reuse terms."),
 ]
+
+
+# Keep the runtime source registry in sync with the larger base-material catalogue.
+def _extend_sources_from_base_material_catalog() -> None:
+    catalogue_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "base_material_catalog.json"
+    if not catalogue_path.exists():
+        return
+    try:
+        catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    existing = {row[0] for row in SOURCES}
+    for item in catalogue.get("sources", []):
+        source_id = item.get("id")
+        if not source_id or source_id in existing:
+            continue
+        url = item.get("url", "")
+        SOURCES.append((
+            source_id, item.get("title", source_id), item.get("type", "study_resource"),
+            url, url, item.get("authority", "official"), item.get("frequency", "monthly"),
+            item.get("scope", "General studies"), item.get("notes", "")
+        ))
+        existing.add(source_id)
+
+
+_extend_sources_from_base_material_catalog()
 
 PYQ_COLLECTIONS = [
     ("upsc-cse-prelims", "upsc_cse", "preliminary", "UPSC Civil Services Preliminary Examination — GS Paper I and CSAT", "https://www.upsc.gov.in/examinations/previous-question-papers", "https://www.upsc.gov.in/examinations/previous-question-papers/archives", "2026,2025,2024", "Current official listing observed CSE Prelims GS-I and GS-II papers for 2026, 2025 and 2024; dynamically verify each cycle before acquisition."),

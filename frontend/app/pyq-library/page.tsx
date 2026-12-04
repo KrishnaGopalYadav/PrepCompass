@@ -6,7 +6,7 @@ import { Check, Download, ExternalLink, FileSearch, RefreshCw, ShieldCheck, Uplo
 import AppShell from "@/components/AppShell";
 import {
   acquireMappedOfficialPyq, discoverOfficialPyqPdfs, getCurrentUser, getDiscoveredPyqMappings,
-  getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources, reviewDiscoveredPyqMapping,
+  getDiscoveredPyqPdfs, getPyqCoverageMatrix, getResourceSources,
   updatePyqRights, uploadResourcePdf, verifyPyqDocument, DiscoveredPyqLink, PyqLinkMapping,
   PyqCoverageMatrix, ResourceSource, User
 } from "@/lib/api";
@@ -56,15 +56,6 @@ export default function PyqLibraryPage() {
     finally { setBusy(false); }
   }
 
-  async function review(documentId:number, decision:"approve"|"reject") {
-    setBusy(true); setError(""); setNotice("");
-    try {
-      await reviewDiscoveredPyqMapping(documentId,decision,"Automatically inferred paper identity checked against the official listing.");
-      setNotice(decision === "approve" ? "Paper identity approved. Confirm the rights basis separately before acquiring a PDF." : "Paper mapping rejected.");
-      await refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : "Review failed"); }
-    finally { setBusy(false); }
-  }
 
   async function saveRights(documentId:number) {
     const rights = (document.getElementById(`rights-${documentId}`) as HTMLSelectElement).value as
@@ -96,7 +87,7 @@ export default function PyqLibraryPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await acquireMappedOfficialPyq(mapping.document_id);
-      setNotice(`PDF acquired and processed: ${result.page_count} pages, ${result.questions_extracted} question candidates. All extracted questions remain pending human review.`);
+      setNotice(`PDF acquired and processed: ${result.page_count} pages, ${result.questions_extracted} question candidates. Topic classification ran automatically; extraction quality and answer-key checks remain separate.`);
       await refresh();
     } catch(e) { setError(e instanceof Error ? e.message : "Acquisition failed"); }
     finally { setBusy(false); }
@@ -170,7 +161,7 @@ export default function PyqLibraryPage() {
             <div className="pc-stat-note">Identity: {m.review_status.replaceAll("_"," ")} · Rights: {m.rights_status.replaceAll("_"," ")}</div>
             <small style={{wordBreak:"break-all"}}>{m.document_url}</small>
           </div>
-          {m.review_status==="pending_review" && <div className="pc-form-actions"><button className="pc-secondary" disabled={busy} onClick={()=>review(m.document_id,"reject")}>Reject inference</button><button className="pc-primary" disabled={busy} onClick={()=>review(m.document_id,"approve")}><Check size={14}/> Confirm identity</button></div>}
+          {m.review_status==="pending_review" && <p className="pc-stat-note">This record did not reach the automatic metadata-confidence threshold. It remains a source candidate; PrepCompass will retry classification on a later source refresh. No manual topic tagging is required.</p>}{m.review_status==="auto_classified" && <span className="pc-count"><Check size={13}/> Metadata auto-classified</span>}
           {m.review_status==="approved" && m.rights_status==="permission_pending" && <details style={{minWidth:280}}>
             <summary className="pc-secondary">Confirm rights basis</summary>
             <div className="pc-panel" style={{marginTop:8,padding:12}}>
