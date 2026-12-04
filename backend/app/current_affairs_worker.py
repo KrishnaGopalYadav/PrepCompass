@@ -27,7 +27,8 @@ from app.resource_catalog import (ensure_resource_schema, list_sources as list_r
                                   record_discovered_pdf_links)
 from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
 from app.pyq_intelligence import infer_paper_metadata
-from app.source_acquisition import ensure_source_acquisition_schema, run_source_acquisition
+from app.source_acquisition import (ensure_source_acquisition_schema, run_source_acquisition,
+                                    classify_source_documents_with_ai)
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.stage2_engine import ensure_stage2_schema, create_document
 from app.document_pipeline import ensure_document_pipeline_schema
@@ -297,6 +298,18 @@ def run_official_source_acquisition(database_path: str = DATABASE,
     return result
 
 
+def run_source_ai_classification(database_path: str = DATABASE,
+                                  classifier: Callable | None = None) -> dict:
+    """Run the free/local AI fallback for source excerpts without a confident taxonomy match."""
+    classify = classifier or classify_source_documents_with_ai
+    try:
+        result = asyncio.run(classify(database_path))
+        return result
+    except Exception as exc:
+        return {"status":"failed","documents_processed":0,"documents_classified":0,
+                "provider_failures":1,"error":type(exc).__name__ + ": " + str(exc)[:240]}
+
+
 def run_pending_pyq_classification(database_path: str = DATABASE,
                                    classifier: Callable | None = None,
                                    document_limit: int = 100) -> dict:
@@ -564,6 +577,10 @@ def main():
     print(f"Automatic PYQ paper mapping: {pyq_mapping_result}", flush=True)
     source_result = run_official_source_acquisition(DATABASE)
     print(f"Official study-source acquisition: {source_result}", flush=True)
+    source_ai_result = run_source_ai_classification(DATABASE)
+    print(f"Automatic AI source classification: {source_ai_result}", flush=True)
+    knowledge_result = run_knowledge_refresh(DATABASE)
+    print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
     classification_result = run_pending_pyq_classification(DATABASE)
     print(f"Automatic PYQ classification: {classification_result}", flush=True)
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
@@ -619,6 +636,11 @@ def main():
         if now >= next_source_acquisition:
             source_result = run_official_source_acquisition(DATABASE)
             print(f"Official study-source acquisition: {source_result}", flush=True)
+            source_ai_result = run_source_ai_classification(DATABASE)
+            print(f"Automatic AI source classification: {source_ai_result}", flush=True)
+            if source_result.get("documents_indexable", 0) or source_ai_result.get("documents_classified", 0):
+                knowledge_result = run_knowledge_refresh(DATABASE)
+                print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
             next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
         if now >= next_auto_classification:
             classification_result = run_pending_pyq_classification(DATABASE)
