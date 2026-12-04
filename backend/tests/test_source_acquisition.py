@@ -103,7 +103,10 @@ def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_q
                  "Constitutional rights","India Code",
                  "The Constitution protects fundamental rights and constitutional remedies. "
                  "This official legal text explains equality, liberty, judicial review and "
-                 "the powers of Parliament in the constitutional framework.",
+                 "the powers of Parliament in the constitutional framework. It describes the relationship "
+                 "between the Union and states, the role of courts, the structure of legislatures, "
+                 "the protection of minorities, and the constitutional duties of public institutions "
+                 "in a democratic republic.",
                  '["upsc_cse"]',0,"metadata_only","link_only",f"hash-{document_id}","2026-12-04"))
 
     async def fake_generate_json(**kwargs):
