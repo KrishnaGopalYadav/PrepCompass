@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 import re
 from datetime import datetime, timezone, timedelta
@@ -14,6 +15,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
 import httpx
+from pypdf import PdfReader
 
 from app import db as sqlite3
 
@@ -220,9 +222,10 @@ def _valid_event(raw: dict, source: dict, snapshot_id: int, page_text: str) -> d
 
 
 def run_exam_source_check(database_path: str, source_key: str | None = None,
-                          fetcher=None, extractor=None) -> dict:
+                          fetcher=None, extractor=None, pdf_fetcher=None) -> dict:
     ensure_exam_intelligence_schema(database_path)
     sources = [s for s in SOURCES if not source_key or s["source_key"] == source_key]
+    fetch_pdf = pdf_fetcher or _fetch_linked_pdf_text
     checked = changed = proposed = failed = 0
     for source in sources:
         checked += 1
@@ -236,6 +239,22 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                 candidate = urlparse(urljoin(source["url"], link["href"]))
                 if candidate.scheme == "https" and candidate.hostname in ALLOWED_HOSTS:
                     links.append({"title": link["title"], "url": candidate.geturl()})
+            # Read a small number of official notification/syllabus PDFs in memory only.
+            # No document bytes are persisted or redistributed by this monitor.
+            pdf_evidence = []
+            pdf_candidates = [link for link in links
+                if link["url"].lower().split("?", 1)[0].endswith(".pdf")
+                and re.search(r"notification|advertisement|syllabus|corrigendum|calendar|examination|exam", 
+                              (link["title"] + " " + link["url"]), re.IGNORECASE)]
+            for link in pdf_candidates[:5]:
+                try:
+                    extracted = fetch_pdf(link["url"])
+                    if extracted:
+                        pdf_evidence.append(f"Official PDF: {link['title']} ({link['url']})\\n{extracted[:2500]}")
+                except Exception:
+                    continue
+            if pdf_evidence:
+                page_text = page_text[:7000] + "\\n" + "\\n".join(pdf_evidence)
             digest = hashlib.sha256((page_text + "\\n" + json.dumps(links, sort_keys=True)).encode("utf-8")).hexdigest()
             with sqlite3.connect(database_path) as db:
                 db.row_factory = sqlite3.Row
@@ -305,6 +324,32 @@ def run_exam_source_check(database_path: str, source_key: str | None = None,
                     (utc_now(), type(exc).__name__ + ": " + str(exc)[:250], utc_now(), source["source_key"]))
                 db.commit()
     return {"checked": checked, "changed": changed, "proposed_notices": proposed, "failed": failed}
+
+
+
+def _fetch_linked_pdf_text(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS or parsed.port not in (None, 443):
+        raise ValueError("PDF link is outside the official host allowlist")
+    with httpx.Client(timeout=30.0, follow_redirects=True, headers={
+        "User-Agent": "PrepCompass-Official-Notice-Monitor/1.0"
+    }) as client:
+        response = client.get(url)
+        response.raise_for_status()
+        final = urlparse(str(response.url))
+        if final.scheme != "https" or final.hostname not in ALLOWED_HOSTS or final.port not in (None, 443):
+            raise ValueError("PDF redirected outside the official host allowlist")
+        if len(response.content) > 8_000_000 or not response.content.startswith(b"%PDF"):
+            raise ValueError("Official notice PDF failed size or signature validation")
+        reader = PdfReader(io.BytesIO(response.content))
+        parts = []
+        for page in reader.pages[:60]:
+            text = page.extract_text() or ""
+            if text:
+                parts.append(text)
+            if sum(len(part) for part in parts) >= 9000:
+                break
+        return re.sub(r"\s+", " ", " ".join(parts)).strip()[:9000]
 
 
 def _fetch_page(url: str) -> dict:
