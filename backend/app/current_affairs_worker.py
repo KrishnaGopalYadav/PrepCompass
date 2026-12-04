@@ -29,6 +29,8 @@ from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
 from app.pyq_intelligence import infer_paper_metadata
 from app.source_acquisition import ensure_source_acquisition_schema, run_source_acquisition
 from app.ai_question_classifier import classify_document_questions_with_ai
+from app.stage2_engine import ensure_stage2_schema, create_document
+from app.document_pipeline import ensure_document_pipeline_schema
 from app.current_affairs import (
     ensure_current_affairs_schema,
     ingest_source,
@@ -331,6 +333,85 @@ def run_pending_pyq_classification(database_path: str = DATABASE,
             "errors": errors[:30]}
 
 
+def run_auto_map_pyq_candidates(database_path: str = DATABASE,
+                              confidence_threshold: float = 0.90) -> dict:
+    """Create shared link-only PYQ records from high-confidence official link evidence."""
+    ensure_stage2_schema(database_path)
+    ensure_document_pipeline_schema(database_path)
+    created = mapped = skipped = 0
+    with sqlite3.connect(database_path) as connection:
+        connection.row_factory = sqlite3.Row
+        users = [int(row[0]) for row in connection.execute("SELECT id FROM users ORDER BY id").fetchall()]
+        candidates = connection.execute("""SELECT d.source_id,d.document_url,d.inferred_exam_ids_json,
+            d.inferred_cycle_year,d.inferred_stage,d.inferred_paper_code,d.inferred_title,
+            d.inferred_language,d.inference_confidence,s.title AS publisher
+            FROM discovered_pdf_links d JOIN resource_sources s ON s.source_id=d.source_id
+            WHERE d.metadata_status='suggested' AND d.inference_confidence>=?
+              AND d.inferred_cycle_year IS NOT NULL AND d.inferred_stage IS NOT NULL
+              AND d.inferred_paper_code IS NOT NULL AND d.inferred_title IS NOT NULL
+            ORDER BY d.inference_confidence DESC,d.source_id,d.document_url""",
+            (confidence_threshold,)).fetchall()
+    for candidate in candidates:
+        try:
+            exams = json.loads(candidate["inferred_exam_ids_json"] or "[]")
+        except (TypeError, ValueError):
+            exams = []
+        exams = [exam for exam in exams if exam in {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}]
+        if not exams or candidate["inferred_stage"] not in {"preliminary","mains","interview","preliminary_and_mains"}:
+            skipped += 1
+            continue
+        for exam_id in exams:
+            values = {
+                "source_id": candidate["source_id"], "exam_id": exam_id,
+                "cycle_year": int(candidate["inferred_cycle_year"]),
+                "stage": candidate["inferred_stage"], "paper_code": candidate["inferred_paper_code"],
+                "title": candidate["inferred_title"], "language": candidate["inferred_language"] or "en",
+                "document_url": candidate["document_url"], "publisher": candidate["publisher"],
+                "rights_status": "link_only",
+            }
+            with sqlite3.connect(database_path) as connection:
+                existing = connection.execute("""SELECT id FROM resource_documents
+                    WHERE source_id=? AND exam_id=? AND cycle_year=? AND stage=?
+                      AND paper_code=? AND document_url=?""",
+                    (values["source_id"],exam_id,values["cycle_year"],values["stage"],
+                     values["paper_code"],values["document_url"])).fetchone()
+            if existing:
+                document_id = int(existing[0])
+            else:
+                try:
+                    document_id = int(create_document(database_path, values))
+                    created += 1
+                except sqlite3.IntegrityError:
+                    with sqlite3.connect(database_path) as connection:
+                        row = connection.execute("""SELECT id FROM resource_documents
+                            WHERE source_id=? AND exam_id=? AND cycle_year=? AND stage=?
+                              AND paper_code=? AND document_url=?""",
+                            (values["source_id"],exam_id,values["cycle_year"],values["stage"],
+                             values["paper_code"],values["document_url"])).fetchone()
+                    if not row:
+                        skipped += 1
+                        continue
+                    document_id = int(row[0])
+            for user_id in users:
+                with sqlite3.connect(database_path) as connection:
+                    cursor = connection.execute("""INSERT OR IGNORE INTO pyq_link_mappings(
+                        source_id,document_url,document_id,user_id,exam_id,cycle_year,stage,
+                        paper_code,title,language,rights_status,review_status,reviewer_note,created_at)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,'link_only','auto_classified',?,?)""",
+                        (values["source_id"],values["document_url"],document_id,user_id,exam_id,
+                         values["cycle_year"],values["stage"],values["paper_code"],values["title"],
+                         values["language"],
+                         "Automatically mapped from high-confidence official source URL and link label; publisher-hosted file remains link-only.",
+                         datetime.now(timezone.utc).isoformat()))
+                    mapped += max(0, cursor.rowcount)
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("UPDATE discovered_pdf_links SET review_status='auto_classified' WHERE source_id=? AND document_url=?",
+                               (candidate["source_id"],candidate["document_url"]))
+    return {"candidates_checked": len(candidates), "papers_created": created,
+            "user_exam_mappings_created": mapped, "candidates_skipped": skipped,
+            "rights_policy": "link_only_until_reuse_is_authorised"}
+
+
 def _fetch_official_landing_page(source_id: str, landing_url: str) -> str:
     from app.pyq_acquisition import validate_official_url
     url = validate_official_url(source_id, landing_url)
@@ -462,6 +543,8 @@ def main():
     delivery_result = process_delivery_queue(DATABASE)
     print(f"Notification delivery queue: {delivery_result}", flush=True)
     ensure_resource_schema(DATABASE)
+    ensure_stage2_schema(DATABASE)
+    ensure_document_pipeline_schema(DATABASE)
     ensure_source_acquisition_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
@@ -475,6 +558,8 @@ def main():
     print(f"Grounded RAG index refresh: {knowledge_result}", flush=True)
     pyq_result = run_pyq_source_discovery(DATABASE)
     print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
+    pyq_mapping_result = run_auto_map_pyq_candidates(DATABASE)
+    print(f"Automatic PYQ paper mapping: {pyq_mapping_result}", flush=True)
     source_result = run_official_source_acquisition(DATABASE)
     print(f"Official study-source acquisition: {source_result}", flush=True)
     classification_result = run_pending_pyq_classification(DATABASE)
@@ -527,6 +612,9 @@ def main():
             pyq_result = run_pyq_source_discovery(DATABASE)
             print(f"Official PYQ PDF discovery: {pyq_result}", flush=True)
             next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
+        if now >= next_pyq_discovery:
+            pyq_mapping_result = run_auto_map_pyq_candidates(DATABASE)
+            print(f"Automatic PYQ paper mapping: {pyq_mapping_result}", flush=True)
         if now >= next_source_acquisition:
             source_result = run_official_source_acquisition(DATABASE)
             print(f"Official study-source acquisition: {source_result}", flush=True)
