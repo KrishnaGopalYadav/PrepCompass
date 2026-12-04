@@ -56,19 +56,26 @@ def test_source_acquisition_is_idempotent_and_records_retry_backoff(tmp_path):
 
     first = run_source_acquisition(path, fetcher=lambda _url: (html, 200),
                                    source_ids=["fsi-isfr"])
+    from app import db
+    with db.connect(path) as connection:
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01T00:00:00+00:00' WHERE source_id='fsi-isfr'")
     second = run_source_acquisition(path, fetcher=lambda _url: (html, 200),
                                     source_ids=["fsi-isfr"])
     assert first["sources_succeeded"] == 1
     # The page and each linked document are keyed by source and URL, not duplicated.
-    from app import db
     with db.connect(path) as connection:
         count = connection.execute(
             "SELECT COUNT(*) FROM source_ingestion_documents WHERE source_id='fsi-isfr'"
         ).fetchone()[0]
     assert count == second["documents_indexable"]
 
+    with db.connect(path) as connection:
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01T00:00:00+00:00' WHERE source_id='fsi-isfr'")
     failed = run_source_acquisition(
         path, fetcher=lambda _url: (_ for _ in ()).throw(TimeoutError("temporary outage")),
         source_ids=["fsi-isfr"],
     )
-    assert failed["sources_checked"] == 0 or failed["sources_failed"] == 0
+    assert failed["sources_failed"] == 1
+    with db.connect(path) as connection:
+        retry = connection.execute("SELECT status,failure_count,next_attempt_at FROM source_ingestion_state WHERE source_id='fsi-isfr'").fetchone()
+    assert retry[0] == "failed" and retry[1] == 1 and retry[2] > "2000"
