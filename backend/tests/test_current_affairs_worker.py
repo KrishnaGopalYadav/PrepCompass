@@ -146,3 +146,34 @@ def test_pyq_source_discovery_only_persists_official_pdf_candidates(tmp_path, mo
     assert result["pdf_links_discovered"] == 1
     assert saved == [("upsc-pyq-current", ["https://www.upsc.gov.in/files/cse-2026.pdf"])]
     assert jobs[0][1] == "pyq_source_discovery"
+
+
+def test_scheduled_pyq_discovery_infers_paper_metadata_without_approving_candidate(tmp_path, monkeypatch):
+    import app.current_affairs_worker as worker
+    from app import db
+    from app.resource_catalog import ensure_resource_schema
+    path = str(tmp_path / "pyq-inferred.db")
+    ensure_resource_schema(path)
+    monkeypatch.setattr(worker, "list_resource_sources", lambda _path: [{
+        "source_id": "upsc-pyq-current", "enabled": 1,
+        "landing_url": "https://www.upsc.gov.in/exam-documents/question-papers/",
+    }])
+    result = worker.run_pyq_source_discovery(
+        path,
+        fetcher=lambda *_args: "<html>official listing</html>",
+        discoverer=lambda *_args: [{"url":"https://www.upsc.gov.in/files/2026-cse-prelims-gs1.pdf","label":"Civil Services Preliminary Examination 2026 General Studies Paper I"}],
+        inferer=lambda *_args: {
+            "exam_ids":["upsc_cse"],"cycle_year":2026,"stage":"preliminary",
+            "paper_code":"GS-I","title":"Civil Services Preliminary General Studies Paper I",
+            "language":"English","confidence":0.94,
+        },
+        record_fn=lambda *_args: None,
+    )
+    assert result["pdf_links_discovered"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT * FROM discovered_pdf_links").fetchone()
+    assert row["inferred_exam_ids_json"] == '["upsc_cse"]'
+    assert row["inferred_cycle_year"] == 2026
+    assert row["inferred_paper_code"] == "GS-I"
+    assert row["metadata_status"] == "suggested"
+    assert row["review_status"] == "pending_mapping"
