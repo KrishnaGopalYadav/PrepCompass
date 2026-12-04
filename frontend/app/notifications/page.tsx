@@ -50,6 +50,7 @@ export default function NotificationsPage() {
       <div className="pc-notification-list">{items.map(item => <article key={item.id} className={"pc-panel pc-notification-card"+(item.read_at ? " is-read" : "")}>
         <div className="pc-notification-card-top"><span className="pc-kicker">{item.category.replace(/_/g," ")}</span><span>{new Date(item.created_at).toLocaleString()}</span></div>
         <h2>{item.title}</h2><p>{item.body}</p>
+        <div className="pc-notification-deliveries">{(item.deliveries || []).map(delivery => <span key={delivery.channel}>{delivery.channel}: {delivery.status}{delivery.attempt_count ? ` · ${delivery.attempt_count} attempt(s)` : ""}{delivery.last_error ? ` · ${delivery.last_error}` : ""}</span>)}</div>
         <div className="pc-notification-actions">
           {item.source_url && <a href={item.source_url} target="_blank" rel="noreferrer">Open official source <ExternalLink size={14}/></a>}
           {!item.read_at && <button type="button" className="pc-notification-refresh" onClick={() => markRead(item.id)}><Check size={14}/> Mark as read</button>}
