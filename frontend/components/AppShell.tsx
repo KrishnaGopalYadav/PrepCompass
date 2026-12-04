@@ -53,6 +53,7 @@ const workspaceLinks: NavigationItem[] = [
 const preparationLinks: NavigationItem[] = [
   { href: "/study-log", label: "Study log", icon: Timer },
   { href: "/planner", label: "Exam planner", icon: CalendarDays },
+  { href: "/planner/roadmap", label: "Five-year roadmap", icon: CalendarDays },
   { href: "/planner/daily", label: "Daily plan", icon: Activity },
   { href: "/syllabus", label: "Syllabus library", icon: BookOpen },
   { href: "/resources", label: "PYQ documents", icon: FileText },
