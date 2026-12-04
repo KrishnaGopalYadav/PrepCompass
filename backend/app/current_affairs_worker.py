@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
+from app.exam_intelligence import ensure_exam_intelligence_schema, run_exam_source_check
 from app.current_affairs import (
     ensure_current_affairs_schema,
     ingest_source,
@@ -41,6 +42,7 @@ EDITION_SCHEDULER_ENABLED = os.getenv("CURRENT_AFFAIRS_EDITION_SCHEDULER_ENABLED
 }
 EDITION_RUN_HOUR = max(0, min(23, int(os.getenv("CURRENT_AFFAIRS_EDITION_RUN_HOUR", "6"))))
 EDITION_RETRY_SECONDS = max(900, int(os.getenv("CURRENT_AFFAIRS_EDITION_RETRY_SECONDS", "1800")))
+EXAM_MONITOR_INTERVAL = max(3600, int(os.getenv("EXAM_INTELLIGENCE_POLL_SECONDS", "43200")))
 try:
     LOCAL_TIMEZONE = ZoneInfo(os.getenv("CURRENT_AFFAIRS_TIMEZONE", "Asia/Kolkata"))
 except Exception:
@@ -266,11 +268,15 @@ def main():
     if not DATABASE.startswith(("postgres://", "postgresql://")):
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
     ensure_current_affairs_schema(DATABASE)
+    ensure_exam_intelligence_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
     run_feed_poll()
     run_relevance_refresh()
+    exam_result = run_exam_source_check(DATABASE)
+    print(f"Official exam-source monitor: {exam_result}", flush=True)
+    next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
     next_archive = 0.0
     next_feed = time.monotonic() + FEED_INTERVAL
     next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
@@ -291,6 +297,10 @@ def main():
         if now >= next_relevance:
             run_relevance_refresh()
             next_relevance = time.monotonic() + RELEVANCE_REFRESH_INTERVAL
+        if now >= next_exam_monitor:
+            exam_result = run_exam_source_check(DATABASE)
+            print(f"Official exam-source monitor: {exam_result}", flush=True)
+            next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
