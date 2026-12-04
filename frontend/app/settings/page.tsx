@@ -113,9 +113,9 @@ export default function SettingsPage() {
 
           <div className="pc-account-detail"><span>PROGRESS REPORTS</span><b>Preparation summaries</b></div>
           <div className="pc-notification-options">
-            <label><input type="checkbox" checked={prefs.daily_digest} onChange={e => update("daily_digest",e.target.checked)} /> Daily summary (preference saved; scheduled delivery pending)</label>
+            <label><input type="checkbox" checked={prefs.daily_digest} onChange={e => update("daily_digest",e.target.checked)} /> Daily preparation summary</label>
             <label><input type="checkbox" checked={prefs.weekly_digest} onChange={e => update("weekly_digest",e.target.checked)} /> Weekly progress report</label>
-            <label><input type="checkbox" checked={prefs.monthly_digest} onChange={e => update("monthly_digest",e.target.checked)} /> Monthly progress report (scheduled delivery pending)</label>
+            <label><input type="checkbox" checked={prefs.monthly_digest} onChange={e => update("monthly_digest",e.target.checked)} /> Monthly preparation report</label>
           </div>
 
           <div className="pc-account-detail"><span><Clock3 size={14} /> QUIET HOURS</span><b>Pause non-urgent external delivery</b></div>
