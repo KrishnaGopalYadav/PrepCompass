@@ -439,5 +439,17 @@ export const getBaseMaterialCatalog = (examId?:string, domainId?:string, query?:
   return request<BaseMaterialCatalog>("/api/materials/catalog?"+params.toString());
 };
 export const getBaseMaterialCoverage = () => request<any>("/api/materials/coverage");
+export type MaterialAcquisitionStatus = {
+  documents_indexed:number; automatically_classified:number; metadata_only:number;
+  link_only_rights_records:number;
+  sources:{source_id:string;title:string;authority_level:string;status:string;
+    last_success_at:string|null;next_attempt_at:string|null;failure_count:number;
+    last_error:string;documents_seen:number}[];
+  workflow:{discovery:string;extraction:string;classification:string;rights:string;candidate_manual_tagging:boolean};
+  notice:string;
+};
+export const getMaterialAcquisitionStatus = () =>
+  request<MaterialAcquisitionStatus>("/api/materials/acquisition-status");
+
 export const autoClassifyPyqQuestions = (documentId:number) =>
   request<any>(`/api/resources/questions/auto-classify?document_id=${documentId}`,{method:"POST"});
