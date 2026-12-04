@@ -14,6 +14,7 @@ MIGRATIONS = [
     ("0009_daily_current_affairs_relevance_refresh", "Track classification timestamps and refresh suggested mappings as approved PYQ evidence grows"),
     ("0010_official_exam_intelligence_and_automation", "Track official examination notices, application deadlines, review status and recurring source refresh"),
     ("0011_automated_pyq_candidate_metadata", "Persist AI-inferred exam, year, stage and paper metadata for scheduled official PDF discovery candidates"),
+    ("0012_syllabus_change_proposals", "Persist evidence-backed proposed syllabus topic changes from official examination notices"),
 ]
 
 def apply_schema_migrations(database_path):
