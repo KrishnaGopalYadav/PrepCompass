@@ -228,3 +228,17 @@ def test_browser_push_subscription_is_required_before_opt_in(tmp_path):
     assert remove_push_subscription(path,1,subscription["endpoint"])
     with pytest.raises(ValueError,match="Subscribe this browser"):
         save_preferences(path,1,{"channels":{"push":True}})
+
+
+def test_browser_push_endpoint_cannot_be_reassigned_to_another_user(tmp_path):
+    import pytest
+    from app.notifications import save_push_subscription
+    path=setup_db(tmp_path)
+    with db.connect(path) as conn:
+        conn.execute("INSERT INTO users(email,display_name,created_at) VALUES(?,?,?)",
+                     ("second@example.test","Second","2026-12-01T00:00:00+00:00"))
+    subscription={"endpoint":"https://fcm.googleapis.com/fcm/send/unique-token",
+        "keys":{"p256dh":"test-p256dh","auth":"test-auth"}}
+    save_push_subscription(path,1,subscription)
+    with pytest.raises(ValueError,match="another account"):
+        save_push_subscription(path,2,subscription)
