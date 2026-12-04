@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 from app import db as sqlite3
 from app.archive_backfill import backfill as run_archive_backfill
 from app.notifications import (ensure_notifications_schema, process_delivery_queue,
-                               run_exam_deadline_notifications, run_weekly_progress_notifications)
+                               run_exam_deadline_notifications, run_weekly_progress_notifications,
+                               run_daily_and_monthly_progress_notifications)
 from app.exam_intelligence import ensure_exam_intelligence_schema, run_exam_source_check
 from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
 from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
@@ -432,6 +433,7 @@ def main():
         if now >= next_notification_intelligence:
             print(f"Exam deadline reminders: {run_exam_deadline_notifications(DATABASE)}", flush=True)
             print(f"Weekly progress reports: {run_weekly_progress_notifications(DATABASE)}", flush=True)
+            print(f"Daily/monthly progress reports: {run_daily_and_monthly_progress_notifications(DATABASE)}", flush=True)
             next_notification_intelligence = time.monotonic() + NOTIFICATION_INTELLIGENCE_INTERVAL
         if now >= next_notification_delivery:
             delivery_result = process_delivery_queue(DATABASE)
