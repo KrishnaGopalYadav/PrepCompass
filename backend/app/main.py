@@ -1539,7 +1539,7 @@ def reclassify_pending_extracted_questions(
         "COALESCE(q.classification_status,'')!='user_confirmed'",
         "(d.created_by_user_id IS NULL OR d.created_by_user_id=?)",
     ]
-    values: list[Any] = [user["id"]]
+    values = [user["id"]]
     if exam_id:
         clauses.append("d.exam_id=?"); values.append(exam_id)
     if document_id:
