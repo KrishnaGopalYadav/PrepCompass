@@ -37,6 +37,13 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
             CREATE TABLE document_pages(
                 document_id INTEGER, page_number INTEGER, text_content TEXT, text_hash TEXT
             );
+            CREATE TABLE resource_sources(
+                source_id TEXT PRIMARY KEY,title TEXT,source_type TEXT,canonical_url TEXT,
+                authority_level TEXT,enabled INTEGER DEFAULT 1
+            );
+            CREATE TABLE syllabus_node_resource_links(
+                node_id TEXT,topic_id TEXT,relevance TEXT,rationale TEXT,source_id TEXT,updated_at TEXT
+            );
             CREATE TABLE exam_intelligence_notices(
                 id INTEGER, exam_id TEXT, event_type TEXT, title TEXT, notice_url TEXT,
                 notification_date TEXT, application_start_date TEXT, application_deadline TEXT,
@@ -55,6 +62,13 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
                 'polity','upsc_cse','preliminary','GS-I','Fundamental Rights',
                 'Fundamental Rights and constitutional provisions of India.',
                 'GS-I syllabus section','official',1
+            );
+            INSERT INTO resource_sources VALUES(
+                'indiacode','India Code','government_legal','https://www.indiacode.nic.in/','official',1
+            );
+            INSERT INTO syllabus_node_resource_links VALUES(
+                'polity','gs.polity_governance.constitution','high',
+                'Primary statutory and constitutional reference material.','indiacode','2026-12-01'
             );
             INSERT INTO resource_documents VALUES(
                 10,'Private notes','https://example.invalid/notes','User upload',
@@ -84,6 +98,9 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["syllabus"] == 1
+    assert second["source_counts"]["study_resources"] == 1
+    resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
+    assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1
     assert second["source_counts"]["approved_pyq"] == 1
     assert second["source_counts"]["exam_notices"] == 1
