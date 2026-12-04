@@ -145,10 +145,15 @@ export default function PyqLibraryPage() {
       {links.length ? <div style={{overflowX:"auto"}}><table className="pc-table"><thead><tr><th>Official PDF URL</th><th>Last seen</th><th>Discovery checks</th><th>Automatic mapping</th></tr></thead><tbody>
         {links.map(link=>{
           const matched=mappings.filter(m=>m.document_url===link.document_url);
+          let inferredExams:string[]=[];
+          try { inferredExams=JSON.parse(link.inferred_exam_ids_json||"[]"); } catch { inferredExams=[]; }
           return <tr key={link.document_url}>
             <td style={{maxWidth:390,wordBreak:"break-all"}}><a href={link.document_url} target="_blank" rel="noreferrer">{link.document_url}</a></td>
             <td>{new Date(link.last_seen_at).toLocaleDateString()}</td><td>{link.discovery_count}</td>
-            <td>{matched.length ? matched.map(m=><div key={m.document_id}>{examLabel[m.exam_id]||m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code}</div>) : <span className="pc-stat-note">Awaiting enough official metadata; no details have been invented</span>}</td>
+            <td>{matched.length ? matched.map(m=><div key={m.document_id}>{examLabel[m.exam_id]||m.exam_id} · {m.cycle_year} · {m.stage} · {m.paper_code}</div>)
+              : link.metadata_status==="suggested" ? <div><b>{link.inferred_title||"Suggested paper identity"}</b><div className="pc-stat-note">{inferredExams.map(id=>examLabel[id]||id).join(", ")} · {link.inferred_cycle_year||"Year pending"} · {link.inferred_stage||"Stage pending"} · {link.inferred_paper_code||"Paper pending"}</div><div className="pc-stat-note">AI confidence {Math.round((link.inference_confidence||0)*100)}% · still awaiting identity review</div></div>
+              : link.metadata_status==="needs_review" ? <span className="pc-stat-note">Metadata suggestion needs review; no paper identity has been approved</span>
+              : <span className="pc-stat-note">Awaiting enough official metadata; no details have been invented</span>}</td>
           </tr>;
         })}
       </tbody></table></div> : <div className="pc-empty"><FileSearch size={22}/><p>No links are recorded for this source yet. Run discovery to populate the registry from its official listing.</p></div>}
