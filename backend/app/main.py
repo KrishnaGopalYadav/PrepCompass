@@ -48,7 +48,7 @@ from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_so
 from app.archive_backfill import archive_coverage_report
 from app.study_support import build_study_pack, score_practice_test, ensure_study_support_schema, save_test_attempt
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
-from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage
+from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage, auto_map_syllabus_nodes
 from app.ai_question_classifier import classify_document_questions_with_ai
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -179,6 +179,7 @@ ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
 seed_syllabus_expansions(DATABASE_PATH)
+auto_map_syllabus_nodes(DATABASE_PATH)
 ensure_resource_schema(DATABASE_PATH)
 ensure_syllabus_resource_schema(DATABASE_PATH)
 ensure_stage2_schema(DATABASE_PATH)
@@ -1510,6 +1511,46 @@ async def acquire_mapped_official_pyq(document_id: int, user=Depends(current_use
         raise HTTPException(status_code=502, detail=str(exc))
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/resources/auto-classify-pending")
+async def auto_classify_pending_pyqs(limit: int = 1000, user=Depends(current_user)):
+    """Run the AI classifier over every acquired PDF with pending extracted questions.
+
+    Candidates are mapped automatically; only low-confidence results remain in the
+    quality-review queue. Paper identity and document rights are separate safeguards.
+    """
+    if not 1 <= limit <= 5000:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 5000")
+    with db_connection() as connection:
+        rows = connection.execute(
+            """SELECT DISTINCT d.id
+               FROM resource_documents d
+               JOIN pyq_questions q ON q.document_id=d.id
+               WHERE (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
+                 AND q.review_source='pdf_extraction'
+                 AND q.review_status='pending_review'
+                 AND COALESCE(q.classification_status,'') NOT IN ('user_confirmed','ai_auto_classified')
+               ORDER BY d.id LIMIT ?""",
+            (user["id"], limit),
+        ).fetchall()
+    results = []
+    for row in rows:
+        try:
+            results.append(await classify_document_questions_with_ai(
+                DATABASE_PATH, int(row["id"]), user["id"]
+            ))
+        except LookupError:
+            continue
+    return {
+        "documents_processed": len(results),
+        "questions_processed": sum(int(item.get("processed", 0)) for item in results),
+        "questions_classified": sum(int(item.get("ai_classified", 0)) for item in results),
+        "questions_needing_review": sum(int(item.get("fallback_kept", 0)) for item in results),
+        "provider_failures": sum(len(item.get("provider_failures", [])) for item in results),
+        "items": results,
+        "notice": "PrepCompass classified extracted questions automatically. Low-confidence mappings remain flagged; users do not need to tag questions individually.",
+    }
 
 
 @app.post("/api/resources/documents/{document_id}/verify")
