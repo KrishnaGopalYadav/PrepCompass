@@ -257,7 +257,8 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         try:
             notices = db.execute("""SELECT id,exam_id,event_type,title,notice_url,
                 notification_date,application_start_date,application_deadline,fee_deadline,
-                exam_date,syllabus_change,evidence_excerpt,confidence
+                exam_date,syllabus_change,syllabus_change_summary,proposed_topic_changes_json,
+                evidence_excerpt,confidence
                 FROM exam_intelligence_notices WHERE status='approved' ORDER BY created_at DESC""").fetchall()
         except sqlite3.OperationalError:
             notices = []
@@ -265,8 +266,14 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             facts = [f"{field.replace('_', ' ')}: {row[field]}" for field in
                      ("notification_date","application_start_date","application_deadline","fee_deadline","exam_date")
                      if row[field]]
+            try:
+                proposed_topics = json.loads(row["proposed_topic_changes_json"] or "[]")
+            except (TypeError, ValueError):
+                proposed_topics = []
             body = (f"{row['title']}\\nExam: {row['exam_id']}\\nEvent: {row['event_type']}\\n" +
-                    "\\n".join(facts) + f"\\nEvidence: {row['evidence_excerpt']}")
+                    "\\n".join(facts) + f"\\nSyllabus change: {row['syllabus_change_summary']}\\n" +
+                    f"Proposed topic changes: {json.dumps(proposed_topics, ensure_ascii=False)}\\n" +
+                    f"Evidence: {row['evidence_excerpt']}")
             counts["exam_notices"] += _add_chunks(
                 db, owner_user_id=None, source_type="official_exam_notice",
                 source_key=f"exam-notice:{row['id']}", title=row["title"],
