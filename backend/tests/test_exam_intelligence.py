@@ -24,6 +24,7 @@ def html_page():
     return """<html><head><title>Notices</title><script>ignore this fake exam date</script></head>
     <body><h1>UPSC Active Examinations</h1>
     <p>Civil Services Examination 2027 last date 2026-12-22. Examination date 2027-05-23.</p>
+    <p>Civil Services Examination 2027 application notice is now available.</p>
     <a href="/exam-notification/">Civil Services Examination notice</a></body></html>"""
 
 
