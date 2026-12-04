@@ -143,9 +143,12 @@ def save_push_subscription(database_path,user_id,subscription):
     ensure_notifications_schema(database_path)
     stamp=now_iso()
     with _connect_rows(database_path) as conn:
+        existing=conn.execute("SELECT user_id FROM notification_push_subscriptions WHERE endpoint=?",(endpoint,)).fetchone()
+        if existing and int(existing["user_id"])!=int(user_id):
+            raise ValueError("This browser push endpoint is already registered to another account")
         conn.execute("""INSERT INTO notification_push_subscriptions
             (user_id,endpoint,p256dh,auth,created_at,updated_at) VALUES(?,?,?,?,?,?)
-            ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,
+            ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh,
             auth=excluded.auth,updated_at=excluded.updated_at""",
             (user_id,endpoint,p256dh,auth,stamp,stamp))
     return {"status":"subscribed"}
@@ -567,7 +570,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     senders.update(sender_overrides or {})
     with _connect_rows(database_path) as conn:
         due = conn.execute("""SELECT d.id,d.notification_id,d.channel,d.attempt_count,
-            n.user_id,n.title,n.body,n.priority,u.email,c.phone_e164,c.consent_sms,c.consent_whatsapp
+            n.user_id,n.title,n.body,n.priority,n.source_url,u.email,c.phone_e164,c.consent_sms,c.consent_whatsapp
             FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id
             JOIN users u ON u.id=n.user_id LEFT JOIN notification_contacts c ON c.user_id=n.user_id
             WHERE d.status IN ('queued','retry') AND d.next_attempt_at<=?
@@ -592,7 +595,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
                 continue
         if channel == "push":
             try:
-                _send_push(database_path,int(item["user_id"]),item["title"],item["body"])
+                _send_push(database_path,int(item["user_id"]),item["title"],item["body"],item["source_url"])
                 with _connect_rows(database_path) as conn:
                     conn.execute("UPDATE notification_deliveries SET status='delivered',attempt_count=attempt_count+1,delivered_at=?,last_error='' WHERE id=?",
                                  (now_iso(),item["id"]))
