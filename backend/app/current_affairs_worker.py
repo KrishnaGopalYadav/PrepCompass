@@ -392,7 +392,9 @@ def run_auto_map_pyq_candidates(database_path: str = DATABASE,
                         skipped += 1
                         continue
                     document_id = int(row[0])
-            for user_id in users:
+            # pyq_link_mappings has one shared mapping row per document_id; the document itself is global.
+            # The API exposes this global row to every account without duplicating candidate metadata.
+            for user_id in users[:1]:
                 with sqlite3.connect(database_path) as connection:
                     cursor = connection.execute("""INSERT OR IGNORE INTO pyq_link_mappings(
                         source_id,document_url,document_id,user_id,exam_id,cycle_year,stage,
