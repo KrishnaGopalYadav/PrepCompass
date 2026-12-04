@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { BellRing, CalendarDays, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import {
-  getCurrentUser, getExamIntelligenceNotices, getExamIntelligenceSources,
-  reviewExamIntelligenceNotice, type ExamIntelligenceNotice,
+  getCurrentUser, getExamIntelligenceNotices, getExamIntelligenceSources, getExamIntelligenceAlerts,
+  reviewExamIntelligenceNotice, type ExamIntelligenceNotice, type ExamDeadlineAlert,
   type ExamIntelligenceSource, type User,
 } from "@/lib/api";
 
@@ -20,6 +20,7 @@ export default function ExamIntelligencePage() {
   const [user,setUser] = useState<User|null>(null);
   const [sources,setSources] = useState<ExamIntelligenceSource[]>([]);
   const [notices,setNotices] = useState<ExamIntelligenceNotice[]>([]);
+  const [alerts,setAlerts] = useState<ExamDeadlineAlert[]>([]);
   const [exam,setExam] = useState("");
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState<number|null>(null);
@@ -29,10 +30,12 @@ export default function ExamIntelligencePage() {
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [sourceResult,noticeResult] = await Promise.all([
+      const [sourceResult,noticeResult,alertResult] = await Promise.all([
         getExamIntelligenceSources(),getExamIntelligenceNotices("pending_review",exam || undefined),
+        getExamIntelligenceAlerts(),
       ]);
       setSources(sourceResult.items); setNotices(noticeResult.items);
+      setAlerts(exam ? alertResult.items.filter(item=>item.exam_id===exam) : alertResult.items);
     } catch(e) { setError(e instanceof Error ? e.message : "Could not load official exam notices"); }
     finally { setLoading(false); }
   },[exam]);
@@ -69,13 +72,28 @@ export default function ExamIntelligencePage() {
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:10}}>
         {sources.map(source=><div key={source.source_key} style={{border:"1px solid var(--pc-border)",borderRadius:12,padding:13}}>
           <b>{source.name}</b>
-          <div style={{fontSize:12,marginTop:6,opacity:.75}}>Status: {source.last_status.replaceAll("_"," ")}</div>
+          <div style={{fontSize:12,marginTop:6,opacity:.75}}>Status: {source.last_status.replace(/_/g," ")}</div>
           <div style={{fontSize:12,opacity:.75}}>Last checked: {source.last_checked_at ? new Date(source.last_checked_at).toLocaleString() : "Not checked yet"}</div>
           {source.last_change_at && <div style={{fontSize:12,opacity:.75}}>Last change: {new Date(source.last_change_at).toLocaleString()}</div>}
           {source.last_error && <div style={{fontSize:12,color:"var(--pc-danger)"}}>{source.last_error}</div>}
           <a href={source.source_url} target="_blank" rel="noreferrer" style={{display:"inline-flex",gap:5,alignItems:"center",fontSize:12,marginTop:8}}>Official page <ExternalLink size={12}/></a>
         </div>)}
       </div>
+    </section>
+
+    <section className="pc-panel" style={{marginBottom:20}}>
+      <div className="pc-settings-heading"><span className="pc-action-icon"><CalendarDays size={19}/></span>
+        <div><h2>Upcoming verified dates</h2><p>Only human-approved dates from official notices appear here. Deadline reminders are shown in-app; application submission remains your responsibility.</p></div>
+      </div>
+      {alerts.length===0 ? <p style={{fontSize:13,opacity:.7}}>No approved dates within the next 180 days for the selected exams.</p>
+      : <div style={{display:"grid",gap:8}}>
+        {alerts.map((alert,index)=><div key={alert.notice_id+"-"+alert.event_type+"-"+index} style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap",padding:"10px 0",borderBottom:"1px solid var(--pc-border)"}}>
+          <div><b>{examNames[alert.exam_id] || alert.exam_id}</b><div style={{fontSize:13}}>{alert.title} · {alert.event_type.replace(/_/g," ")}</div>
+            <a href={alert.notice_url} target="_blank" rel="noreferrer" style={{fontSize:12}}>Official notice <ExternalLink size={11}/></a>
+          </div>
+          <div style={{textAlign:"right"}}><b>{alert.event_date}</b><div style={{fontSize:12,color:alert.urgency==="urgent"?"var(--pc-danger)":"inherit"}}>{alert.days_remaining===0?"Today":alert.days_remaining+" days remaining"}</div></div>
+        </div>)}
+      </div>}
     </section>
 
     <section className="pc-panel">
@@ -97,7 +115,7 @@ export default function ExamIntelligencePage() {
       : <div style={{display:"grid",gap:12}}>
         {notices.map(item=><article key={item.id} style={{border:"1px solid var(--pc-border)",borderRadius:12,padding:16}}>
           <div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
-            <div><div className="pc-kicker">{examNames[item.exam_id] || item.exam_id} · {item.event_type.replaceAll("_"," ")}</div>
+            <div><div className="pc-kicker">{examNames[item.exam_id] || item.exam_id} · {item.event_type.replace(/_/g," ")}</div>
               <h3 style={{margin:"6px 0"}}>{item.title}</h3>
             </div><span style={{fontSize:12,opacity:.75}}>AI confidence {(item.confidence*100).toFixed(0)}%</span>
           </div>
