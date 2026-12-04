@@ -185,6 +185,8 @@ def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
 def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
                  links: list[dict[str, str]], status_code: int) -> None:
     exams, topics, confidence = _classify(title, excerpt, source.get("exam_scope", ""))
+    if confidence < 0.55:
+        topics = []
     digest = hashlib.sha256((title + "\n" + excerpt).encode("utf-8")).hexdigest()
     connection.execute("""INSERT INTO source_ingestion_documents(
         source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
