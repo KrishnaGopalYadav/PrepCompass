@@ -340,8 +340,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
             "You classify official study-source excerpts for a civil-services preparation platform. "
             "Use only the supplied excerpt and allowed topic catalogue. Choose up to five specific topic IDs. "
             "Do not infer a topic from a publisher name alone. If evidence is weak, return an empty topic_ids list "
-            "and confidence below 0.55. Return JSON {\\"classifications\\":[{\\"document_id\\":integer,"
-            "\\"topic_ids\\":[string],\\"confidence\\":number,\\"rationale\\":string}]}. "
+            "and confidence below 0.55. Return a JSON object with a classifications array; each item must contain document_id, topic_ids, confidence and rationale. "
             "Never invent topic IDs or write study notes."
         )
         try:
