@@ -224,6 +224,10 @@ def request_phone_verification(database_path, user_id, phone_e164, consent_sms, 
     digest=hmac.new(secret.encode(),f"{user_id}:{phone_e164}:{code}".encode(),hashlib.sha256).hexdigest()
     stamp=datetime.now(timezone.utc)
     with _connect_rows(database_path) as conn:
+        conn.execute("""UPDATE notification_deliveries SET status='cancelled',
+            last_error='Phone verification reset; pending delivery cancelled'
+            WHERE channel IN ('sms','whatsapp') AND status IN ('queued','retry')
+            AND notification_id IN (SELECT id FROM notifications WHERE user_id=?)""",(user_id,))
         conn.execute("""INSERT INTO notification_contacts
             (user_id,phone_e164,phone_verified_at,consent_sms,consent_whatsapp,
              verification_hash,verification_expires_at,verification_requested_at,
