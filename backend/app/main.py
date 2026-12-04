@@ -293,8 +293,16 @@ class LoginPayload(BaseModel):
 
 class ExamTargetInput(BaseModel):
     exam_id: str = Field(min_length=1, max_length=40)
-    attempt_year: int = Field(ge=2026, le=2035)
+    attempt_year: int
     priority: int = Field(default=1, ge=1, le=4)
+
+    @field_validator("attempt_year")
+    @classmethod
+    def within_five_year_window(cls, value):
+        current_year = date.today().year
+        if value < current_year or value > current_year + 5:
+            raise ValueError(f"Choose an attempt year from {current_year} to {current_year + 5}")
+        return value
 
 class PlannerSetupPayload(BaseModel):
     preparation_start_date: date
