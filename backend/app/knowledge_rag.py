@@ -163,12 +163,20 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_sources:
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='official_source_material'")
 
+        stale_papers = [row[0] for row in db.execute(
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='pyq_paper_catalog'"
+        ).fetchall()]
+        if stale_papers and not getattr(db, "is_postgres", False):
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_papers])
+        if stale_papers:
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='pyq_paper_catalog'")
+
         # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
         stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
         if stale_ca and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         # The curated base-material catalogue is shared knowledge, not merely UI navigation.
         # Index objectives, study sequence, revision checklist and publisher links so the
@@ -292,6 +300,29 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                 source_url=row["canonical_url"], exam_id=row["exam_id"], stage=row["stage"],
                 paper_code=row["paper_code"], cycle_year=None, topic_ids=[row["topic_id"]],
                 section_locator=row["node_title"], text_content=body)
+
+        # Official PYQ paper metadata is useful knowledge even when reuse terms require link-only access.
+        try:
+            paper_rows = db.execute("""SELECT id,title,document_url,publisher,exam_id,stage,
+                paper_code,cycle_year,created_by_user_id,rights_status
+                FROM resource_documents
+                WHERE created_by_user_id IS NULL OR created_by_user_id=?
+                ORDER BY exam_id,cycle_year DESC,stage,paper_code""", (user_id,)).fetchall()
+        except sqlite3.OperationalError:
+            paper_rows = []
+        for row in paper_rows:
+            owner = row["created_by_user_id"]
+            body = (f"{row['title']}\\nExam: {row['exam_id']}\\nYear: {row['cycle_year']}\\n"
+                    f"Stage: {row['stage']}\\nPaper: {row['paper_code']}\\n"
+                    f"Publisher: {row['publisher']}\\nRights status: {row['rights_status']}\\n"
+                    "The original paper remains hosted by its publisher; this record stores metadata and a link only.")
+            counts["pyq_paper_catalog"] += _add_chunks(
+                db, owner_user_id=owner, source_type="pyq_paper_catalog",
+                source_key=f"pyq-paper:{row['id']}", title=row["title"],
+                source_label=f"{row['publisher']} · official paper metadata · {row['rights_status']}",
+                source_url=row["document_url"], exam_id=row["exam_id"], stage=row["stage"],
+                paper_code=row["paper_code"], cycle_year=row["cycle_year"],
+                section_locator="Publisher-hosted question paper", text_content=body)
 
         for row in db.execute("""SELECT q.id,q.question_number,q.question_text,q.options_json,
                     q.topic_ids_json,q.page_number,d.id AS document_id,d.title,d.document_url,
