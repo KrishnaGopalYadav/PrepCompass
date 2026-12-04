@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,9 +18,7 @@ from app.base_materials import list_base_materials
 from app.knowledge_rag import retrieve_knowledge
 
 ALLOWED_SHARED_SOURCES = {
-    "official_source_material", "syllabus", "study_resource",
-    "current_affairs", "official_exam_notice", "base_material",
-    "pyq_paper_catalog",
+    "official_source_material", "syllabus", "current_affairs", "official_exam_notice",
 }
 
 
@@ -209,8 +208,9 @@ async def generate_topic_materials(database_path: str, user_id: int,
                 insufficient += 1
                 processed += 1
                 continue
-            for chunk_id in selected_ids:
-                notes = notes.replace(f"[source: {chunk_id}]", f"[source: {chunk_id}]")
+            notes = re.sub(r"\\[source:\\s*(\\d+)\\]",
+                           lambda match: match.group(0) if int(match.group(1)) in set(selected_ids) else "",
+                           notes)
             with db.connect(database_path) as connection:
                 connection.execute("""INSERT INTO topic_study_materials(
                     exam_id,topic_id,title,notes_markdown,citations_json,source_fingerprint,
