@@ -31,7 +31,8 @@ SOURCES = [
     {"source_key": "uppsc-home-notices", "name": "UPPSC Official Notice Board",
      "url": "https://uppsc.up.nic.in/", "host": "uppsc.up.nic.in"},
 ]
-ALLOWED_HOSTS = {"upsc.gov.in", "www.upsc.gov.in", "uppsc.up.nic.in"}
+ALLOWED_HOSTS = {"upsc.gov.in", "www.upsc.gov.in", "upsconline.nic.in",
+                 "uppsc.up.nic.in", "uppsc.pariksha.nic.in"}
 EXAM_ALIASES = {
     "upsc_cse": ("civil services", "cse"),
     "upsc_ifos": ("indian forest service", "ifos"),
