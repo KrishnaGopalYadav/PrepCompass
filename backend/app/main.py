@@ -2063,6 +2063,7 @@ class NotificationPreferencesInput(BaseModel):
     quiet_start: str = "22:00"
     quiet_end: str = "07:00"
     deadline_reminders: list[int] = Field(default_factory=lambda: [30, 14, 7, 3, 1])
+    paused: bool = False
 
 
 @app.get("/api/notifications/preferences")
