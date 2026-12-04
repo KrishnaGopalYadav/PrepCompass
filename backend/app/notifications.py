@@ -320,8 +320,15 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     sent = failed = skipped = 0
     for item in due:
         channel = item["channel"]
+        preferences = get_preferences(database_path, int(item["user_id"]))
+        if not preferences["channels"].get(channel, False):
+            with _connect_rows(database_path) as conn:
+                conn.execute("UPDATE notification_deliveries SET status='cancelled',last_error='Channel disabled in user preferences' WHERE id=?",
+                             (item["id"],))
+            skipped += 1
+            continue
         if channel != "push" and item["priority"] != "urgent":
-            quiet_until = _quiet_until(get_preferences(database_path, int(item["user_id"])))
+            quiet_until = _quiet_until(preferences)
             if quiet_until:
                 with _connect_rows(database_path) as conn:
                     conn.execute("UPDATE notification_deliveries SET next_attempt_at=? WHERE id=?",
