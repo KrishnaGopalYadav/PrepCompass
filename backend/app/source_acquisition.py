@@ -94,14 +94,14 @@ class _PageParser(HTMLParser):
         if tag in {"script", "style", "noscript", "svg"} and self._skip:
             self._skip -= 1
         if tag == "a" and self._anchor_href:
-            label = re.sub(r"\\s+", " ", " ".join(self._anchor_text)).strip()
+            label = re.sub(r"\s+", " ", " ".join(self._anchor_text)).strip()
             if label:
                 self.links.append({"label": label[:300], "href": self._anchor_href[:2048]})
             self._anchor_href = ""
             self._anchor_text = []
 
     def handle_data(self, data):
-        text = re.sub(r"\\s+", " ", data).strip()
+        text = re.sub(r"\s+", " ", data).strip()
         if not text or self._skip:
             return
         self.parts.append(text)
@@ -227,7 +227,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             parser = _PageParser()
             parser.feed(html)
             page_title = source["title"]
-            excerpt = re.sub(r"\\s+", " ", " ".join(parser.parts)).strip()
+            excerpt = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
             if len(excerpt) < 80:
                 raise ValueError("Publisher page contained too little extractable text")
             clean_links = []
