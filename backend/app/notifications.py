@@ -668,7 +668,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
                              (item["id"],))
             skipped += 1
             continue
-        if channel != "push" and item["priority"] != "urgent":
+        if item["priority"] != "urgent":
             quiet_until = _quiet_until(preferences)
             if quiet_until:
                 with _connect_rows(database_path) as conn:
