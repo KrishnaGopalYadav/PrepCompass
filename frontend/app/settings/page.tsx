@@ -8,6 +8,7 @@ import { useTheme, type Theme } from "@/components/ThemeProvider";
 import {
   getCurrentUser, getNotificationPreferences, saveNotificationPreferences,
   getNotificationContact, requestNotificationPhoneVerification, verifyNotificationPhone,
+  getNotificationPushPublicKey, saveNotificationPushSubscription, removeNotificationPushSubscription,
   type User, type NotificationPreferences, type NotificationContact,
 } from "@/lib/api";
 
@@ -30,6 +31,7 @@ export default function SettingsPage() {
   const [consentWhatsapp,setConsentWhatsapp] = useState(false);
   const [verificationSent,setVerificationSent] = useState(false);
   const [contactBusy,setContactBusy] = useState(false);
+  const [pushBusy,setPushBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -49,6 +51,53 @@ export default function SettingsPage() {
 
   function update<K extends keyof NotificationPreferences>(key: K, value: NotificationPreferences[K]) {
     setPrefs(current => current ? { ...current, [key]: value } : current);
+  }
+
+  function vapidKeyBytes(value:string):Uint8Array {
+    const padding="=".repeat((4-value.length%4)%4);
+    const base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/");
+    const raw=window.atob(base64);
+    return Uint8Array.from(Array.from(raw).map(char => char.charCodeAt(0)));
+  }
+
+  async function enableBrowserPush() {
+    setPushBusy(true); setMessage(""); setError("");
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        throw new Error("This browser does not support web push notifications.");
+      }
+      const permission=await Notification.requestPermission();
+      if (permission!=="granted") throw new Error("Allow browser notifications to enable push alerts.");
+      const {public_key}=await getNotificationPushPublicKey();
+      const registration=await navigator.serviceWorker.register("/sw.js",{scope:"/"});
+      const subscription=await registration.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:vapidKeyBytes(public_key) as BufferSource
+      });
+      const json=subscription.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error("Browser returned an incomplete push subscription.");
+      await saveNotificationPushSubscription({endpoint:json.endpoint,keys:{p256dh:json.keys.p256dh,auth:json.keys.auth}});
+      const updated=await saveNotificationPreferences({...prefs!,channels:{...prefs!.channels,push:true}});
+      setPrefs(updated);
+      setMessage("Browser push notifications enabled on this device.");
+    } catch(err) { setError(err instanceof Error ? err.message : "Could not enable browser push."); }
+    finally { setPushBusy(false); }
+  }
+
+  async function disableBrowserPush() {
+    setPushBusy(true); setMessage(""); setError("");
+    try {
+      const registration=await navigator.serviceWorker.getRegistration("/");
+      const subscription=await registration?.pushManager.getSubscription();
+      if (subscription) {
+        await removeNotificationPushSubscription(subscription.endpoint);
+        await subscription.unsubscribe();
+      }
+      const updated=await saveNotificationPreferences({...prefs!,channels:{...prefs!.channels,push:false}});
+      setPrefs(updated);
+      setMessage("Browser push notifications disabled on this device.");
+    } catch(err) { setError(err instanceof Error ? err.message : "Could not disable browser push."); }
+    finally { setPushBusy(false); }
   }
 
   async function requestPhoneCode() {
@@ -136,7 +185,10 @@ export default function SettingsPage() {
           <div className="pc-account-detail"><span>SMS DELIVERY</span><label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.sms} disabled={!contact?.phone_verified_at || !contact.consent_sms} onChange={e => update("channels",{...prefs.channels,sms:e.target.checked})} /> Enable SMS alerts</label></div>
           <div className="pc-account-detail"><span>WHATSAPP DELIVERY</span><label className="pc-notification-toggle"><input type="checkbox" checked={prefs.channels.whatsapp} disabled={!contact?.phone_verified_at || !contact.consent_whatsapp} onChange={e => update("channels",{...prefs.channels,whatsapp:e.target.checked})} /> Enable WhatsApp alerts</label></div>
           <p className="pc-settings-note">SMS requires Twilio credentials. WhatsApp requires Meta Business approval, an approved template and credentials. Browser/native push still needs subscription and VAPID setup.</p>
-          <div className="pc-account-detail"><span>BROWSER / NATIVE PUSH</span><b>Subscription integration pending</b></div>
+          <div className="pc-account-detail"><span>BROWSER PUSH NOTIFICATIONS</span><b>{prefs.channels.push ? "Enabled for this browser" : "Optional device-level alerts"}</b></div>
+          <p className="pc-settings-note">Browser push requires HTTPS (or localhost), permission from your browser and server VAPID keys. Each browser must subscribe separately.</p>
+          <button type="button" className="pc-notification-refresh" disabled={pushBusy} onClick={prefs.channels.push ? disableBrowserPush : enableBrowserPush}>{pushBusy ? "Please wait…" : prefs.channels.push ? "Disable browser push" : "Enable browser push on this device"}</button>
+          <div className="pc-account-detail"><span>NATIVE ANDROID / IOS PUSH</span><b>FCM / APNs integration pending</b></div>
 
           <div className="pc-account-detail"><span>EXAM FILTER</span><b>Select the exams you want alerts for</b></div>
           <div className="pc-notification-options">
