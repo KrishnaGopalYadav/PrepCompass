@@ -48,6 +48,8 @@ def test_official_exam_sources_are_seeded_and_allowlisted(tmp_path):
     assert {x["source_key"] for x in sources} >= {
         "upsc-active-examinations", "upsc-examination-calendar",
         "upsc-examination-notifications", "uppsc-notifications", "uppsc-home-notices",
+        "uppsc-exam-calendar", "uppsc-advertisements", "upsc-ifos-rules-gazette",
+        "moefcc-forest-recruitment",
     }
     assert all(x["source_url"].startswith("https://") for x in sources)
 
