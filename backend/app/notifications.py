@@ -135,8 +135,11 @@ PUSH_ALLOWED_HOSTS = {"fcm.googleapis.com","updates.push.services.mozilla.com","
 def save_push_subscription(database_path,user_id,subscription):
     endpoint=subscription.get("endpoint","")
     keys=subscription.get("keys") or {}
-    parsed=httpx.URL(endpoint) if isinstance(endpoint,str) else None
-    if not parsed or parsed.scheme!="https" or parsed.host not in PUSH_ALLOWED_HOSTS:
+    try:
+        parsed=httpx.URL(endpoint) if isinstance(endpoint,str) else None
+    except Exception:
+        parsed=None
+    if not parsed or parsed.scheme!="https" or parsed.host not in PUSH_ALLOWED_HOSTS or parsed.port not in {None,443}:
         raise ValueError("Unsupported browser push endpoint")
     p256dh,auth=keys.get("p256dh",""),keys.get("auth","")
     if not p256dh or not auth or len(endpoint)>2048:
@@ -156,6 +159,7 @@ def save_push_subscription(database_path,user_id,subscription):
 
 
 def remove_push_subscription(database_path,user_id,endpoint):
+    ensure_notifications_schema(database_path)
     with _connect_rows(database_path) as conn:
         cur=conn.execute("DELETE FROM notification_push_subscriptions WHERE user_id=? AND endpoint=?",
                          (user_id,endpoint))
