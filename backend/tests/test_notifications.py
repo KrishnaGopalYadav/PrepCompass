@@ -47,7 +47,7 @@ def test_notification_is_deduplicated_and_read_is_user_scoped(tmp_path):
 
 def test_delivery_queue_retries_provider_failures(tmp_path):
     path=setup_db(tmp_path)
-    save_preferences(path,1,{"channels":{"email":True}})
+    save_preferences(path,1,{"channels":{"email":True},"quiet_start":"00:00","quiet_end":"00:00"})
     notification_id=enqueue_notification(path,1,"progress","Weekly report","Your week","weekly:2026-12-01")
     result=process_delivery_queue(path,sender_overrides={"email":lambda *_: (_ for _ in ()).throw(RuntimeError("mail down"))})
     assert result["failed"] == 1
@@ -98,3 +98,14 @@ def test_unavailable_channels_cannot_be_enabled_before_verification(tmp_path):
     path=setup_db(tmp_path)
     with pytest.raises(ValueError,match="phone verification"):
         save_preferences(path,1,{"channels":{"whatsapp":True}})
+
+
+def test_quiet_hours_defer_non_urgent_delivery():
+    from datetime import datetime, timezone
+    from app.notifications import _quiet_until
+    prefs={"quiet_start":"22:00","quiet_end":"07:00"}
+    current=datetime(2026,12,1,18,0,tzinfo=timezone.utc)  # 23:30 in India
+    deferred=_quiet_until(prefs,current)
+    assert deferred == "2026-12-02T01:30:00+00:00"
+    daytime=datetime(2026,12,1,6,0,tzinfo=timezone.utc)  # 11:30 in India
+    assert _quiet_until(prefs,daytime) is None
