@@ -164,6 +164,8 @@ def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
             redirected = urljoin(safe_url, location)
             _safe_source_url(redirected, expected_host)
             response = client.get(redirected)
+            if response.is_redirect:
+                raise ValueError("Publisher returned multiple redirects; acquisition stopped")
         response.raise_for_status()
         media_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
         if media_type not in {"text/html", "application/xhtml+xml"}:
@@ -195,7 +197,7 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
          "link_only", digest, now_iso(), status_code))
 
 
-def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None) -> dict:
+def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,\n                           batch_size: int = 12) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     started = now_iso()
@@ -208,7 +210,10 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
         sources = [source for source in sources if source["source_id"] in allowed]
     checked = succeeded = failed = records = 0
     errors: list[str] = []
+    batch_size = max(1, min(30, int(batch_size)))
     for source in sources:
+        if checked >= batch_size:
+            break
         parsed = urlparse(source.get("landing_url") or source.get("canonical_url") or "")
         host = (parsed.hostname or "").lower()
         if not host or parsed.scheme != "https":
@@ -220,6 +225,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             continue
         checked += 1
         try:
+            source_records = 0
             if fetcher:
                 html, status_code = fetcher(source["landing_url"])
             else:
@@ -252,7 +258,9 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                     _record_page(connection, source, link["url"], label, label,
                                  [], status_code)
                     records += 1
+                    source_records += 1
                 records += 1
+                source_records += 1
                 connection.execute("""INSERT INTO source_ingestion_state(
                     source_id,status,last_attempt_at,last_success_at,next_attempt_at,
                     failure_count,last_error,documents_seen)
@@ -262,7 +270,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                     next_attempt_at=excluded.next_attempt_at,failure_count=0,last_error='',
                     documents_seen=excluded.documents_seen""",
                     (source["source_id"], "completed", started, started,
-                     (datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(), records))
+                     (datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(), source_records))
             succeeded += 1
         except Exception as exc:
             failed += 1
