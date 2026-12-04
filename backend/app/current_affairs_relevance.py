@@ -18,7 +18,7 @@ from pathlib import Path
 
 from app import db as sqlite3
 
-CLASSIFIER_VERSION = "syllabus-pyq-v1"
+CLASSIFIER_VERSION = "syllabus-pyq-v2"
 EXAMS = ("upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo")
 STOP_WORDS = {
     "about", "after", "against", "among", "also", "and", "are", "been", "being",
@@ -62,6 +62,36 @@ ALIASES = {
     "ifos.geology.general_geology": ("plate tectonics", "earthquake", "volcanism", "geodynamics"),
     "ifos.geology.geomorphology": ("geomorphology", "remote sensing", "landform", "weathering"),
     "ifos.geology.hydrogeology": ("hydrogeology", "aquifer", "groundwater recharge", "groundwater"),
+    "ifos.geology.earth_origin": ("origin of earth", "earth formation", "solar nebula", "meteorite"),
+    "ifos.geology.volcanology": ("volcano", "volcanic eruption", "magma", "lava"),
+    "ifos.geology.seismology": ("earthquake", "seismicity", "seismic waves", "earthquake magnitude"),
+    "ifos.geology.plate_tectonics": ("plate tectonics", "continental drift", "sea floor spreading", "subduction zone"),
+    "ifos.geology.remote_sensing_gis": ("remote sensing", "geographic information system", "gis", "satellite imagery"),
+    "ifos.geology.geologic_mapping": ("geological map", "geologic mapping", "map interpretation"),
+    "ifos.geology.stress_strain": ("rock deformation", "stress strain", "strain ellipsoid", "tectonic stress"),
+    "ifos.geology.folds_faults": ("fold", "fault", "fault zone", "structural geology"),
+    "ifos.geology.microfossils": ("microfossil", "foraminifera", "palynology", "conodont"),
+    "ifos.geology.fossil_groups": ("trilobite", "brachiopod", "ammonoid", "fossil assemblage"),
+    "ifos.geology.groundwater_aquifers": ("aquifer", "groundwater recharge", "groundwater exploration", "groundwater storage"),
+    "ifos.geology.groundwater_exploration_management": ("groundwater management", "aquifer mapping", "groundwater conservation"),
+    "ifos.geology.optical_mineralogy": ("optical mineralogy", "birefringence", "pleochroism", "polarising microscope"),
+    "ifos.geology.silicate_minerals": ("silicate mineral", "feldspar", "pyroxene", "amphibole", "olivine"),
+    "ifos.geology.magma_generation_differentiation": ("magma generation", "magmatic differentiation", "magma chamber"),
+    "ifos.geology.igneous_petrography": ("igneous petrology", "granite", "basalt", "deccan traps", "carbonatite"),
+    "ifos.geology.metamorphic_facies": ("metamorphic facies", "metamorphism", "granulite", "migmatite"),
+    "ifos.geology.sediment_processes": ("sediment transport", "sediment deposition", "diagenesis", "sedimentology"),
+    "ifos.geology.facies_provenance": ("sedimentary facies", "sediment provenance", "depositional environment"),
+    "ifos.geology.ore_deposit_genesis": ("ore deposit", "mineralisation", "metallogenic", "ore genesis"),
+    "ifos.geology.indian_mineral_deposits": ("iron ore deposit", "bauxite deposit", "copper deposit", "uranium deposit"),
+    "ifos.geology.coal_petroleum": ("coal basin", "petroleum basin", "hydrocarbon exploration"),
+    "ifos.geology.mineral_policy_conservation": ("mineral conservation", "critical minerals", "mineral policy", "marine minerals"),
+    "ifos.geology.geological_prospecting": ("geochemical prospecting", "geophysical prospecting", "mineral exploration"),
+    "ifos.geology.sampling_reserve_estimation": ("ore reserve estimation", "mineral sampling", "grade estimation"),
+    "ifos.geology.mining_beneficiation": ("mineral beneficiation", "ore dressing", "mine tailings", "mining methods"),
+    "ifos.geology.cosmochemistry_earth_composition": ("earth composition", "cosmic abundance", "meteorite composition"),
+    "ifos.geology.crystal_chemistry_thermodynamics": ("crystal chemistry", "isomorphism", "polymorphism", "geochemical thermodynamics"),
+    "ifos.geology.environmental_hazards": ("mine waste", "landslide hazard", "coastal erosion", "geological hazard"),
+    "ifos.geology.pollution_legislation": ("groundwater pollution", "mine pollution", "radioactive waste", "environmental geology"),
     "up.state_specific.up_history": ("uttar pradesh history", "awadh", "bundelkhand history", "1857 uttar pradesh"),
     "up.state_specific.up_geography": ("uttar pradesh geography", "up river", "bundelkhand", "purvanchal"),
     "up.state_specific.up_agriculture": ("uttar pradesh agriculture", "up irrigation", "sugarcane", "western up agriculture"),
@@ -93,20 +123,22 @@ DOMAIN_NODES = {
         "gs.environment": ("ifos-pre-gs1", "ifos-main-gk"),
         "gs.security_disaster": ("ifos-pre-gs1", "ifos-main-gk"),
         "ifos.forestry": ("ifos-forestry", "ifos-forestry-silvi", "ifos-forestry-agro", "ifos-forestry-soils", "ifos-forestry-mgmt", "ifos-forestry-protect", "ifos-forestry-law"),
-        "ifos.geology": ("ifos-geology", "ifos-geology-general", "ifos-geology-geomorph", "ifos-geology-structural", "ifos-geology-paleo", "ifos-geology-strat", "ifos-geology-hydro"),
+        "ifos.geology": ("ifos-geology", "ifos-geology-general", "ifos-geology-geomorph", "ifos-geology-structural", "ifos-geology-paleo", "ifos-geology-strat", "ifos-geology-hydro",
+                         "ifos-geology-mineralogy", "ifos-geology-petrology", "ifos-geology-sedimentology",
+                         "ifos-geology-economic", "ifos-geology-mining", "ifos-geology-geochemistry"),
     },
     "uppsc_pcs": {
-        "gs.history_culture": ("pcs-pre-gs1", "pcs-mains-gs1", "pcs-mains-gs5"),
-        "gs.geography": ("pcs-pre-gs1", "pcs-mains-gs1", "pcs-mains-gs6"),
-        "gs.polity_governance": ("pcs-pre-gs1", "pcs-mains-gs2", "pcs-mains-gs5"),
-        "gs.economy": ("pcs-pre-gs1", "pcs-mains-gs3", "pcs-mains-gs6"),
+        "gs.history_culture": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-history", "pcs-mains-gs1", "pcs-mains-gs5"),
+        "gs.geography": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-geography", "pcs-mains-gs1", "pcs-mains-gs6"),
+        "gs.polity_governance": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-polity", "pcs-mains-gs2", "pcs-mains-gs5"),
+        "gs.economy": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-economy", "pcs-mains-gs3", "pcs-mains-gs6"),
         "gs.social_justice": ("pcs-pre-gs1", "pcs-mains-gs2", "pcs-mains-gs5"),
         "gs.international_relations": ("pcs-mains-gs2",),
-        "gs.science_technology": ("pcs-pre-gs1", "pcs-mains-gs3"),
-        "gs.environment": ("pcs-pre-gs1", "pcs-mains-gs1", "pcs-mains-gs3", "pcs-mains-gs6"),
+        "gs.science_technology": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-science", "pcs-mains-gs3"),
+        "gs.environment": ("pcs-pre-gs1", "pcs26-pre-gs1", "pcs26-pre-environment", "pcs-mains-gs1", "pcs-mains-gs3", "pcs-mains-gs6"),
         "gs.security_disaster": ("pcs-mains-gs2", "pcs-mains-gs3", "pcs-mains-gs5"),
         "gs.ethics": ("pcs-mains-gs4",),
-        "up.state_specific": ("pcs-mains-gs5", "pcs-mains-gs6", "pcs-pre-gs1"),
+        "up.state_specific": ("pcs-mains-gs5", "pcs-mains-gs6", "pcs-pre-gs1", "pcs26-pre-gs1"),
     },
     "uppsc_acf_rfo": {
         "gs.history_culture": ("acf-pre-gs1", "acf-main-gs1"),
@@ -162,7 +194,10 @@ def _load_syllabus_nodes(database_path: str) -> dict[str, dict]:
     try:
         with sqlite3.connect(database_path) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute("""SELECT n.node_id,n.exam_id,n.source_id,n.stage,n.paper_code,n.title,n.description,n.source_locator,
+            columns = {row[1] for row in db.execute("PRAGMA table_info(syllabus_nodes)")}
+            taxonomy_column = "n.taxonomy_topic_id" if "taxonomy_topic_id" in columns else "'' AS taxonomy_topic_id"
+            rows = db.execute(f"""SELECT n.node_id,n.exam_id,n.source_id,n.stage,n.paper_code,n.title,n.description,n.source_locator,
+                {taxonomy_column},
                 s.title source_title,s.document_url source_document_url,s.verification_status source_verification_status,s.cycle_year source_cycle_year
                 FROM syllabus_nodes n LEFT JOIN syllabus_sources s ON s.source_id=n.source_id
                 ORDER BY n.exam_id,n.stage,n.sort_order""").fetchall()
@@ -205,8 +240,16 @@ def _phrase_hits(text: str, phrases: tuple[str, ...] | list[str]) -> list[str]:
 
 
 def _node_evidence(exam_id: str, domain_id: str, syllabus_nodes: dict[str, dict]) -> list[dict]:
-    node_ids = DOMAIN_NODES.get(exam_id, {}).get(domain_id, ())
-    return [syllabus_nodes[node_id] for node_id in node_ids if node_id in syllabus_nodes]
+    node_ids = list(DOMAIN_NODES.get(exam_id, {}).get(domain_id, ()))
+    # Granular IFoS forestry/geology study nodes are linked by their exact taxonomy IDs.
+    # Include them as evidence without borrowing IFoS optional-subject source records for ACF/RFO.
+    if exam_id == "upsc_ifos" and domain_id in {"ifos.forestry", "ifos.geology"}:
+        node_ids.extend(
+            node_id for node_id, node in syllabus_nodes.items()
+            if node.get("exam_id") == exam_id
+            and str(node.get("taxonomy_topic_id") or "").startswith(domain_id + ".")
+        )
+    return [syllabus_nodes[node_id] for node_id in dict.fromkeys(node_ids) if node_id in syllabus_nodes]
 
 
 def _score_topic(
