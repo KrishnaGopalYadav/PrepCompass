@@ -353,8 +353,12 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
                 for row in batch:
                     candidate = by_id.get(int(row["id"]),{})
                     raw_ids = candidate.get("topic_ids",[]) if isinstance(candidate,dict) else []
+                    exam_ids = json.loads(row["exam_ids_json"] or "[]")
+                    document_allowed = {item for item in allowed_ids
+                        if (not item.startswith("ifos.") or any(exam in {"upsc_ifos","uppsc_acf_rfo"} for exam in exam_ids))
+                        and (not item.startswith("up.state_specific") or any(exam in {"uppsc_pcs","uppsc_acf_rfo"} for exam in exam_ids))}
                     topics = list(dict.fromkeys(item for item in raw_ids[:5]
-                                                if isinstance(item,str) and item in allowed_ids))
+                                                if isinstance(item,str) and item in document_allowed))
                     try:
                         confidence = max(0.0,min(1.0,float(candidate.get("confidence",0))))
                     except (TypeError,ValueError):
