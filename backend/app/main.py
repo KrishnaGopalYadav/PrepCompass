@@ -46,6 +46,7 @@ from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
 from app.archive_backfill import archive_coverage_report
+from app.study_support import build_study_pack, score_practice_test, ensure_study_support_schema, save_test_attempt
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -187,6 +188,7 @@ ensure_notifications_schema(DATABASE_PATH)
 ensure_learning_schema(DATABASE_PATH)
 ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
+ensure_study_support_schema(DATABASE_PATH)
 apply_schema_migrations(DATABASE_PATH)
 
 app = FastAPI(
