@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.current_affairs_worker import (archive_window, run_archive_poll, run_relevance_refresh,
-                                        run_pending_pyq_classification)
+                                        run_pending_pyq_classification, run_auto_map_pyq_candidates)
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -217,3 +217,40 @@ def test_background_worker_classifies_pending_pyqs_without_candidate_action(tmp_
     assert len(calls) == 3
     assert (10, 1, 100) in calls
     assert (11, 1, 100) in calls and (11, 2, 100) in calls
+
+
+
+def test_high_confidence_official_paper_metadata_maps_for_all_users(tmp_path):
+    import sqlite3
+    from app.resource_catalog import ensure_resource_schema
+    from app.stage2_engine import ensure_stage2_schema
+    from app.document_pipeline import ensure_document_pipeline_schema
+
+    path = str(tmp_path / "auto-map-papers.db")
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+        db.executemany("INSERT INTO users(id) VALUES(?)", [(1,), (2,)])
+    ensure_resource_schema(path)
+    ensure_stage2_schema(path)
+    ensure_document_pipeline_schema(path)
+    with sqlite3.connect(path) as db:
+        db.execute("""INSERT INTO discovered_pdf_links(
+            source_id,document_url,first_seen_at,last_seen_at,discovery_count,
+            inferred_exam_ids_json,inferred_cycle_year,inferred_stage,inferred_paper_code,
+            inferred_title,inferred_language,inference_confidence,metadata_status)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("upsc-pyq-current","https://www.upsc.gov.in/files/cse-2024-gs1.pdf",
+             "2026-12-04","2026-12-04",1,'["upsc_cse"]',2024,"preliminary","GS-I",
+             "Civil Services Preliminary General Studies Paper I","English",0.96,"suggested"))
+
+    result = run_auto_map_pyq_candidates(path)
+    assert result["candidates_checked"] == 1
+    assert result["papers_created"] == 1
+    assert result["user_exam_mappings_created"] == 2
+    with sqlite3.connect(path) as db:
+        document = db.execute("SELECT rights_status,created_by_user_id FROM resource_documents").fetchone()
+        mappings = db.execute("SELECT COUNT(*),MIN(review_status),MIN(rights_status) FROM pyq_link_mappings").fetchone()
+        candidate_status = db.execute("SELECT review_status FROM discovered_pdf_links").fetchone()[0]
+    assert document == ("link_only", None)
+    assert mappings == (2, "auto_classified", "link_only")
+    assert candidate_status == "auto_classified"
