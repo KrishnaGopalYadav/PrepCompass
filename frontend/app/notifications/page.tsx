@@ -42,7 +42,7 @@ export default function NotificationsPage() {
   return <AppShell userName={user.display_name} title="Notification inbox">
     <div className="pc-page-heading">
       <div><div className="pc-kicker">YOUR UPDATES</div><h1>Notification inbox</h1><p>Official exam notices, deadlines and preparation progress updates.</p></div>
-      <button type="button" className="pc-secondary-button" onClick={refresh}>Refresh</button>
+      <button type="button" className="pc-notification-refresh" onClick={refresh}>Refresh</button>
     </div>
     {error && <p role="alert" className="pc-settings-note">{error}</p>}
     {loading ? <section className="pc-panel">Loading your notifications…</section> :
@@ -52,7 +52,7 @@ export default function NotificationsPage() {
         <h2>{item.title}</h2><p>{item.body}</p>
         <div className="pc-notification-actions">
           {item.source_url && <a href={item.source_url} target="_blank" rel="noreferrer">Open official source <ExternalLink size={14}/></a>}
-          {!item.read_at && <button type="button" className="pc-secondary-button" onClick={() => markRead(item.id)}><Check size={14}/> Mark as read</button>}
+          {!item.read_at && <button type="button" className="pc-notification-refresh" onClick={() => markRead(item.id)}><Check size={14}/> Mark as read</button>}
           {item.read_at && <span className="pc-settings-note">Read</span>}
         </div>
       </article>)}</div>}
