@@ -11,7 +11,6 @@ import {
   BookOpen,
   CalendarDays,
   FileText,
-  ClipboardCheck,
   GraduationCap,
   ChevronDown,
   ChevronLeft,
@@ -60,7 +59,6 @@ const preparationLinks: NavigationItem[] = [
   { href: "/resources", label: "PYQ documents", icon: FileText },
   { href: "/pyq-library", label: "Official PYQ pipeline", icon: FileText },
   { href: "/pyq-coverage", label: "Syllabus & PYQ coverage", icon: BarChart3 },
-  { href: "/pyq-review", label: "Question review", icon: ClipboardCheck },
   { href: "/assessments", label: "Mock assessments", icon: GraduationCap },
 ];
 
