@@ -351,6 +351,8 @@ export const saveNotificationPushSubscription = (subscription:{endpoint:string;k
 export const removeNotificationPushSubscription = (endpoint:string) =>
   request<{status:string}>("/api/notifications/push/unsubscribe",{method:"POST",body:JSON.stringify({endpoint})});
 
+export const saveNotificationContactConsent = (payload:{consent_sms:boolean;consent_whatsapp:boolean}) =>
+  request<NotificationContact>("/api/notifications/contact/consent",{method:"PUT",body:JSON.stringify(payload)});
 export const requestNotificationPhoneVerification = (payload:{phone_e164:string;consent_sms:boolean;consent_whatsapp:boolean}) =>
   request<{status:string;expires_in_seconds:number;resend_after_seconds:number}>("/api/notifications/contact/request-verification",{
     method:"POST",body:JSON.stringify(payload)
