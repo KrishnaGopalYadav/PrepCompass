@@ -25,10 +25,10 @@ def test_preferences_default_to_opt_in_off_and_round_trip(tmp_path):
     path=setup_db(tmp_path)
     prefs=get_preferences(path,1)
     assert not any(prefs["channels"].values())
-    saved=save_preferences(path,1,{"channels":{"email":True,"sms":True,"unknown":True},
+    saved=save_preferences(path,1,{"channels":{"email":True,"unknown":True},
         "exam_ids":["upsc_cse","not-real"],"deadline_reminders":[30,7,1],
         "quiet_start":"21:30","quiet_end":"06:30","weekly_digest":False})
-    assert saved["channels"] == {"email":True,"sms":True,"whatsapp":False,"push":False}
+    assert saved["channels"] == {"email":True,"sms":False,"whatsapp":False,"push":False}
     assert saved["exam_ids"] == ["upsc_cse"]
     assert saved["deadline_reminders"] == [30,7,1]
     assert saved["weekly_digest"] is False
@@ -90,3 +90,11 @@ def test_weekly_progress_report_waits_until_week_end_and_is_deduplicated(tmp_pat
     assert again["reports_queued"] == 1
     assert len(list_notifications(path,1)) == 1
     assert "150 of 720 planned minutes" in list_notifications(path,1)[0]["body"]
+
+
+def test_unavailable_channels_cannot_be_enabled_before_verification(tmp_path):
+    import pytest
+    from app.notifications import save_preferences
+    path=setup_db(tmp_path)
+    with pytest.raises(ValueError,match="phone verification"):
+        save_preferences(path,1,{"channels":{"whatsapp":True}})
