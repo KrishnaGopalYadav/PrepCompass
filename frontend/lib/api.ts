@@ -79,6 +79,22 @@ export const generateStudyPlan = (horizon_days = 28) =>
       "/api/planner/generate", { method: "POST", body: JSON.stringify({ horizon_days }) }
     );
 export const getGeneratedPlan = () => request<GeneratedPlanResponse>("/api/planner/plan");
+
+export type StudyPack = {
+  topic:string; subject:string; exam_context:string[];
+  study_resources:{title:string;url:string;kind:string;free:boolean}[];
+  practice_test:{title:string;question_count:number;time_limit_minutes:number;question_origin:string;
+    questions:{id:string;prompt:string;options:string[]}[]};
+  study_guidance:string;resource_notice:string;
+};
+export const getPlannerTaskStudyPack = (taskId:number) =>
+  request<StudyPack>(`/api/planner/tasks/${taskId}/study-pack`);
+export const submitPlannerTaskPracticeTest = (taskId:number,answers:Record<string,number>) =>
+  request<{attempt_id:number;total:number;correct:number;incorrect:number;percentage:number;
+    results:{question_id:string;correct:boolean;correct_option:number;explanation:string}[]}>(
+      `/api/planner/tasks/${taskId}/practice-test`,{method:"POST",body:JSON.stringify({answers})}
+    );
+
 export const updatePlanTask = (taskId: number, payload: {
   status: "planned" | "in_progress" | "completed" | "partial" | "skipped";
   actual_minutes: number; notes: string;
