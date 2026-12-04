@@ -24,9 +24,7 @@ export default function PyqLibraryPage() {
   const [links,setLinks] = useState<DiscoveredPyqLink[]>([]);
   const [mappings,setMappings] = useState<PyqLinkMapping[]>([]);
   const [coverage,setCoverage] = useState<PyqCoverageMatrix|null>(null);
-  const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
-  const [notice,setNotice] = useState("");
 
   async function refresh() {
     const [l,m,c] = await Promise.all([
@@ -52,10 +50,9 @@ export default function PyqLibraryPage() {
     <div className="pc-page-heading">
       <div><div className="pc-kicker">OFFICIAL SOURCES · AUTOMATIC CLASSIFICATION</div><h1>PYQ acquisition pipeline</h1>
       <p>PrepCompass discovers official papers, identifies exam/year/stage/paper, maps them to your selected exams and classifies eligible extracted questions in the background.</p></div>
-      <button className="pc-secondary" disabled={busy} onClick={()=>refresh()}><RefreshCw size={15}/> Refresh</button>
+      <button className="pc-secondary" onClick={()=>refresh()}><RefreshCw size={15}/> Refresh</button>
     </div>
     {error && <div className="pc-alert">{error}</div>}
-    {notice && <div className="pc-alert" style={{background:"var(--pc-success-soft, #edf7f1)",color:"var(--pc-success, #286d55)"}}>{notice}</div>}
 
     <section className="pc-panel" style={{marginBottom:16}}>
       <div className="pc-section-head"><div><div className="pc-kicker">AUTOMATED STEP 1</div><h2 className="pc-section-title">Official paper discovery</h2></div><ShieldCheck size={22}/></div>
