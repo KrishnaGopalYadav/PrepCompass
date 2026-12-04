@@ -262,6 +262,30 @@ def _send_whatsapp(recipient, title, body):
     response.raise_for_status()
 
 
+def _quiet_until(preferences, now=None):
+    """Return UTC retry time while inside configured Asia/Kolkata quiet hours."""
+    from zoneinfo import ZoneInfo
+    local_tz = ZoneInfo(os.getenv("PREPCOMPASS_TIMEZONE", "Asia/Kolkata"))
+    current = (now or datetime.now(timezone.utc)).astimezone(local_tz)
+    start_h, start_m = map(int, preferences["quiet_start"].split(":"))
+    end_h, end_m = map(int, preferences["quiet_end"].split(":"))
+    start = current.replace(hour=start_h,minute=start_m,second=0,microsecond=0)
+    end = current.replace(hour=end_h,minute=end_m,second=0,microsecond=0)
+    if start == end:
+        return None
+    if start < end:
+        quiet = start <= current < end
+    else:
+        quiet = current >= start or current < end
+    if not quiet:
+        return None
+    if current < end:
+        next_end = end
+    else:
+        next_end = end + timedelta(days=1)
+    return next_end.astimezone(timezone.utc).isoformat()
+
+
 def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=None):
     """Send due deliveries; transient failures back off and are retained for inspection."""
     ensure_notifications_schema(database_path)
@@ -269,7 +293,7 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     senders.update(sender_overrides or {})
     with db.connect(database_path) as conn:
         due = conn.execute("""SELECT d.id,d.notification_id,d.channel,d.attempt_count,
-            n.user_id,n.title,n.body,u.email
+            n.user_id,n.title,n.body,n.priority,u.email
             FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id
             JOIN users u ON u.id=n.user_id
             WHERE d.status IN ('queued','retry') AND d.next_attempt_at<=?
@@ -277,6 +301,14 @@ def process_delivery_queue(database_path=DATABASE, limit=50, sender_overrides=No
     sent = failed = skipped = 0
     for item in due:
         channel = item["channel"]
+        if channel != "push" and item["priority"] != "urgent":
+            quiet_until = _quiet_until(get_preferences(database_path, int(item["user_id"])))
+            if quiet_until:
+                with db.connect(database_path) as conn:
+                    conn.execute("UPDATE notification_deliveries SET next_attempt_at=? WHERE id=?",
+                                 (quiet_until,item["id"]))
+                skipped += 1
+                continue
         if channel == "push":
             error = "Browser/native push provider is not configured"
             with db.connect(database_path) as conn:
