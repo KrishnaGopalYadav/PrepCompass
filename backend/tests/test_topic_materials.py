@@ -73,6 +73,10 @@ def test_stale_topic_notes_are_removed_when_evidence_becomes_insufficient(tmp_pa
     import json
     path = str(tmp_path / "stale-topic-notes.db")
     materials.ensure_topic_material_schema(path)
+    monkeypatch.setattr(materials, "list_base_materials", lambda **kwargs: {"items":[{
+        "topic_id":"polity-constitution","exam_ids":["upsc_cse"],"title":"Constitution",
+        "domain":"Polity","learning_objectives":[],"study_sequence":[]
+    }]})
     with db.connect(path) as connection:
         connection.execute("""INSERT INTO topic_study_materials(
             exam_id,topic_id,title,notes_markdown,citations_json,source_fingerprint,
