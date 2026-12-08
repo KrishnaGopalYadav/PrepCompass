@@ -140,8 +140,11 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
                            doc.get("rights_basis","") != entry["rights_basis"] or
                            doc.get("rights_evidence_url","") != entry["license_url"])
                 connection.execute("""UPDATE source_ingestion_documents SET rights_status=?,
-                    rights_basis=?,rights_evidence_url=?,rights_verified_at=?,rights_policy_managed=1
-                    WHERE id=?""", (entry["rights_status"],entry["rights_basis"],entry["license_url"],now_iso(),doc["id"]))
+                    rights_basis=?,rights_evidence_url=?,
+                    rights_verified_at=CASE WHEN ? THEN ? ELSE rights_verified_at END,
+                    rights_policy_managed=1 WHERE id=?""",
+                    (entry["rights_status"],entry["rights_basis"],entry["license_url"],
+                     int(changed),now_iso(),doc["id"]))
                 allowed += 1
                 enabled += int(changed)
             elif doc["rights_policy_managed"]:
