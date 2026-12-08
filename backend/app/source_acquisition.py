@@ -498,7 +498,9 @@ def source_acquisition_status(database_path: str) -> dict:
             SUM(CASE WHEN document_kind='pdf_reference' THEN 1 ELSE 0 END) AS pdf_references,
             SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS auto_classified,
             SUM(CASE WHEN classification_status IN ('metadata_only','needs_auto_reprocess','pending') THEN 1 ELSE 0 END) AS awaiting_classification,
-undefined""").fetchone()
+            SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
+            SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
+            FROM source_ingestion_documents""").fetchone()
         classification_attempts = int(connection.execute(
             "SELECT COALESCE(SUM(classification_attempts),0) FROM source_ingestion_documents"
         ).fetchone()[0])
