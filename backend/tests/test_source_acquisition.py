@@ -337,3 +337,49 @@ def test_sitemap_discovered_extensionless_pages_are_fetched_and_classified(tmp_p
     assert "biodiversity monitoring" in row[1].lower()
     assert row[2] == "extracted_html"
     assert row[3] == "linked_publication"
+
+
+
+def test_extracted_rights_cleared_pdf_pages_are_automatically_classified(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    from app import db
+    from app.source_document_pipeline import ensure_source_pdf_schema
+    import app.source_acquisition as acquisition
+
+    path = str(tmp_path / "pdf-page-classification.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    ensure_source_pdf_schema(path)
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("fsi-isfr","https://fsi.nic.in/report.pdf","India State of Forest Report",
+             "Forest Survey of India","report.pdf",'["upsc_ifos"]','[]',0,"metadata_only",
+             "licensed","pdf-meta-hash","2026-12-08","extracted_pdf","application/pdf","pdf_reference"))
+        document_id = connection.execute("SELECT id FROM source_ingestion_documents WHERE document_url LIKE '%report.pdf'").fetchone()[0]
+        page_text = ("Forest conservation, silviculture, biodiversity, forest cover, forest management, "
+                     "wildlife habitat, ecological restoration and protected area management. ") * 10
+        connection.execute("""INSERT INTO source_document_pages(
+            document_id,page_number,text_content,text_hash,extraction_method,char_count)
+            VALUES(?,1,?,'page-hash','text',?)""",(document_id,page_text,len(page_text)))
+    async def fake_generate_json(**kwargs):
+        document = kwargs["input_data"]["documents"][0]
+        assert document["evidence_basis"] == "rights_cleared_pdf_page_text"
+        return {"data":{"classifications":[{"document_id":document["document_id"],
+            "topic_ids":["ifos.forestry.silviculture"],"confidence":0.94,
+            "rationale":"Extracted page discusses forestry and silviculture."}]},
+            "provider":"ollama","model":"test-pdf-classifier"}
+    monkeypatch.setattr(acquisition,"generate_json",fake_generate_json)
+    result = asyncio.run(acquisition.classify_source_documents_with_ai(path))
+    assert result["documents_processed"] == 1
+    assert result["documents_classified"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT topic_ids_json,classification_status,
+            classification_context_json FROM source_ingestion_documents WHERE id=?""",(document_id,)).fetchone()
+    assert json.loads(row[0]) == ["ifos.forestry.silviculture"]
+    assert row[1] == "auto_classified"
+    assert json.loads(row[2])["evidence_basis"] == "rights_cleared_pdf_page_text"

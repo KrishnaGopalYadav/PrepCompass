@@ -680,7 +680,9 @@ def source_acquisition_status(database_path: str) -> dict:
 
 
 async def classify_source_documents_with_ai(database_path: str, limit: int = 24) -> dict:
-    """Use configured free/local AI to classify source excerpts the deterministic crosswalk could not map."""
+    """Classify weak HTML excerpts and rights-cleared extracted PDF pages with free/local AI."""
+    from app.source_document_pipeline import ensure_source_pdf_schema
+    ensure_source_pdf_schema(database_path)
     taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
     taxonomy = json.loads(taxonomy_path.read_text(encoding="utf-8"))
     topic_catalog = []
@@ -695,10 +697,36 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
                 classification_attempts,classification_next_attempt_at
             FROM source_ingestion_documents
             WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
-              AND length(trim(excerpt_text))>=250
+              AND (length(trim(excerpt_text))>=250 OR EXISTS (
+                    SELECT 1 FROM source_document_pages p
+                    WHERE p.document_id=source_ingestion_documents.id
+                      AND length(trim(p.text_content))>=250
+                  ))
               AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)
             ORDER BY COALESCE(classification_next_attempt_at,''),fetched_at DESC,id LIMIT ?""",
             (now_iso(), max(1,min(200,limit)))).fetchall()
+    if not rows:
+        return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
+    prepared_rows = []
+    with db.connect(database_path) as connection:
+        for row in rows:
+            item = dict(row)
+            excerpt = (item.get("excerpt_text") or "").strip()
+            basis = "publisher_html_excerpt"
+            if len(excerpt) < 250:
+                pages = connection.execute("""SELECT page_number,text_content FROM source_document_pages
+                    WHERE document_id=? AND length(trim(text_content))>=80
+                    ORDER BY page_number LIMIT 12""", (item["id"],)).fetchall()
+                if pages:
+                    excerpt = "\\n\\n".join(
+                        f"[PDF page {page[0]}] {page[1]}" for page in pages
+                    )
+                    basis = "rights_cleared_pdf_page_text"
+            if len(excerpt) >= 250:
+                item["_classification_excerpt"] = excerpt[:12000]
+                item["_classification_basis"] = basis
+                prepared_rows.append(item)
+    rows = prepared_rows
     if not rows:
         return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
     processed = classified = failures = 0
@@ -709,7 +737,8 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
             "documents": [{
                 "document_id": int(row["id"]), "title": row["title"],
                 "publisher": row["publisher"], "exam_ids": json.loads(row["exam_ids_json"] or "[]"),
-                "excerpt": row["excerpt_text"][:3500],
+                "excerpt": row["_classification_excerpt"][:3500],
+                "evidence_basis": row["_classification_basis"],
             } for row in batch],
         }
         instructions = (
@@ -744,6 +773,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
                         "classifier":"free_local_ai","provider":response.get("provider"),
                         "model":response.get("model"),"confidence":confidence,
                         "rationale":str(candidate.get("rationale",""))[:500],
+                        "evidence_basis":row["_classification_basis"],
                         "review_required":False,
                     }
                     attempt = int(row["classification_attempts"] or 0) + 1
