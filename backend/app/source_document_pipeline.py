@@ -127,32 +127,42 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
         docs = [dict(row) for row in connection.execute("""SELECT d.id,d.source_id,d.document_url,
             d.rights_status,d.rights_policy_managed,d.storage_path,s.landing_url
             FROM source_ingestion_documents d JOIN resource_sources s ON s.source_id=d.source_id
-            WHERE d.document_kind='pdf_reference'""").fetchall()]
-        allowed = reset = 0
+            """).fetchall()]
+        allowed = reset = enabled = 0
         for doc in docs:
             entry = policy.get(doc["source_id"])
             host = (urlparse(doc["landing_url"] or "").hostname or "").lower()
             matches = bool(entry and any(doc["document_url"].startswith(prefix) and
                 (urlparse(prefix).hostname or "").lower() == host for prefix in entry["document_url_prefixes"]))
             if matches:
+                changed = (doc["rights_status"] != entry["rights_status"] or
+                           doc.get("rights_basis","") != entry["rights_basis"] or
+                           doc.get("rights_evidence_url","") != entry["license_url"])
                 connection.execute("""UPDATE source_ingestion_documents SET rights_status=?,
                     rights_basis=?,rights_evidence_url=?,rights_verified_at=?,rights_policy_managed=1
                     WHERE id=?""", (entry["rights_status"],entry["rights_basis"],entry["license_url"],now_iso(),doc["id"]))
                 allowed += 1
+                enabled += int(changed)
             elif doc["rights_policy_managed"]:
-                if doc.get("storage_path"):
+                if doc.get("document_kind") == "pdf_reference" and doc.get("storage_path"):
                     paths_to_remove.append(doc["storage_path"])
-                for version in connection.execute("SELECT storage_path FROM source_document_file_versions WHERE document_id=?",
-                                                  (doc["id"],)).fetchall():
-                    if version[0]:
-                        paths_to_remove.append(version[0])
-                connection.execute("DELETE FROM source_document_file_versions WHERE document_id=?", (doc["id"],))
+                if doc.get("document_kind") == "pdf_reference":
+                    for version in connection.execute("SELECT storage_path FROM source_document_file_versions WHERE document_id=?",
+                                                      (doc["id"],)).fetchall():
+                        if version[0]:
+                            paths_to_remove.append(version[0])
+                    connection.execute("DELETE FROM source_document_file_versions WHERE document_id=?", (doc["id"],))
+                    connection.execute("DELETE FROM source_document_pages WHERE document_id=?", (doc["id"],))
+                else:
+                    connection.execute("UPDATE source_ingestion_document_versions SET excerpt_text='' WHERE document_id=?",
+                                       (doc["id"],))
                 connection.execute("""UPDATE source_ingestion_documents SET rights_status='link_only',
                     rights_basis='',rights_evidence_url='',rights_verified_at=NULL,rights_policy_managed=0,
                     storage_path=NULL,document_hash=NULL,page_count=NULL,extraction_status='metadata_only',
-                    ocr_status='pending_rights_check',document_next_attempt_at=NULL,document_last_checked_at=NULL
+                    ocr_status='pending_rights_check',document_next_attempt_at=NULL,document_last_checked_at=NULL,
+                    excerpt_text=CASE WHEN document_kind='pdf_reference' THEN excerpt_text ELSE '' END,
+                    extraction_status=CASE WHEN document_kind='pdf_reference' THEN 'metadata_only' ELSE 'metadata_only' END
                     WHERE id=?""", (doc["id"],))
-                connection.execute("DELETE FROM source_document_pages WHERE document_id=?", (doc["id"],))
                 reset += 1
     root = STORAGE_ROOT.resolve()
     for stored_path in paths_to_remove:
@@ -163,7 +173,7 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
         except (OSError, ValueError):
             continue
     return {"policy_entries": len(policy), "documents_rights_eligible": allowed,
-            "documents_rights_revoked": reset}
+            "documents_rights_enabled": enabled,"documents_rights_revoked": reset}
 
 
 def _download_pdf(url: str, expected_host: str, max_bytes: int = MAX_PDF_BYTES) -> bytes:
