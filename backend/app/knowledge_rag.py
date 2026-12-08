@@ -492,6 +492,17 @@ def index_status(database_path: str, user_id: int) -> dict[str, Any]:
                 "source_counts": json.loads(row["source_counts_json"] or "{}")}
 
 
+def _postgres_retrieval_params(user_id: int, exam_id: str | None, stage: str | None, query: str) -> list[Any]:
+    """Return parameters in the same order as placeholders in the PostgreSQL SQL."""
+    params: list[Any] = [query, user_id]
+    if exam_id:
+        params.append(exam_id)
+    if stage:
+        params.append(stage)
+    params.append(query)
+    return params
+
+
 def _query_terms(query: str) -> list[str]:
     terms = [word.lower() for word in WORD_RE.findall(query)]
     return list(dict.fromkeys(word for word in terms if word not in STOP_WORDS and len(word) > 2))[:24]
@@ -516,10 +527,7 @@ def retrieve_knowledge(database_path: str, user_id: int, query: str, *, exam_id:
         try:
             if getattr(db, "is_postgres", False):
                 pg_where = " AND ".join(clauses)
-                pg_params = [user_id]
-                if exam_id: pg_params.append(exam_id)
-                if stage: pg_params.append(stage)
-                pg_params.extend([query, query])
+                pg_params = _postgres_retrieval_params(user_id, exam_id, stage, query)
                 rows = db.execute(f"""SELECT k.*,ts_rank(to_tsvector('simple',coalesce(k.title,' ')||' '||coalesce(k.text_content,' ')),plainto_tsquery('simple',?)) AS rank
                     FROM knowledge_chunks k WHERE {pg_where}
                     AND to_tsvector('simple',coalesce(k.title,' ')||' '||coalesce(k.text_content,' ')) @@ plainto_tsquery('simple',?)
