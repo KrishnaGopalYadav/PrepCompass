@@ -134,3 +134,18 @@ def test_syllabus_source_catalogue_snapshots_are_versioned_and_idempotent(tmp_pa
             ORDER BY version_number""").fetchall()
     assert [row[0] for row in versions] == [1, 2]
     assert versions[0][1] != versions[1][1]
+
+
+def test_uppsc_mains_and_acf_common_prelims_have_granular_editorial_nodes(tmp_path):
+    path = setup(tmp_path / "uppsc-hierarchy.db")
+    with db.connect(path) as connection:
+        for parent in ("pcs-mains-gs1","pcs-mains-gs2","pcs-mains-gs3","pcs-mains-gs4",
+                       "pcs-mains-gs5","pcs-mains-gs6","pcs-pre-gs1","pcs-pre-csat",
+                       "acf-pre-gs1","acf-pre-gs2"):
+            count = connection.execute(
+                "SELECT COUNT(*) FROM syllabus_nodes WHERE parent_node_id=?", (parent,)
+            ).fetchone()[0]
+            assert count > 0, parent
+        editorial = connection.execute("""SELECT source_locator FROM syllabus_nodes
+            WHERE node_id='pcs25-m6-economy'""").fetchone()[0]
+        assert "editorial study subdivision" in editorial.lower()

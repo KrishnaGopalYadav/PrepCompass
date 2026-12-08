@@ -151,9 +151,72 @@ EXPANSIONS = [
     ("pcs26-pre-mental","pcs26-pre-gs2","gs.csat.general_mental_ability","General Mental Ability","General mental ability.",5),
     ("pcs26-pre-numeracy","pcs26-pre-gs2","gs.csat.numeracy_data_interpretation","Elementary Mathematics and Statistics","Elementary mathematics up to Class X level including arithmetic, algebra, geometry and statistics.",6),
 
+    # UPPSC PCS 2025 Mains: editorial study subdivisions of the published paper headings.
+    ("pcs25-m1-ancient","pcs-mains-gs1","gs.history_culture.ancient_india","Ancient Indian history","Ancient Indian history and its social, cultural and political developments.",1),
+    ("pcs25-m1-medieval","pcs-mains-gs1","gs.history_culture.medieval_india","Medieval Indian history","Medieval Indian history, society, institutions and cultural developments.",2),
+    ("pcs25-m1-modern","pcs-mains-gs1","gs.history_culture.modern_india","Modern Indian history and national movement","Modern Indian history, the national movement and major contributors.",3),
+    ("pcs25-m1-culture","pcs-mains-gs1","gs.history_culture.art_architecture","Indian art, culture and heritage","Art forms, architecture, literature and cultural heritage.",4),
+    ("pcs25-m1-demography","pcs-mains-gs1","gs.social_justice.demography","Population and demographic change","Population distribution, demographic trends and associated social issues.",5),
+    ("pcs25-m1-urban","pcs-mains-gs1","gs.geography.indian_geography","Urbanisation and settlement","Urbanisation, settlements, urban challenges and regional development.",6),
+    ("pcs25-m1-geography","pcs-mains-gs1","gs.geography.physical_geography","Indian and world geography","Physical and human geography with Indian regional applications.",7),
+    ("pcs25-m1-agriculture","pcs-mains-gs1","gs.economy.agriculture","Agriculture, trade and current developments","Agriculture, trade and related contemporary developments within the paper scope.",8),
+    ("pcs25-m1-up-history","pcs-mains-gs1","up.state_specific.up_history","Uttar Pradesh history and culture","Regional history, cultural traditions and heritage of Uttar Pradesh.",9),
+    ("pcs25-m2-constitution","pcs-mains-gs2","gs.polity_governance.constitution","Constitutional framework","Constitutional provisions, institutions and constitutional governance.",1),
+    ("pcs25-m2-federalism","pcs-mains-gs2","gs.polity_governance.federalism","Federalism and Centre-State relations","Distribution of powers, federal institutions and Centre-State relations.",2),
+    ("pcs25-m2-governance","pcs-mains-gs2","gs.polity_governance.governance","Governance and public administration","Public policy, accountability, transparency and administrative reforms.",3),
+    ("pcs25-m2-up-admin","pcs-mains-gs2","gs.polity_governance.up_governance","Uttar Pradesh administration","State administration, local governance and public-service delivery in Uttar Pradesh.",4),
+    ("pcs25-m2-social","pcs-mains-gs2","gs.social_justice.welfare","Social justice and welfare delivery","Welfare policies, inclusion and delivery systems for vulnerable groups.",5),
+    ("pcs25-m2-health","pcs-mains-gs2","gs.social_justice.health","Health and nutrition","Public health, nutrition and health-system challenges.",6),
+    ("pcs25-m2-education","pcs-mains-gs2","gs.social_justice.education","Education and human development","Education policy, access, quality and human-capital development.",7),
+    ("pcs25-m2-ir","pcs-mains-gs2","gs.international_relations.bilateral","International relations","India's bilateral relations and major international developments.",8),
+    ("pcs25-m3-economy","pcs-mains-gs3","gs.economy.macro","Indian economy and development","Growth, development, planning and structural features of the Indian economy.",1),
+    ("pcs25-m3-budget","pcs-mains-gs3","gs.economy.public_finance","Public finance and budgeting","Public finance, taxation, budgeting and fiscal policy.",2),
+    ("pcs25-m3-agriculture","pcs-mains-gs3","gs.economy.agriculture","Agriculture and food security","Agricultural production, reforms, food security and rural development.",3),
+    ("pcs25-m3-industry","pcs-mains-gs3","gs.economy.industry","Industry and infrastructure","Industrial development, infrastructure and investment.",4),
+    ("pcs25-m3-science","pcs-mains-gs3","gs.science_technology.emerging","Science and technology","Science and technology developments and their social and economic applications.",5),
+    ("pcs25-m3-environment","pcs-mains-gs3","gs.environment.biodiversity","Environment and biodiversity","Environmental protection, biodiversity and conservation.",6),
+    ("pcs25-m3-security","pcs-mains-gs3","gs.security_disaster.internal_security","Internal security","Internal security challenges and institutional responses.",7),
+    ("pcs25-m3-disaster","pcs-mains-gs3","gs.security_disaster.disaster_risk","Disaster management","Disaster preparedness, mitigation, response and resilience.",8),
+    ("pcs25-m4-ethics","pcs-mains-gs4","gs.ethics.ethics_foundations","Ethics and human values","Ethical concepts, values and ethical issues in public life.",1),
+    ("pcs25-m4-attitude","pcs-mains-gs4","gs.ethics.attitude","Attitude and aptitude","Attitude, aptitude and their relevance to public service.",2),
+    ("pcs25-m4-ei","pcs-mains-gs4","gs.ethics.emotional_intelligence","Emotional intelligence","Emotional intelligence and its administrative applications.",3),
+    ("pcs25-m4-probity","pcs-mains-gs4","gs.ethics.public_service","Public service values and probity","Integrity, impartiality, accountability and probity in governance.",4),
+    ("pcs25-m4-cases","pcs-mains-gs4","gs.ethics.case_studies","Ethics case studies","Applied ethical reasoning and case-study practice.",5),
+    ("pcs25-m5-up-history","pcs-mains-gs5","up.state_specific.up_history","Uttar Pradesh history and culture","History, cultural heritage, traditions and regional identity of Uttar Pradesh.",1),
+    ("pcs25-m5-up-governance","pcs-mains-gs5","gs.polity_governance.up_governance","Uttar Pradesh polity and governance","State institutions, administration, local government and governance reforms.",2),
+    ("pcs25-m5-society","pcs-mains-gs5","gs.social_justice.vulnerable_groups","Uttar Pradesh society and inclusion","Social structure, vulnerable groups, inclusion and social development in Uttar Pradesh.",3),
+    ("pcs25-m5-health","pcs-mains-gs5","gs.social_justice.health","Health and public health in Uttar Pradesh","Public-health systems, health indicators and nutrition-related challenges.",4),
+    ("pcs25-m5-education","pcs-mains-gs5","gs.social_justice.education","Education in Uttar Pradesh","Education access, quality, institutions and human-capital development.",5),
+    ("pcs25-m5-security","pcs-mains-gs5","gs.security_disaster.internal_security","Security and public order","Internal security, public order and administrative response.",6),
+    ("pcs25-m5-current","pcs-mains-gs5","up.state_specific.up_current","Uttar Pradesh current affairs","State government initiatives, current developments and governance priorities.",7),
+    ("pcs25-m6-economy","pcs-mains-gs6","gs.economy.up_economy","Uttar Pradesh economy and public finance","State economy, budget, public finance and development indicators.",1),
+    ("pcs25-m6-agri","pcs-mains-gs6","up.state_specific.up_agriculture","Uttar Pradesh agriculture and irrigation","Agricultural systems, irrigation, crops and rural economy of Uttar Pradesh.",2),
+    ("pcs25-m6-geo","pcs-mains-gs6","gs.geography.up_geography","Uttar Pradesh geography","Physical geography, rivers, regions, population and resources of Uttar Pradesh.",3),
+    ("pcs25-m6-forests","pcs-mains-gs6","gs.environment.forests","Forests and natural resources","Forest resources, conservation and sustainable use of natural resources.",4),
+    ("pcs25-m6-environment","pcs-mains-gs6","gs.environment.up_ecology","Uttar Pradesh environment and biodiversity","Wetlands, forests, protected areas and biodiversity of Uttar Pradesh.",5),
+    ("pcs25-m6-industry","pcs-mains-gs6","gs.economy.industry","Industry and infrastructure in Uttar Pradesh","Industrial development, infrastructure, logistics and investment.",6),
+    ("pcs25-m6-resources","pcs-mains-gs6","gs.geography.resources","Natural resources and regional development","Natural resources, resource management and regional development.",7),
+
 
 ]
 
+
+# The 2025 UPPSC PCS and ACF/RFO notice shares the same preliminary syllabus.
+# Reuse the 2026 PCS editorial taxonomy subdivisions without claiming a new official text.
+for _source_parent, _target_parent, _prefix in (
+    ("pcs26-pre-gs1", "pcs-pre-gs1", "pcs25-pre"),
+    ("pcs26-pre-gs2", "pcs-pre-csat", "pcs25-pre"),
+    ("pcs26-pre-gs1", "acf-pre-gs1", "acf25-pre"),
+    ("pcs26-pre-gs2", "acf-pre-gs2", "acf25-pre"),
+):
+    for _node_id, _parent_id, _topic_id, _title, _description, _order in list(EXPANSIONS):
+        if _parent_id == _source_parent and _node_id.startswith("pcs26-pre-"):
+            _suffix = _node_id.removeprefix("pcs26-pre-")
+            EXPANSIONS.append((
+                f"{_prefix}-{_suffix}", _target_parent, _topic_id, _title,
+                _description + " This is an editorial study subdivision of the shared 2025 UPPSC preliminary heading.",
+                _order,
+            ))
 
 def seed_syllabus_expansions(database_path: str) -> None:
     now = datetime.now(timezone.utc).isoformat()
