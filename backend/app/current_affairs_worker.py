@@ -393,7 +393,7 @@ def run_pending_pyq_classification(database_path: str = DATABASE,
                     result = asyncio.run(classify(database_path, document_id, user_id, limit=100))
                     processed_documents += 1
                     processed_questions += int(result.get("processed", 0))
-                    classified_questions += int(result.get("ai_classified", 0))
+                    classified_questions += int(result.get("ai_classified", 0)) + int(result.get("fallback_classified", 0))
                     failures += len(result.get("provider_failures", []))
                 except Exception as exc:
                     failures += 1

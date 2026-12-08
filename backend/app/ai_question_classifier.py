@@ -92,7 +92,8 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                FROM pyq_questions
                WHERE document_id=? AND review_source='pdf_extraction'
                  AND review_status='pending_review'
-                 AND COALESCE(classification_status,'') NOT IN ('user_confirmed','ai_auto_classified')
+                 AND COALESCE(classification_status,'') NOT IN
+                   ('user_confirmed','ai_auto_classified','rule_based_auto_classified','auto_unmapped')
                ORDER BY question_number LIMIT ?""",
             (document_id, limit),
         ).fetchall()
@@ -102,7 +103,7 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
 
     topics = _topic_catalog(document["exam_id"])
     by_id = {item["topic_id"]: item for item in topics}
-    classified = fallback = processed = 0
+    ai_classified = fallback_classified = fallback = processed = 0
     failures: list[str] = []
     instructions = (
         "You are the PrepCompass PYQ syllabus classifier. Classify each question using only "
@@ -141,7 +142,7 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                             reason="ai_response_omitted_question"
                         )
                         processed += 1
-                        classified += bool(fallback_mapped)
+                        fallback_classified += bool(fallback_mapped)
                         continue
                     raw_ids = candidate.get("topic_ids", [])
                     if not isinstance(raw_ids, list):
@@ -175,7 +176,7 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                         "rationale": str(candidate.get("rationale", ""))[:500],
                         "exam_id": document["exam_id"], "cycle_year": document["cycle_year"],
                         "stage": document["stage"], "paper_code": document["paper_code"],
-                        "review_required": True,
+                        "review_required": False,
                     }
                     connection.execute(
                         """UPDATE pyq_questions SET topic_ids_json=?,tagging_status=?,
@@ -188,8 +189,9 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                          json.dumps(context), difficulty, difficulty, row["id"], document_id),
                     )
                     processed += 1
-                    classified += bool(topic_ids)
-                    fallback += not bool(topic_ids)
+                    ai_classified += bool(topic_ids)
+                    if not topic_ids:
+                        fallback += 1
         except (AIProviderNotConfigured, AIProviderError, ValueError, KeyError, TypeError) as exc:
             failures.append(type(exc).__name__)
             with sqlite3.connect(database_path) as connection:
@@ -202,8 +204,10 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                     processed += 1
                     classified += bool(fallback_mapped)
     return {
-        "document_id": document_id, "processed": processed, "ai_classified": classified,
+        "document_id": document_id, "processed": processed,
+        "ai_classified": ai_classified, "fallback_classified": fallback_classified,
+        "automatically_classified": ai_classified + fallback_classified,
         "fallback_kept": fallback, "provider_failures": failures,
-        "status": "completed" if classified else "deterministic_fallback",
+        "status": "completed" if ai_classified + fallback_classified else "deterministic_fallback",
         "notice": "Topic classification is automatic. Low-confidence records remain flagged for quality review; paper identity, extracted text, answer keys and storage rights are separate checks.",
     }

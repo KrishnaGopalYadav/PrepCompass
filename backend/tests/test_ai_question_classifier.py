@@ -79,7 +79,8 @@ def test_ai_provider_failure_uses_automatic_keyword_fallback_without_candidate_t
     monkeypatch.setattr(classifier, "generate_json", unavailable)
     result = asyncio.run(classifier.classify_document_questions_with_ai(str(path), 1, 7))
     assert result["processed"] == 1
-    assert result["ai_classified"] == 1
+    assert result["ai_classified"] == 0
+    assert result["fallback_classified"] == 1
     with sqlite3.connect(path) as db:
         row = db.execute("""SELECT topic_ids_json,classification_status,classification_context_json
             FROM pyq_questions WHERE id=11""").fetchone()
