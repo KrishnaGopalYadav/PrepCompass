@@ -185,3 +185,26 @@ These APIs are not a downloader and do not claim that every listed paper has bee
 - Official and secondary sources remain distinct.
 - No copyrighted textbook or coaching content is copied into the repository.
 - No AI-generated question can be mistaken for an official PYQ.
+
+
+## Runtime implementation update — 8 December 2026
+
+The initial catalogue has since been connected to a scheduled acquisition and classification pipeline:
+
+- Allowlisted publisher acquisition now crawls bounded HTML pages and sitemap-discovered pages, applies publisher-host/robots constraints, records content hashes and immutable prior versions, and retries failures.
+- Official syllabus PDF references are seeded into the acquisition queue only when the syllabus record is official and the URL matches a registered publisher.
+- PDF download, extraction and OCR are rights-gated. A government domain alone is not treated as permission to copy or index a document.
+- Extracted PDF pages are automatically classified by free/local AI. Question-level topic classification uses free/local AI and a deterministic taxonomy fallback; low-confidence/no-match records are explicitly marked rather than silently guessed.
+- Official PYQ link metadata uses deterministic inference first and evidence-validated free/local AI for ambiguous labels. Model output is rejected if year, exam, stage or paper identity conflicts with explicit link/URL evidence.
+- Syllabus nodes are automatically crosswalked to stable taxonomy IDs. Topic notes are generated only when the shared knowledge index contains sufficient independent, citable evidence.
+- Knowledge indexing preserves source/page locators and user-private upload boundaries. Index refresh is triggered after relevant source, PDF and PYQ classification changes.
+
+Candidates are not expected to classify sources, syllabus nodes, papers or questions. Unresolved content is held back from trusted study material and assessments and retried automatically. Operator-level rights-policy configuration is a compliance setting, not a candidate task.
+
+### Remaining evidence gates
+
+- A registry entry is not a fetched document; source coverage must be measured from successful live fetches and retained provenance.
+- A PDF reference is not extracted study content; only rights-cleared PDFs can be downloaded, OCR'd and indexed.
+- A syllabus outline is not a future-cycle official syllabus; a published exam-year notification must be monitored before a cycle is marked verified.
+- A discovered PYQ link is not a complete paper; identity, page count, extraction quality and answer-key linkage must be validated.
+- The 148 topic learning paths are structured study guidance, not 148 comprehensive study-note documents. Source-cited notes are generated only when enough independent evidence is indexed.

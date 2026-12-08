@@ -1,6 +1,6 @@
 # Stage 1 — Repository Audit and Verified Baseline
 
-**Audit snapshot:** 20 November 2026  
+**Audit snapshot:** 8 December 2026  
 **Repository:** KrishnaGopalYadav/PrepCompass  
 **Audited ref:** main after PR #14 (UI option 2)  
 **Purpose:** distinguish code present, automated tests, user-reported manual checks, and designs that are not yet implemented.
@@ -9,7 +9,7 @@
 
 PrepCompass is a local-first Next.js + FastAPI + SQLite application for UPSC CSE, UPSC IFoS, UPPSC PCS and UPPSC ACF/RFO. The application already has accounts, study logging, planner setup and rolling plans, a source-linked but explicitly incomplete syllabus catalogue, diagnostics foundations, provider-neutral AI generation and a responsive multi-page UI.
 
-Stage 1 confirms that **RAG, document ingestion, embeddings, vector retrieval, automated PYQ acquisition, mock-test delivery, adaptive mastery, and scheduled GS publishing are not implemented merely because architecture documents describe them**. Stage 2 adds the first structured, queryable resource and PYQ discovery foundation.
+The initial audit's design-only findings have since advanced: scheduled source acquisition, rights-gated document extraction, automatic classification, lexical RAG, optional local semantic retrieval, official PYQ discovery and timed assessments now have runtime implementations. Their existence is not proof of comprehensive content coverage or reliable live ingestion. This update distinguishes implemented mechanisms from content population and validation still outstanding.
 
 ## Evidence and status vocabulary
 
@@ -32,12 +32,12 @@ Stage 1 confirms that **RAG, document ingestion, embeddings, vector retrieval, a
 | Syllabus | Cycle-specific source records, outline nodes, optional-subject catalogues and APIs | Partial; explicit baseline_incomplete state; 2028 syllabus must await applicable official notices |
 | Diagnostics | Metrics engine, persisted reports and optional AI interpretation | Implemented foundation; validate local diagnostics changes and full tests on the developer machine |
 | AI providers | Gemini/Groq/Ollama provider adapter and safe readiness status | Provider integration exists; quotas, model availability and provider terms change |
-| RAG | Prior architecture proposal specifies FTS5 + Qdrant + Ollama embeddings | Documented only; no ingestion/retrieval runtime found |
-| Content ingestion | Source discovery architecture described | Not implemented as a scheduled worker |
-| PYQ library | New metadata-only collections and source endpoints in this PR | Discovery catalogue only; no paper binary ingestion, question extraction or answer-key validation |
-| Mock tests | Roadmap/design references | Not implemented as a complete test engine |
-| Adaptive learning | Design proposes mastery and spaced repetition | Not implemented |
-| Daily/weekly/monthly GS | Publishing architecture described | Not implemented |
+| RAG | Citation-preserving lexical index; optional Ollama semantic retrieval; exam/stage/topic filters | Implemented foundation; source coverage and retrieval quality require ongoing validation |
+| Content ingestion | Scheduled publisher discovery, HTML extraction, sitemap crawling, hashes, versions, retry/backoff and rights-gated PDF extraction/OCR | Implemented foundation; actual source coverage and item-level reuse rights remain incomplete |
+| PYQ library | Official PDF-link discovery, rule/AI metadata inference, extraction, AI topic classification with deterministic fallback and answer-key versions | Implemented foundation; archive completeness, identity and extraction quality remain unverified |
+| Mock tests | Timed assessments, account-scoped attempts, answer-key snapshots and scoring | Implemented foundation; only eligible records enter tests |
+| Adaptive learning | Account-scoped learning signals, revision and performance analytics | Partial; long-term mastery recommendations need validation |
+| Daily/weekly/monthly GS | Scheduled archive/feed ingestion and exam-specific edition generation | Partial; source freshness, evidence coverage and publication quality need validation |
 | Deployment | Docker Compose for frontend/API; frontend and backend CI workflows | Implemented local foundation; no production-grade operations claim |
 
 ## Existing architecture and constraints

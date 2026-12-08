@@ -13,14 +13,14 @@ PrepCompass is a local-first study management application for integrated prepara
 
 ## Stage 2D / 2E — PYQ ingestion and timed assessments
 
-The next integrated content milestone adds permitted PDF upload, page-wise text extraction and OCR fallback, pending question extraction, source-page provenance, human question review, topic suggestions, answer-key versioning and an authenticated document preview. The assessment workspace builds timed PYQ-only tests from approved records, supports paper-code filtering, saves attempts against server-side deadlines and snapshots answer keys/mark schemes so later corrections do not silently rewrite historical test scoring.
+The document pipeline supports permitted PDF upload, page-wise text extraction/OCR, source-page provenance, answer-key versioning and authenticated previews. Official paper links are discovered in the background; paper metadata is inferred from explicit source evidence, with a free/local-AI fallback for ambiguous labels. Extracted questions are automatically topic-classified by free/local AI, with a deterministic taxonomy fallback when no free provider is available. Candidates do not manually tag questions. The review workspace is for extraction quality, paper identity, answer-key and rights exceptions—not routine topic classification.
 
 - PYQ document library: `/resources`
-- Question review queue: `/pyq-review`
+- Quality/exception review queue: `/pyq-review`
 - Mock assessment builder: `/assessments`
 - Timed assessment runner and results: `/assessments/{id}`
 
-See [Stage 2D and 2E implementation notes](docs/STAGE_2D_2E_IMPLEMENTATION.md) for safeguards, limitations and verification steps. Extraction candidates are not verified PYQs until a human reviews and approves them. The assessment builder is a configurable practice tool, not an assertion that it reproduces the current official exam pattern.
+See [Stage 2D and 2E implementation notes](docs/STAGE_2D_2E_IMPLEMENTATION.md) for safeguards and limitations. Only records meeting source, rights, identity and extraction-quality gates enter assessments. The assessment builder is a configurable practice tool, not an assertion that it reproduces every current official exam blueprint.
 
 ## Technology
 - Frontend: Next.js, React and TypeScript
