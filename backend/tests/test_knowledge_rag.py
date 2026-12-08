@@ -271,3 +271,55 @@ def test_link_only_pdf_reference_is_searchable_but_not_treated_as_study_evidence
     reference = next(item for item in results if item["source_type"]=="official_source_reference")
     assert "No document text has been extracted" in reference["text_content"]
     assert reference["source_url"] == "https://fsi.nic.in/forest-report.pdf"
+
+
+def test_current_affairs_chunks_are_replaced_on_postgres_rebuild(tmp_path, monkeypatch):
+    """PostgreSQL has no SQLite FTS table, but stale shared CA chunks must still be removed."""
+    from app import db as database
+    import app.knowledge_rag as rag_module
+
+    path = str(tmp_path / "postgres-ca-refresh.db")
+    with database.connect(path) as connection:
+        connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO users(id) VALUES(1)")
+    ensure_knowledge_schema(path)
+    with database.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO knowledge_chunks(
+                owner_user_id,source_type,source_key,title,source_label,source_url,
+                exam_id,topic_ids_json,text_content,content_hash,indexed_at
+            ) VALUES(NULL,'current_affairs','current-affairs:old:upsc_cse',
+                'Old climate policy update','Official source','https://example.gov.in/old',
+                'upsc_cse','[]','Superseded climate policy information',
+                'old-current-affairs-hash','2026-12-01T00:00:00+00:00')"""
+        )
+
+    real_connect = database.connect
+
+    class PostgreSQLFlaggedConnection:
+        """Use SQLite storage while exercising the PostgreSQL-specific rebuild branch."""
+        is_postgres = True
+
+        def __init__(self, connection):
+            self.connection = connection
+
+        def __getattr__(self, name):
+            return getattr(self.connection, name)
+
+        def __enter__(self):
+            self.connection.__enter__()
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return self.connection.__exit__(exc_type, exc, traceback)
+
+    monkeypatch.setattr(
+        rag_module.sqlite3, "connect",
+        lambda *args, **kwargs: PostgreSQLFlaggedConnection(real_connect(*args, **kwargs)),
+    )
+    rebuild_knowledge_index(path, 1)
+    with real_connect(path) as connection:
+        stale = connection.execute(
+            "SELECT COUNT(*) FROM knowledge_chunks WHERE source_type='current_affairs'"
+        ).fetchone()[0]
+    assert stale == 0

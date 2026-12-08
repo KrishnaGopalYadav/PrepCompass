@@ -173,8 +173,12 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
 
         # Remove prior global current-affairs chunks so changed mappings never leave stale exam/topic copies.
         stale_ca = [row[0] for row in db.execute("SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'").fetchall()]
-        if stale_ca and not getattr(db, "is_postgres", False):
-            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
+        if stale_ca:
+            if not getattr(db, "is_postgres", False):
+                db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_ca])
+            # The shared table must be cleared on both database engines. Previously the
+            # PostgreSQL delete was accidentally nested inside the SQLite-only FTS branch,
+            # leaving stale current-affairs copies after every index rebuild.
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
         counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "official_source_references": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
