@@ -220,7 +220,7 @@ def capture_syllabus_document_versions(database_path: str) -> dict:
             version_number = int(previous["version_number"]+1) if previous else 1
             cursor = connection.execute("""INSERT INTO syllabus_document_content_versions(
                 source_id,version_number,document_hash,content_hash,page_count,content_text,captured_at)
-                VALUES(?,?,?,?,?,?,?) RETURNING id""",
+                VALUES(?,?,?,?,?,?,?)""",
                 (source["source_id"],version_number,source["document_hash"],content_hash,
                  len(pages),full_text,now_iso()))
             version_id = cursor.lastrowid
