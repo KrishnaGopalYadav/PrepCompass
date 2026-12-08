@@ -55,7 +55,7 @@ def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: 
     subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unmapped — automatic classification"
     paper_code = str(document["paper_code"] or "").upper().strip()
     paper_code = re.sub(r"[^A-Z0-9]+", "-", paper_code).strip("-")
-    paper_code = re.sub(r"^GS-?(\\d+)$", r"GS-\\1", paper_code)
+    paper_code = re.sub(r"^GS-?(\d+)$", r"GS-\1", paper_code)
     context = {
         "classifier": "deterministic_keyword_fallback",
         "classifier_version": "pyq-keyword-crosswalk-v1",

@@ -192,7 +192,7 @@ def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypa
     assert item["classification_context"]["exam_id"] == "upsc_cse"
     assert item["classification_context"]["cycle_year"] == 2024
     assert item["classification_context"]["stage"] == "preliminary"
-    assert item["classification_context"]["paper_code"] == "GS1"
+    assert item["classification_context"]["paper_code"] == "GS-1"
     assert item["classification_context"]["classifier"] == "deterministic_keyword_fallback"
     assert item["classification_context"]["review_required"] is True
 
