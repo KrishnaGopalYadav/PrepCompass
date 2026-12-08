@@ -76,7 +76,7 @@ class PgConnection:
                 sql += " ON CONFLICT DO UPDATE SET "+(sets or f"{cols[0]}=EXCLUDED.{cols[0]}")
         if returning and re.match(r"INSERT INTO",sql,re.I) and " RETURNING " not in sql.upper():
             table=re.search(r"INSERT INTO\s+([\w]+)",sql,re.I).group(1).lower()
-            no_id={"oauth_states","planner_profiles","notification_preferences","current_affairs_user_item_state","optional_subject_catalog","optional_subject_conflicts","syllabus_crosswalks","schema_migrations","knowledge_index_state","exam_catalog","resource_sources","discovered_pdf_links","pyq_link_mappings","syllabus_sources","current_affairs_exam_tags","current_affairs_topic_tags","learning_topic_mastery","learning_revision_schedule","pyq_collections","mock_test_questions","mock_responses","syllabus_nodes","syllabus_node_resource_links","syllabus_node_auto_mappings","candidate_optional_subjects","source_ingestion_state"}
+            no_id={"oauth_states","planner_profiles","notification_preferences","current_affairs_user_item_state","optional_subject_catalog","optional_subject_conflicts","syllabus_crosswalks","schema_migrations","knowledge_index_state","exam_catalog","resource_sources","discovered_pdf_links","pyq_link_mappings","syllabus_sources","current_affairs_exam_tags","current_affairs_topic_tags","learning_topic_mastery","learning_revision_schedule","pyq_collections","mock_test_questions","mock_responses","syllabus_nodes","syllabus_node_resource_links","syllabus_node_auto_mappings","candidate_optional_subjects","source_ingestion_state","topic_material_generation_state"}
             if table not in no_id: sql += " RETURNING id"
         return sql
     def execute(self,sql,params=()):
