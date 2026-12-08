@@ -365,6 +365,59 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             "started_at": started}
 
 
+def source_acquisition_status(database_path: str) -> dict:
+    """Return honest, operational coverage for the automatic source pipeline."""
+    ensure_source_acquisition_schema(database_path)
+    with db.connect(database_path) as connection:
+        connection.row_factory = db.Row
+        totals = connection.execute("""SELECT COUNT(*) AS documents,
+            SUM(CASE WHEN extraction_status='extracted_html' THEN 1 ELSE 0 END) AS extracted_html,
+            SUM(CASE WHEN extraction_status='metadata_only' THEN 1 ELSE 0 END) AS metadata_only,
+            SUM(CASE WHEN document_kind='pdf_reference' THEN 1 ELSE 0 END) AS pdf_references,
+            SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS auto_classified,
+            SUM(CASE WHEN classification_status IN ('metadata_only','needs_auto_reprocess','pending') THEN 1 ELSE 0 END) AS awaiting_classification,
+            SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
+            SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
+            FROM source_ingestion_documents""").fetchone()
+        statuses = {}
+        for field in ("extraction_status", "classification_status", "ocr_status", "document_kind"):
+            statuses[field] = {
+                str(row["value"] or "unknown"): int(row["count"] or 0)
+                for row in connection.execute(
+                    f"SELECT {field} AS value,COUNT(*) AS count FROM source_ingestion_documents GROUP BY {field}"
+                ).fetchall()
+            }
+        sources = [dict(row) for row in connection.execute("""SELECT s.source_id,s.title,
+            s.authority_level,COALESCE(st.status,'pending') AS status,
+            st.last_attempt_at,st.last_success_at,st.next_attempt_at,
+            COALESCE(st.failure_count,0) AS failure_count,
+            COALESCE(st.last_error,'') AS last_error,
+            COALESCE(st.documents_seen,0) AS documents_seen
+            FROM resource_sources s LEFT JOIN source_ingestion_state st ON st.source_id=s.source_id
+            WHERE s.enabled=1 ORDER BY s.authority_level,s.title""").fetchall()]
+    return {
+        "documents_total": int(totals["documents"] or 0),
+        "extracted_html": int(totals["extracted_html"] or 0),
+        "metadata_only": int(totals["metadata_only"] or 0),
+        "pdf_references": int(totals["pdf_references"] or 0),
+        "automatically_classified": int(totals["auto_classified"] or 0),
+        "awaiting_automatic_classification": int(totals["awaiting_classification"] or 0),
+        "low_confidence_queued_for_retry": int(totals["low_confidence"] or 0),
+        "link_only_rights_records": int(totals["link_only"] or 0),
+        "status_breakdown": statuses,
+        "sources": sources,
+        "workflow": {
+            "discovery": "scheduled_allowlisted_publishers",
+            "extraction": "bounded_html_text_and_link_metadata",
+            "pdfs": "publisher_link_only_until_item_level_reuse_rights_are_verified",
+            "classification": "deterministic_taxonomy_then_configured_free_or_local_ai",
+            "low_confidence": "queued_for_automatic_reprocessing",
+            "candidate_manual_tagging": False,
+        },
+        "notice": "HTML excerpts and provenance are stored and indexed. PDF links are retained as references until item-level reuse rights are verified; the presence of a PDF link does not mean its contents were extracted."
+    }
+
+
 async def classify_source_documents_with_ai(database_path: str, limit: int = 24) -> dict:
     """Use configured free/local AI to classify source excerpts the deterministic crosswalk could not map."""
     taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"

@@ -174,3 +174,40 @@ def test_same_publisher_html_publications_are_extracted_with_provenance(tmp_path
     assert row["document_kind"] == "linked_publication"
     assert row["ocr_status"] == "not_applicable"
     assert len(row["content_hash"]) == 64
+
+
+
+def test_source_acquisition_status_reports_extraction_and_automatic_queue(tmp_path):
+    from app import db
+    from app.source_acquisition import source_acquisition_status
+
+    path = str(tmp_path / "source-status.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind,ocr_status)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("fsi-isfr","https://fsi.nic.in/report","Forest report","Forest Survey of India",
+             "Forest biodiversity and conservation material.","[\"upsc_ifos\"]",
+             "[\"ifos.forestry\"]",0.91,"auto_classified","link_only","digest-1","2026-12-08",
+             "extracted_html","text/html","linked_publication","not_applicable"))
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind,ocr_status)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("fsi-isfr","https://fsi.nic.in/report.pdf","Forest report PDF","Forest Survey of India",
+             "PDF report","[\"upsc_ifos\"]","[]",0.0,"needs_auto_reprocess","link_only",
+             "digest-2","2026-12-08","metadata_only","application/pdf","pdf_reference",
+             "pending_rights_check"))
+    report = source_acquisition_status(path)
+    assert report["documents_total"] == 2
+    assert report["extracted_html"] == 1
+    assert report["pdf_references"] == 1
+    assert report["automatically_classified"] == 1
+    assert report["awaiting_automatic_classification"] == 1
+    assert report["low_confidence_queued_for_retry"] == 1
+    assert report["workflow"]["candidate_manual_tagging"] is False
