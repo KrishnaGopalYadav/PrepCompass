@@ -82,6 +82,10 @@ def list_base_materials(*, exam_id: str | None = None, domain_id: str | None = N
         packs.append(item)
         if len(packs) >= limit:
             break
+    assessment_blueprints = [
+        item for item in catalog.get("assessment_blueprints", [])
+        if not exam_id or item.get("exam_id") == exam_id
+    ]
     return {
         "status": catalog.get("status", "curated_linked_learning_catalogue"),
         "counts": catalog.get("counts", {}),
@@ -89,7 +93,9 @@ def list_base_materials(*, exam_id: str | None = None, domain_id: str | None = N
                     if not exam_id or exam_id in d.get("exam_ids", [])],
         "items": packs,
         "count": len(packs),
-        "notice": "These are curated, source-linked learning paths, not a claim that every linked publication is copied into PrepCompass. Open the publisher source for the complete text and verify the syllabus version for your attempt year.",
+        "assessment_blueprints": assessment_blueprints,
+        "assessment_blueprint_count": len(assessment_blueprints),
+        "notice": "These are curated, source-linked learning paths, not a claim that every linked publication is copied into PrepCompass. Open the publisher source for the complete text and verify the syllabus version for your attempt year. Assessment blueprints are practice-design guidance; the active attempt-year notification controls the official pattern.",
     }
 
 
@@ -110,6 +116,10 @@ def base_material_coverage() -> dict[str, Any]:
             "topics_with_resources": sum(bool(effective_resource_ids(p, learning_map)) for p in relevant),
             "resource_links": sum(len(effective_resource_ids(p, learning_map)) for p in relevant),
             "domains": len({p.get("domain_id") for p in relevant}),
+            "assessment_blueprints": sum(
+                1 for blueprint in catalog.get("assessment_blueprints", [])
+                if blueprint.get("exam_id") == exam_id
+            ),
         }
     return {
         "catalogue_version": catalog.get("schema_version"),
