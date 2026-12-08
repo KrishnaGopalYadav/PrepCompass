@@ -100,3 +100,24 @@ def test_reuse_policy_revocation_reverts_managed_pdf_to_link_only(tmp_path, monk
         row = connection.execute("SELECT rights_status,rights_policy_managed,extraction_status,storage_path FROM source_ingestion_documents").fetchone()
     assert row[0] == "link_only" and row[1] == 0 and row[2] == "metadata_only"
     assert row[3] is None and not Path(stored).exists()
+
+
+def test_source_refresh_does_not_demote_an_extracted_rights_cleared_pdf(tmp_path):
+    from app.source_acquisition import run_source_acquisition
+    path = setup(tmp_path / "source-pdf-refresh.db")
+    storage = tmp_path / "existing.pdf"
+    storage.write_bytes(make_pdf("An already extracted official legal document with rights-cleared text."))
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_documents SET
+            rights_status='licensed',rights_basis='Verified licence terms for this publication set.',
+            rights_evidence_url='https://www.indiacode.nic.in/terms',rights_verified_at='2026-12-08',
+            rights_policy_managed=1,storage_path=?,document_hash='existing-pdf-hash',
+            page_count=1,extraction_status='extracted_pdf',ocr_status='not_required'
+            WHERE source_id='indiacode'""", (str(storage),))
+    landing_html = '<html><body><h1>India Code</h1><a href="/open/forest-law.pdf">Forest law PDF</a></body></html>'
+    run_source_acquisition(path, fetcher=lambda url: (landing_html,200), source_ids=["indiacode"])
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT rights_status,extraction_status,document_hash,storage_path
+            FROM source_ingestion_documents WHERE document_url='https://www.indiacode.nic.in/open/forest-law.pdf'""").fetchone()
+    assert row[0] == "licensed" and row[1] == "extracted_pdf"
+    assert row[2] == "existing-pdf-hash" and row[3] == str(storage)
