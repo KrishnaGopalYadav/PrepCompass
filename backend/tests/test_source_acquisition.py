@@ -274,3 +274,26 @@ def test_sitemap_discovery_is_bounded_same_host_and_robots_aware(monkeypatch):
     monkeypatch.setattr(acquisition, "_publisher_robots_allows", lambda url, expected: True)
     found = acquisition._publisher_sitemap_urls(landing, host, limit=5)
     assert found == ["https://www.fsi.nic.in/reports/annual-forest-report.html"]
+
+
+def test_source_reacquisition_clears_obsolete_classification_retry(tmp_path):
+    from app import db
+    path = str(tmp_path / "clear-retry.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    html = """<html><body><h1>Constitutional annual report</h1>
+    <p>Constitutional rights, Parliament, federalism, public administration, statutory
+    institutions, judicial review, public accountability and democratic governance.</p></body></html>"""
+    run_source_acquisition(path, fetcher=lambda _url: (html, 200), source_ids=["indiacode"])
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_documents
+            SET classification_next_attempt_at='2099-01-01T00:00:00+00:00',
+                classification_status='needs_auto_reprocess' WHERE source_id='indiacode'""")
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01' WHERE source_id='indiacode'")
+    run_source_acquisition(path, fetcher=lambda _url: (html, 200), source_ids=["indiacode"])
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT classification_status,classification_next_attempt_at
+            FROM source_ingestion_documents WHERE source_id='indiacode' ORDER BY id LIMIT 1""").fetchone()
+    assert row[0] in {"auto_classified","metadata_only"}
+    if row[0] == "auto_classified":
+        assert row[1] is None
