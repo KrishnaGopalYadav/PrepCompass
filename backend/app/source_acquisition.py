@@ -173,7 +173,7 @@ def _safe_source_url(url: str, expected_host: str) -> str:
     expected = expected_host.lower().rstrip(".")
     if parsed.scheme != "https" or not host or parsed.username or parsed.password:
         raise ValueError("Only credential-free HTTPS source URLs are accepted")
-    if host != expected and not host.endswith("." + expected):
+    if not _publisher_hosts_match(host, expected):
         raise ValueError("Source URL host is outside the registered publisher host")
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)

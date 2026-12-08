@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.resource_catalog import ensure_resource_schema
+from app import source_acquisition
 from app.source_acquisition import (
     ensure_source_acquisition_schema, run_source_acquisition, classify_source_documents_with_ai,
 )
@@ -470,3 +471,24 @@ def test_official_syllabus_documents_are_registered_for_rights_gated_pdf_acquisi
     assert pcs[3] == "link_only"
     assert pcs[4] == "application/pdf" and pcs[5] == "pdf_reference"
     assert mirrored == 0
+
+
+
+def test_source_url_accepts_only_registered_host_and_www_alias(monkeypatch):
+    monkeypatch.setattr(
+        source_acquisition.socket, "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (2, 1, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+    assert source_acquisition._safe_source_url(
+        "https://www.example.gov.in/notice.pdf", "example.gov.in"
+    ) == "https://www.example.gov.in/notice.pdf"
+    assert source_acquisition._safe_source_url(
+        "https://example.gov.in/notice.pdf", "www.example.gov.in"
+    ) == "https://example.gov.in/notice.pdf"
+    import pytest
+    with pytest.raises(ValueError, match="outside the registered publisher host"):
+        source_acquisition._safe_source_url(
+            "https://untrusted.example.gov.in/notice.pdf", "example.gov.in"
+        )

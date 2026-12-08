@@ -12,8 +12,10 @@ This milestone extends the Stage 2A–2C source registry, paper metadata, questi
 - Store uploaded files outside the web root under the persistent application data volume.
 - Extract page text and store page-level hashes, extraction method, character counts and page numbers.
 - Use Tesseract OCR on pages without selectable text when the optional OCR engine is installed. If unavailable, report `needs_ocr` rather than pretending the scan was read.
-- Use conservative numbered-block parsing to create candidate question records with page locators and extraction confidence. Candidates remain pending human review.
-- Provide a review queue with question/option editing, page provenance, source PDF preview, mark scheme entry and transparent keyword-based taxonomy suggestions.
+- Use conservative numbered-block parsing to create candidate question records with page locators and extraction confidence.
+- Run automatic exam-, stage- and paper-aware topic classification in the background. Configured free/local AI is used where available; a transparent syllabus-keyword fallback runs when AI is unavailable or uncertain. Low-confidence records remain explicitly unmapped rather than receiving invented tags.
+- Keep OCR quality, paper identity, question completeness, answer-key verification and rights as separate validation dimensions. Internal quality review remains a publication gate for scored assessments; candidates are not asked to classify or tag questions.
+- Provide an internal review queue with question/option correction, page provenance, source PDF preview and mark-scheme verification.
 - Version provisional, official and corrected answer keys. Answer-key URLs must use the curated source's registered HTTPS host.
 - Keep uploaded document metadata, extracted text, question records and answer keys private to the uploading account. Curated metadata records without uploaded files remain shared.
 
@@ -52,20 +54,21 @@ Existing Stage 2A–2C routes remain in place.
 
 ## Data and rights safeguards
 
-- PrepCompass does not automatically crawl official portals or download PDFs from arbitrary URLs.
-- Source checks remain explicit and restricted to registered hosts.
+- A scheduled worker discovers official PDF candidates from allowlisted publisher pages and sitemaps. Discovery does not imply download permission.
+- Source checks remain restricted to registered hosts, their exact apex or www alias, robots policy and bounded crawl limits.
+- PDF bytes are downloaded only when the document-specific reuse policy explicitly permits it; link-only and permission-pending records remain references.
 - The uploader must select a storage-rights status before attaching a PDF. A user-provided file is private to that account and is not shared with other users.
 - File names supplied by the browser are not used for storage paths.
 - PDF uploads are not served unless the authenticated account owns the uploaded file (or the document is a shared metadata record).
 - Extracted text and question candidates are not official verification. Human review is mandatory before mock use.
-- Topic suggestions are deterministic hints, not AI-confirmed classifications.
+- Topic classification is automatic and provenance-bearing. AI and deterministic fallback classifications are recorded separately with confidence and rationale; neither is treated as proof of OCR quality, official paper identity or answer-key correctness.
 - OCR is optional at runtime; Docker installs the English Tesseract engine. Non-Docker environments without Tesseract continue to support text PDFs and report scanned pages that need OCR.
 - A source link and metadata do not establish copyright permission. Store or redistribute documents only when the relevant rights allow it.
 
 ## Deliberate limitations
 
 - The parser is a first-pass heuristic, not a general-purpose OCR/layout understanding system. Multi-column papers, diagrams, maps, tables, mathematical notation, assertion-reason layouts and questions spanning pages may need manual correction.
-- This milestone does not auto-discover or bulk-download all UPSC/UPPSC papers. Users register the paper metadata and attach files they are entitled to process.
+- Automated discovery now scans registered official source pages, but dynamic archives, portal filters, expiring attachments and inaccessible records mean it cannot claim full UPSC/UPPSC archive completeness. Documents that are not licensed for ingestion remain link-only. User uploads are supported only for files the uploader is entitled to process.
 - Official exam patterns and marking schemes can change. The builder is a configurable PYQ practice blueprint and does not claim to reproduce the latest official test scheme automatically.
 - The current test builder selects approved questions by exam, stage and optional paper code. More advanced blueprint weighting, section timing, CSAT-specific question modes and full descriptive answer evaluation can be layered on after source/question coverage is dependable.
 - Written answers are collected but not automatically scored.
