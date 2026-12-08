@@ -245,6 +245,8 @@ def test_link_only_pdf_reference_is_searchable_but_not_treated_as_study_evidence
     path = str(tmp_path / "reference-only-rag.db")
     ensure_resource_schema(path)
     ensure_source_acquisition_schema(path)
+    from app.syllabus_catalog import ensure_syllabus_schema
+    ensure_syllabus_schema(path)
     with sqlite3.connect(path) as connection:
         connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
         connection.execute("INSERT INTO users(id) VALUES(1)")
