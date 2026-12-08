@@ -188,6 +188,12 @@ def test_candidate_content_catalog_is_prepopulated_and_exam_scoped(tmp_path, mon
     assert exam_ids == {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
     assert all(item.get("source_id") and item.get("source_locator") for item in items)
 
+    materials = client.get("/api/materials/coverage")
+    assert materials.status_code == 200, materials.text
+    material_report = materials.json()
+    assert material_report["topic_count"] > 0
+    assert all(material_report["exams"][exam_id]["topic_count"] > 0 for exam_id in exam_ids)
+
     references = client.get("/api/exams/references", params={"start_year": 2025, "end_year": 2026})
     assert references.status_code == 200, references.text
     report = references.json()
