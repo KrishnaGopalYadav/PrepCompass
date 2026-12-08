@@ -61,7 +61,10 @@ def test_rights_gated_pdf_acquisition_extracts_and_versions_document(tmp_path, m
     assert row[2] and row[3] == 1 and Path(row[4]).exists()
     assert pages[0][0] == 1 and "Forest law" in pages[0][1]
     second = run_authorised_pdf_acquisition(path, policy(), downloader=lambda url, host: raw)
-    assert second["already_extracted_skipped"] == 1
+    assert second["already_extracted_skipped"] == 0
+    assert second["pdfs_downloaded"] == 0
+    with db.connect(path) as connection:
+        connection.execute("UPDATE source_ingestion_documents SET document_last_checked_at='2000-01-01' ")
     changed = make_pdf("Updated forest legislation adds new biodiversity safeguards, restoration duties, conservation finance, forest governance and community rights.")
     third = run_authorised_pdf_acquisition(path, policy(), downloader=lambda url, host: changed)
     assert third["pdfs_downloaded"] == 1

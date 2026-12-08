@@ -45,6 +45,7 @@ def ensure_source_pdf_schema(database_path: str) -> None:
             "document_hash": "TEXT",
             "page_count": "INTEGER",
             "document_next_attempt_at": "TEXT",
+            "document_last_checked_at": "TEXT",
         }
         for name, definition in additions.items():
             if name not in columns:
@@ -119,10 +120,11 @@ def load_reuse_policy(policy: dict | None = None) -> dict:
 
 def apply_reuse_policy(database_path: str, policy: dict) -> dict:
     ensure_source_pdf_schema(database_path)
+    paths_to_remove = []
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
         docs = [dict(row) for row in connection.execute("""SELECT d.id,d.source_id,d.document_url,
-            d.rights_status,d.rights_policy_managed,s.landing_url
+            d.rights_status,d.rights_policy_managed,d.storage_path,s.landing_url
             FROM source_ingestion_documents d JOIN resource_sources s ON s.source_id=d.source_id
             WHERE d.document_kind='pdf_reference'""").fetchall()]
         allowed = reset = 0
@@ -137,13 +139,28 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
                     WHERE id=?""", (entry["rights_status"],entry["rights_basis"],entry["license_url"],now_iso(),doc["id"]))
                 allowed += 1
             elif doc["rights_policy_managed"]:
+                if doc.get("storage_path"):
+                    paths_to_remove.append(doc["storage_path"])
+                for version in connection.execute("SELECT storage_path FROM source_document_file_versions WHERE document_id=?",
+                                                  (doc["id"],)).fetchall():
+                    if version[0]:
+                        paths_to_remove.append(version[0])
+                connection.execute("DELETE FROM source_document_file_versions WHERE document_id=?", (doc["id"],))
                 connection.execute("""UPDATE source_ingestion_documents SET rights_status='link_only',
                     rights_basis='',rights_evidence_url='',rights_verified_at=NULL,rights_policy_managed=0,
                     storage_path=NULL,document_hash=NULL,page_count=NULL,extraction_status='metadata_only',
-                    ocr_status='pending_rights_check',document_next_attempt_at=NULL
+                    ocr_status='pending_rights_check',document_next_attempt_at=NULL,document_last_checked_at=NULL
                     WHERE id=?""", (doc["id"],))
                 connection.execute("DELETE FROM source_document_pages WHERE document_id=?", (doc["id"],))
                 reset += 1
+    root = STORAGE_ROOT.resolve()
+    for stored_path in paths_to_remove:
+        try:
+            candidate = Path(stored_path).resolve()
+            if candidate.is_relative_to(root):
+                candidate.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            continue
     return {"policy_entries": len(policy), "documents_rights_eligible": allowed,
             "documents_rights_revoked": reset}
 
@@ -234,7 +251,9 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
             WHERE d.document_kind='pdf_reference' AND d.content_type='application/pdf'
               AND d.rights_status IN ('licensed','public_domain')
               AND (d.document_next_attempt_at IS NULL OR d.document_next_attempt_at<=?)
-            ORDER BY d.fetched_at,d.id LIMIT ?""", (now_iso(),max(1,min(100,limit)))).fetchall()]
+              AND (d.document_last_checked_at IS NULL OR d.document_last_checked_at<=?)
+            ORDER BY d.fetched_at,d.id LIMIT ?""",
+            (now_iso(),(datetime.now(timezone.utc)-timedelta(days=30)).isoformat(),max(1,min(100,limit)))).fetchall()]
     processed = downloaded = pages_saved = failures = skipped = 0
     errors = []
     for doc in docs:
@@ -275,8 +294,8 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
                     pages_saved += int(bool(text))
                 connection.execute("""UPDATE source_ingestion_documents SET storage_path=?,document_hash=?,
                     page_count=?,extraction_status='extracted_pdf',ocr_status=?,document_next_attempt_at=NULL,
-                    last_error='',retry_count=0,fetched_at=? WHERE id=?""",
-                    (str(target),digest,len(pages),ocr_status,now_iso(),doc["id"]))
+                    document_last_checked_at=?,last_error='',retry_count=0,fetched_at=? WHERE id=?""",
+                    (str(target),digest,len(pages),ocr_status,now_iso(),now_iso(),doc["id"]))
                 connection.commit()
             downloaded += 1
         except Exception as exc:
