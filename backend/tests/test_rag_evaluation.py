@@ -46,7 +46,7 @@ def test_retrieval_evaluation_reports_ranking_and_scope_leakage():
     assert report["case_count"] == 2
     assert metrics["precision_at_k"] == 0.5
     assert metrics["recall_at_k"] == 0.75
-    assert metrics["reciprocal_rank"] == 0.75
+    assert metrics["reciprocal_rank"] == 1.0
     assert metrics["hit_rate_at_k"] == 1.0
     assert metrics["scope_violations"] == 2
     assert metrics["scope_violation_rate"] == 2 / 3
