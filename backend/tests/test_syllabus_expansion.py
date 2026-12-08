@@ -153,3 +153,19 @@ def test_syllabus_taxonomy_crosswalk_runs_automatically_and_is_repeatable(tmp_pa
         ).fetchone()[0]
     assert mapped > 0
     assert crosswalks >= first["topic_mappings"]
+
+
+def test_shared_taxonomy_nodes_generate_scoped_cross_exam_crosswalks(tmp_path):
+    path = str(tmp_path / "shared-taxonomy-crosswalks.db")
+    ensure_syllabus_schema(path)
+    seed_syllabus_catalog(path)
+    seed_syllabus_expansions(path)
+    with sqlite3.connect(path) as connection:
+        row = connection.execute("""SELECT relation,rationale FROM syllabus_crosswalks
+            WHERE relation='shared_taxonomy_topic'
+              AND source_node_id='cse-pre-history-ancient'
+              AND target_node_id='pcs25-m1-ancient'""").fetchone()
+        assert row and row[0] == "shared_taxonomy_topic"
+        assert "not a claim" in row[1]
+        assert connection.execute("""SELECT COUNT(*) FROM syllabus_crosswalks
+            WHERE relation='shared_taxonomy_topic'""").fetchone()[0] > 0

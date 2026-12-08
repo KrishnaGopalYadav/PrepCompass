@@ -251,5 +251,32 @@ def seed_syllabus_expansions(database_path: str) -> None:
     # Every seeded syllabus node receives an automatic taxonomy crosswalk when evidence supports one.
     from app.base_materials import auto_map_syllabus_nodes
     auto_map_syllabus_nodes(database_path)
+    seed_taxonomy_crosswalks(database_path)
     from app.syllabus_catalog import snapshot_syllabus_catalog
     snapshot_syllabus_catalog(database_path)
+
+
+def seed_taxonomy_crosswalks(database_path: str) -> dict:
+    """Create explicit topic-overlap crosswalks across exams using shared taxonomy IDs."""
+    with sqlite3.connect(database_path) as conn:
+        rows = conn.execute("""SELECT node_id,exam_id,taxonomy_topic_id
+            FROM syllabus_nodes WHERE COALESCE(taxonomy_topic_id,'')<>''
+            ORDER BY taxonomy_topic_id,exam_id,node_id""").fetchall()
+        grouped = {}
+        for node_id, exam_id, topic_id in rows:
+            grouped.setdefault(topic_id, []).append((node_id,exam_id))
+        conn.execute("DELETE FROM syllabus_crosswalks WHERE relation='shared_taxonomy_topic'")
+        inserted = 0
+        for topic_id, nodes in grouped.items():
+            for index, (source_id, source_exam) in enumerate(nodes):
+                for target_id, target_exam in nodes[index+1:]:
+                    if source_exam == target_exam:
+                        continue
+                    rationale = (f"Both nodes map to shared taxonomy topic {topic_id}. "
+                                 "This is a topic-overlap crosswalk, not a claim that the full syllabus scope is identical.")
+                    conn.execute("""INSERT OR IGNORE INTO syllabus_crosswalks(
+                        source_node_id,target_node_id,relation,rationale) VALUES(?,?,'shared_taxonomy_topic',?)""",
+                        (source_id,target_id,rationale))
+                    inserted += 1
+        conn.commit()
+    return {"taxonomy_topics":len(grouped),"cross_exam_topic_crosswalks":inserted}
