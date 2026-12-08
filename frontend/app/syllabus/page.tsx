@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, FileCheck2, Filter, Info, Loader2, Save, ShieldCheck } from "lucide-react";
-import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getSyllabusCoverage, getExamReferenceCatalog, ExamPaperCoverageReport, SyllabusCoverageResponse, OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
+import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getSyllabusCoverage, getSyllabusContentCoverage, getSyllabusSourceUpdates, getExamReferenceCatalog,
+  ExamPaperCoverageReport, SyllabusCoverageResponse, SyllabusContentCoverageResponse, SyllabusSourceUpdate,
+  OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
 
 const exams = [
   { id: "upsc_cse", label: "UPSC CSE" },
@@ -22,6 +24,8 @@ export default function SyllabusPage() {
   const [items, setItems] = useState<SyllabusNode[]>([]);
   const [paperCoverage, setPaperCoverage] = useState<ExamPaperCoverageReport["paper_coverage"]>([]);
   const [syllabusCoverage, setSyllabusCoverage] = useState<SyllabusCoverageResponse | null>(null);
+  const [contentCoverage, setContentCoverage] = useState<SyllabusContentCoverageResponse | null>(null);
+  const [sourceUpdates, setSourceUpdates] = useState<SyllabusSourceUpdate[]>([]);
   const [coverageNotice, setCoverageNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -39,16 +43,20 @@ export default function SyllabusPage() {
   const load = useCallback(async () => {
     setCatalogLoading(true); setError(""); setSuccess("");
     try {
-      const [catalog, overview, references, coverage] = await Promise.all([
+      const [catalog, overview, references, coverage, evidenceCoverage, updateEvents] = await Promise.all([
         getSyllabusCatalog({ exam_id: examId, stage: stage === "all" ? undefined : stage }),
         getPlannerOverview(),
         getExamReferenceCatalog(),
         getSyllabusCoverage(2028),
+        getSyllabusContentCoverage(2028, examId, 2000),
+        getSyllabusSourceUpdates(100),
       ]);
       setItems(catalog.items);
       setNotice(catalog.notice);
       setPaperCoverage(references.paper_coverage || []);
       setSyllabusCoverage(coverage);
+      setContentCoverage(evidenceCoverage);
+      setSourceUpdates(updateEvents.items || []);
       setCoverageNotice(references.notice || "");
       const target = overview.exam_targets.some(t => t.exam_id === examId);
       setIsTarget(target);
@@ -149,6 +157,58 @@ export default function SyllabusPage() {
           <p className="pc-stat-note" style={{ marginTop: 10 }}>{syllabusCoverage.notice}</p>
         </section>;
       })()}
+      {contentCoverage && (() => {
+        const summary = contentCoverage.exam_summaries[examId];
+        if (!summary) return null;
+        const topGaps = contentCoverage.items.filter(item => item.coverage_status !== "learning_material_available").slice(0, 12);
+        const statusLabel = (value: string) => value.replaceAll("_", " ");
+        return <section className="pc-panel" style={{ margin: "16px 0" }}>
+          <div className="pc-settings-heading"><span className="pc-action-icon"><ShieldCheck size={18}/></span><div>
+            <h2>Evidence-backed syllabus coverage</h2>
+            <p>Coverage is counted from acquired, rights-eligible and indexed material—not from source links alone.</p>
+          </div></div>
+          <div className="pc-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(125px,1fr))", marginBottom: 12 }}>
+            <div className="pc-stat-card"><span>Learning units</span><strong>{summary.learning_units}</strong></div>
+            <div className="pc-stat-card"><span>Taxonomy mapped</span><strong>{summary.taxonomy_mapped_units}</strong></div>
+            <div className="pc-stat-card"><span>Sources mapped</span><strong>{summary.units_with_source_mappings}</strong></div>
+            <div className="pc-stat-card"><span>Extracted documents</span><strong>{summary.units_with_extracted_documents}</strong></div>
+            <div className="pc-stat-card"><span>Indexed evidence</span><strong>{summary.units_with_indexed_evidence}</strong></div>
+            <div className="pc-stat-card"><span>Generated notes</span><strong>{summary.units_with_generated_material}</strong></div>
+            <div className="pc-stat-card"><span>Mapped PYQs</span><strong>{summary.units_with_mapped_pyqs}</strong></div>
+            <div className="pc-stat-card"><span>Classification queue</span><strong>{contentCoverage.classification_queue.unmapped_or_low_confidence_source_documents}</strong></div>
+          </div>
+          <p className="pc-stat-note">Coverage inventory: {summary.syllabus_nodes} syllabus nodes · {contentCoverage.cross_exam_crosswalk_count} cross-exam crosswalks. A historical cycle is not automatically treated as valid for 2028.</p>
+          <details open>
+            <summary style={{ cursor: "pointer", fontWeight: 700 }}>Highest-priority content gaps ({topGaps.length} shown)</summary>
+            <div style={{ overflowX: "auto", marginTop: 10 }}>
+              <table className="pc-table"><thead><tr><th>Topic / paper</th><th>Gap status</th><th>Priority</th><th>Sources</th><th>Evidence</th></tr></thead>
+                <tbody>{topGaps.map(item=><tr key={item.node_id}>
+                  <td><b>{item.title}</b><div className="pc-stat-note">{item.stage} · {item.paper_code}</div></td>
+                  <td>{statusLabel(item.coverage_status)}</td><td>{item.acquisition_priority}</td>
+                  <td>{item.mapped_source_count} mapped · {item.discovered_source_documents} discovered</td>
+                  <td>{item.indexed_evidence_chunks} indexed · {item.generated_learning_material ? "notes available" : "no generated notes"}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </details>
+          <p className="pc-stat-note" style={{ marginTop: 10 }}>{contentCoverage.notice}</p>
+        </section>;
+      })()}
+      <section className="pc-panel" style={{ margin: "16px 0" }}>
+        <div className="pc-settings-heading"><span className="pc-action-icon"><FileCheck2 size={18}/></span><div>
+          <h2>Official syllabus source monitoring</h2>
+          <p>Automated HTTP metadata checks; a detected change is flagged, not silently applied.</p>
+        </div></div>
+        {sourceUpdates.length === 0 ? <p className="pc-stat-note">No official syllabus source checks have been recorded yet. The background worker populates this audit automatically.</p> :
+          <div style={{ overflowX: "auto" }}><table className="pc-table"><thead><tr><th>Official source</th><th>Check</th><th>HTTP</th><th>Revision signal</th><th>Checked</th></tr></thead>
+            <tbody>{sourceUpdates.filter(item=>item.exam_id===examId).slice(0,10).map(item=><tr key={item.id}>
+              <td><b>{item.source_title}</b><div className="pc-stat-note">{item.cycle_year} · {item.verification_status.replaceAll("_"," ")}</div></td>
+              <td>{item.check_status.replaceAll("_"," ")}</td><td>{item.http_status ?? "—"}</td>
+              <td>{item.change_detected ? "Change detected — review required" : item.current_fingerprint ? "No change detected" : "No metadata available"}</td>
+              <td>{new Date(item.checked_at).toLocaleString()}</td>
+            </tr>)}</tbody>
+          </table></div>}
+      </section>
       {(() => {
         const coverage = paperCoverage.find(item => item.exam_id === examId);
         if (!coverage) return null;

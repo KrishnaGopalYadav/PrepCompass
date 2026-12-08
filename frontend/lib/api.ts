@@ -143,6 +143,37 @@ export type SyllabusCoverageResponse = {
 export const getSyllabusCoverage = (targetYear = 2028) =>
   request<SyllabusCoverageResponse>(`/api/syllabus/coverage?target_year=${targetYear}`);
 
+export type SyllabusContentCoverageResponse = {
+  target_year:number; total_nodes:number; returned_nodes:number; truncated:boolean;
+  cross_exam_crosswalk_count:number; notice:string;
+  classification_queue:{unmapped_or_low_confidence_source_documents:number};
+  exam_summaries:Record<string,{
+    exam_name:string;syllabus_nodes:number;learning_units:number;taxonomy_mapped_units:number;
+    units_with_source_mappings:number;units_with_discovered_documents:number;
+    units_with_extracted_documents:number;units_with_indexed_evidence:number;
+    units_with_generated_material:number;units_with_mapped_pyqs:number;gaps:Record<string,number>;
+  }>;
+  items:{node_id:string;title:string;stage:string;paper_code:string;coverage_status:string;
+    acquisition_priority:number;mapped_source_count:number;discovered_source_documents:number;
+    extracted_source_documents:number;rights_eligible_documents:number;indexed_evidence_chunks:number;
+    generated_learning_material:boolean;mapped_pyq_question_count:number}[];
+  semantics:{link_is_not_content:boolean;rights_restricted_text_counts_as_reference_only:boolean;
+    historical_cycle_is_not_promoted_to_target_year:boolean;coverage_percentages_are_not_claimed:boolean};
+};
+export const getSyllabusContentCoverage = (targetYear=2028,examId?:string,limit=2000) => {
+  const query=new URLSearchParams({target_year:String(targetYear),limit:String(limit)});
+  if(examId)query.set("exam_id",examId);
+  return request<SyllabusContentCoverageResponse>(`/api/syllabus/content-coverage?${query.toString()}`);
+};
+export type SyllabusSourceUpdate = {
+  id:number;source_id:string;exam_id:string;cycle_year:number;source_title:string;
+  document_url:string;verification_status:string;checked_at:string;check_status:string;
+  http_status:number|null;change_detected:boolean;etag:string|null;last_modified:string|null;
+  content_length:string|null;error:string;
+};
+export const getSyllabusSourceUpdates = (limit=100) =>
+  request<{items:SyllabusSourceUpdate[]}>(`/api/syllabus/source-updates?limit=${limit}`);
+
 export type OptionalSubjectResponse = {
   exam_id: string; required_count: number; options: { subject_code: string; subject_name: string }[];
   selected: string[]; prohibited_combinations: { subject_a: string; subject_b: string; reason: string }[];
