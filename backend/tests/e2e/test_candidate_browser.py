@@ -29,12 +29,15 @@ def test_candidate_registers_logs_study_and_sees_persisted_dashboard(browser_pag
     page.on("pageerror", lambda error: page_errors.append(str(error)))
 
     page.goto(f"{BASE_URL}/login", wait_until="networkidle")
-    page.get_by_placeholder("Your name").fill("Browser Acceptance Candidate")
+    expect(page.get_by_role("heading", name="Create your workspace.")).to_be_visible()
+    page.locator('input[autocomplete="name"]').fill("Browser Acceptance Candidate")
     email = f"browser-{uuid.uuid4().hex[:12]}@example.com"
-    page.get_by_placeholder("you@example.com").fill(email)
-    page.get_by_placeholder("At least 10 characters").fill("browser-acceptance-password")
-    page.get_by_role("button", name="Create my account").click()
-
+    page.locator('input[type="email"]').fill(email)
+    page.locator('input[type="password"]').fill("browser-acceptance-password")
+    with page.expect_response(lambda response: response.url.endswith("/api/auth/register") and response.request.method == "POST") as registration:
+        page.get_by_role("button", name="Create my account").click()
+    response = registration.value
+    assert response.status == 201, f"Registration failed ({response.status}): {response.text()}"
     expect(page).to_have_url(f"{BASE_URL}/", timeout=30_000)
 
     page.goto(f"{BASE_URL}/study-log", wait_until="networkidle")
@@ -67,10 +70,14 @@ def test_core_routes_render_at_mobile_width(browser_page, path):
     page.set_viewport_size({"width": 390, "height": 844})
     # Route guards are expected to send an unauthenticated browser to login.
     page.goto(f"{BASE_URL}/login", wait_until="networkidle")
-    page.get_by_placeholder("Your name").fill("Mobile Candidate")
-    page.get_by_placeholder("you@example.com").fill(f"mobile-{uuid.uuid4().hex[:10]}@example.com")
-    page.get_by_placeholder("At least 10 characters").fill("mobile-acceptance-password")
-    page.get_by_role("button", name="Create my account").click()
+    expect(page.get_by_role("heading", name="Create your workspace.")).to_be_visible()
+    page.locator('input[autocomplete="name"]').fill("Mobile Candidate")
+    page.locator('input[type="email"]').fill(f"mobile-{uuid.uuid4().hex[:10]}@example.com")
+    page.locator('input[type="password"]').fill("mobile-acceptance-password")
+    with page.expect_response(lambda response: response.url.endswith("/api/auth/register") and response.request.method == "POST") as registration:
+        page.get_by_role("button", name="Create my account").click()
+    response = registration.value
+    assert response.status == 201, f"Mobile registration failed ({response.status}): {response.text()}"
     expect(page).to_have_url(f"{BASE_URL}/", timeout=30_000)
 
     page.goto(f"{BASE_URL}{path}", wait_until="networkidle")
