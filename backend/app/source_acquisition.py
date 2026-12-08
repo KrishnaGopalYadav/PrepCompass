@@ -407,16 +407,26 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
         ON CONFLICT(source_id,document_url) DO UPDATE SET
           title=excluded.title,publisher=excluded.publisher,page_title=excluded.page_title,
           excerpt_text=excluded.excerpt_text,links_json=excluded.links_json,
-          exam_ids_json=excluded.exam_ids_json,topic_ids_json=excluded.topic_ids_json,
-          classification_confidence=excluded.classification_confidence,
-          classification_status=excluded.classification_status,content_hash=excluded.content_hash,
+          exam_ids_json=excluded.exam_ids_json,
+          topic_ids_json=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.topic_ids_json ELSE excluded.topic_ids_json END,
+          classification_confidence=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_confidence ELSE excluded.classification_confidence END,
+          classification_status=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_status ELSE excluded.classification_status END,
+          classification_context_json=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_context_json ELSE '{}' END,
+          classification_attempts=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_attempts ELSE 0 END,
+          classification_last_attempt_at=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_last_attempt_at ELSE NULL END,
+          classification_next_attempt_at=CASE WHEN source_ingestion_documents.content_hash=excluded.content_hash
+            THEN source_ingestion_documents.classification_next_attempt_at ELSE NULL END,
+          content_hash=excluded.content_hash,
           fetched_at=excluded.fetched_at,http_status=excluded.http_status,
           extraction_status=excluded.extraction_status,ocr_status=excluded.ocr_status,
           content_type=excluded.content_type,document_kind=excluded.document_kind,
-          last_error='',retry_count=0,
-          classification_next_attempt_at=CASE
-            WHEN excluded.classification_status='auto_classified' THEN NULL
-            ELSE source_ingestion_documents.classification_next_attempt_at END""",
+          last_error='',retry_count=0""",
         (source["source_id"], url, title[:500], source["title"], title[:500], excerpt[:EXCERPT_CHARS],
          json.dumps(links[:MAX_LINKS_PER_SOURCE], ensure_ascii=False), json.dumps(exams),
          json.dumps(topics), confidence, "auto_classified" if topics else "metadata_only",

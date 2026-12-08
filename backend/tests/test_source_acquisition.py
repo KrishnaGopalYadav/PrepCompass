@@ -383,3 +383,62 @@ def test_extracted_rights_cleared_pdf_pages_are_automatically_classified(tmp_pat
     assert json.loads(row[0]) == ["ifos.forestry.silviculture"]
     assert row[1] == "auto_classified"
     assert json.loads(row[2])["evidence_basis"] == "rights_cleared_pdf_page_text"
+
+
+
+def test_unchanged_source_refresh_preserves_ai_topic_mapping_and_retry_state(tmp_path):
+    from app import db
+    path = str(tmp_path / "source-classification-persist.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    html = """<html><body><h1>Forest policy report</h1><p>Official forest policy report covers biodiversity,
+    conservation, sustainable forest management, protected areas, forest cover, ecological restoration,
+    climate adaptation and wildlife habitats for public administration.</p></body></html>"""
+    run_source_acquisition(path, fetcher=lambda _url: (html,200), source_ids=["fsi-isfr"])
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_documents SET topic_ids_json=?,
+            classification_status='auto_classified',classification_confidence=0.97,
+            classification_context_json=?,classification_attempts=3,
+            classification_last_attempt_at='2026-12-07T00:00:00+00:00'
+            WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%'""",
+            ('["ifos.forestry.forest_management"]','{"classifier":"test-ai"}'))
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01' WHERE source_id='fsi-isfr'")
+    run_source_acquisition(path, fetcher=lambda _url: (html,200), source_ids=["fsi-isfr"])
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT topic_ids_json,classification_status,
+            classification_confidence,classification_context_json,classification_attempts
+            FROM source_ingestion_documents WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%'""").fetchone()
+    assert row[0] == '["ifos.forestry.forest_management"]'
+    assert row[1] == "auto_classified"
+    assert row[2] == 0.97
+    assert row[3] == '{"classifier":"test-ai"}'
+    assert row[4] == 3
+
+
+def test_changed_source_content_resets_old_ai_topic_mapping_for_reclassification(tmp_path):
+    from app import db
+    path = str(tmp_path / "source-classification-reset.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    first = """<html><body><h1>Forest policy report</h1><p>Official forest policy report covers biodiversity,
+    conservation, sustainable forest management, protected areas, forest cover, ecological restoration,
+    climate adaptation and wildlife habitats for public administration.</p></body></html>"""
+    changed = """<html><body><h1>Economic policy report</h1><p>Official economic policy report covers public finance,
+    fiscal policy, taxation, banking, inflation, economic growth, public expenditure and monetary policy.</p></body></html>"""
+    run_source_acquisition(path, fetcher=lambda _url: (first,200), source_ids=["fsi-isfr"])
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_documents SET topic_ids_json=?,
+            classification_status='auto_classified',classification_confidence=0.97,
+            classification_context_json='{"classifier":"test-ai"}',classification_attempts=3
+            WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%'""",
+            ('["ifos.forestry.forest_management"]',))
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01' WHERE source_id='fsi-isfr'")
+    run_source_acquisition(path, fetcher=lambda _url: (changed,200), source_ids=["fsi-isfr"])
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT topic_ids_json,classification_status,
+            classification_context_json,classification_attempts FROM source_ingestion_documents
+            WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%'""").fetchone()
+    assert row[0] != '["ifos.forestry.forest_management"]'
+    assert row[1] in {"metadata_only","auto_classified"}
+    assert row[2] == "{}"
+    assert row[3] == 0
