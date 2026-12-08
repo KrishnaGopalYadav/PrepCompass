@@ -30,7 +30,8 @@ from app.pyq_intelligence import infer_paper_metadata
 from app.source_acquisition import (ensure_source_acquisition_schema, run_source_acquisition,
                                     classify_source_documents_with_ai)
 from app.source_document_pipeline import ensure_source_pdf_schema, run_authorised_pdf_acquisition
-from app.syllabus_source_monitor import ensure_syllabus_monitor_schema, run_syllabus_source_checks
+from app.syllabus_source_monitor import (ensure_syllabus_monitor_schema, run_syllabus_source_checks,
+                                         run_syllabus_change_analysis)
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.topic_materials import ensure_topic_material_schema, generate_topic_materials
 from app.stage2_engine import ensure_stage2_schema, create_document
@@ -635,6 +636,8 @@ def main():
     print(f"Automatic AI source classification: {source_ai_result}", flush=True)
     pdf_result = run_authorised_pdf_acquisition(DATABASE)
     print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
+    syllabus_delta_result = run_syllabus_change_analysis(DATABASE)
+    print(f"Official syllabus content versioning and change proposals: {syllabus_delta_result}", flush=True)
     knowledge_result = run_knowledge_refresh(DATABASE)
     print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
@@ -694,6 +697,8 @@ def main():
         if now >= next_source_pdf_acquisition:
             pdf_result = run_authorised_pdf_acquisition(DATABASE)
             print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
+            syllabus_delta_result = run_syllabus_change_analysis(DATABASE)
+            print(f"Official syllabus content versioning and change proposals: {syllabus_delta_result}", flush=True)
             if pdf_result.get("pdfs_downloaded", 0) or pdf_result.get("rights_policy", {}).get("documents_rights_revoked", 0):
                 knowledge_result = run_knowledge_refresh(DATABASE)
                 print(f"Grounded RAG refresh after official PDF extraction: {knowledge_result}", flush=True)
