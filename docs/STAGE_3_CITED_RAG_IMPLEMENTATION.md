@@ -71,3 +71,28 @@ After merge, rebuild the API and frontend with:
 ```bash
 docker compose up --build -d
 ```
+
+
+## Offline retrieval evaluation
+
+The Phase 3 evaluation increment adds a provider-independent harness in
+`backend/app/rag_evaluation.py`:
+
+- Precision@K and Recall@K against a human-curated set of relevant chunk IDs.
+- Mean reciprocal rank and hit rate.
+- Exam/stage scope-leakage counts and rates.
+- Shared strict validation of model-supplied citation IDs against the exact retrieved set.
+
+The evaluator does not grade factual correctness, citation entailment, source authority,
+or corpus completeness. Those require separate labelled answer-quality review.
+Maintain balanced relevance labels for CSE, IFoS, UPPSC PCS and ACF/RFO across
+Prelims, Mains and specialist subjects. Never use model-generated retrieval results
+as the gold labels.
+
+## Remaining evaluation work
+
+1. Curate and adjudicate a balanced relevance benchmark.
+2. Compare lexical-only, semantic-only and hybrid retrieval on the same fixed cases.
+3. Review factual claims and citation support separately from ranking metrics.
+4. Track index freshness and coverage by exam, stage, source and cycle.
+5. Preserve OCR uncertainty and page locators in evaluation samples.
