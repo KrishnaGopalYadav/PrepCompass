@@ -281,3 +281,43 @@ def test_pyq_classification_does_not_rebuild_rag_when_no_question_mapping_change
     )
     assert result == {"classification": classified, "knowledge_refresh": None}
     assert calls == []
+
+
+
+def test_pdf_pipeline_classifies_newly_extracted_pages_before_rag_refresh():
+    from app.current_affairs_worker import run_rights_cleared_pdf_pipeline
+    calls = []
+    def acquire(path):
+        calls.append(("acquire",path))
+        return {"pdfs_downloaded":2,"rights_policy":{"documents_rights_enabled":2,"documents_rights_revoked":0}}
+    def classify(path):
+        calls.append(("classify",path))
+        return {"status":"completed","documents_classified":2,"provider_failures":0}
+    def refresh(path):
+        calls.append(("refresh",path))
+        return {"status":"completed","users_refreshed":1,"indexed_chunks":24}
+    result = run_rights_cleared_pdf_pipeline(
+        "db.sqlite", acquisition_fn=acquire, classifier=classify, refresh_fn=refresh
+    )
+    assert [item[0] for item in calls] == ["acquire","classify","refresh"]
+    assert result["pdf_classification"]["documents_classified"] == 2
+    assert result["knowledge_refresh"]["indexed_chunks"] == 24
+
+
+def test_pdf_pipeline_refreshes_rag_when_reuse_rights_are_revoked():
+    from app.current_affairs_worker import run_rights_cleared_pdf_pipeline
+    calls = []
+    def acquire(path):
+        return {"pdfs_downloaded":0,"rights_policy":{"documents_rights_enabled":0,"documents_rights_revoked":1}}
+    def classify(path):
+        calls.append("classify")
+        return {"documents_classified":0}
+    def refresh(path):
+        calls.append("refresh")
+        return {"status":"completed"}
+    result = run_rights_cleared_pdf_pipeline(
+        "db.sqlite", acquisition_fn=acquire, classifier=classify, refresh_fn=refresh
+    )
+    assert calls == ["refresh"]
+    assert result["pdf_classification"] is None
+    assert result["knowledge_refresh"]["status"] == "completed"

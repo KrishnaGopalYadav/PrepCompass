@@ -347,6 +347,28 @@ def run_source_ai_classification(database_path: str = DATABASE,
                 "provider_failures":1,"error":type(exc).__name__ + ": " + str(exc)[:240]}
 
 
+def run_rights_cleared_pdf_pipeline(database_path: str = DATABASE,
+                                      acquisition_fn: Callable | None = None,
+                                      classifier: Callable | None = None,
+                                      refresh_fn: Callable | None = None) -> dict:
+    """Acquire permitted PDFs, classify their extracted pages, then refresh grounded RAG."""
+    acquire = acquisition_fn or run_authorised_pdf_acquisition
+    pdf_result = acquire(database_path)
+    classification = None
+    if int(pdf_result.get("pdfs_downloaded", 0)) > 0:
+        classification = run_source_ai_classification(database_path, classifier)
+    rights = pdf_result.get("rights_policy", {})
+    needs_refresh = bool(
+        int(pdf_result.get("pdfs_downloaded", 0)) > 0
+        or int(rights.get("documents_rights_enabled", 0)) > 0
+        or int(rights.get("documents_rights_revoked", 0)) > 0
+        or (classification and int(classification.get("documents_classified", 0)) > 0)
+    )
+    refresh_result = (refresh_fn or run_knowledge_refresh)(database_path) if needs_refresh else None
+    return {"pdf_acquisition": pdf_result, "pdf_classification": classification,
+            "knowledge_refresh": refresh_result}
+
+
 def run_pending_pyq_classification(database_path: str = DATABASE,
                                    classifier: Callable | None = None,
                                    document_limit: int = 100) -> dict:
@@ -634,12 +656,14 @@ def main():
     print(f"Official study-source acquisition: {source_result}", flush=True)
     source_ai_result = run_source_ai_classification(DATABASE)
     print(f"Automatic AI source classification: {source_ai_result}", flush=True)
-    pdf_result = run_authorised_pdf_acquisition(DATABASE)
-    print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
+    pdf_cycle = run_rights_cleared_pdf_pipeline(DATABASE)
+    print(f"Rights-cleared official PDF acquisition and extraction: {pdf_cycle['pdf_acquisition']}", flush=True)
+    if pdf_cycle["pdf_classification"] is not None:
+        print(f"Automatic classification of extracted PDF pages: {pdf_cycle['pdf_classification']}", flush=True)
     syllabus_delta_result = run_syllabus_change_analysis(DATABASE)
     print(f"Official syllabus content versioning and change proposals: {syllabus_delta_result}", flush=True)
-    knowledge_result = run_knowledge_refresh(DATABASE)
-    print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
+    if pdf_cycle["knowledge_refresh"] is not None:
+        print(f"Grounded RAG index after PDF acquisition/classification: {pdf_cycle['knowledge_refresh']}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
     print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
     classification_cycle = run_pyq_classification_cycle(DATABASE)
@@ -695,15 +719,14 @@ def main():
             print(f"Official syllabus-source change monitor: {syllabus_source_result}", flush=True)
             next_syllabus_source_check = time.monotonic() + SYLLABUS_SOURCE_CHECK_INTERVAL
         if now >= next_source_pdf_acquisition:
-            pdf_result = run_authorised_pdf_acquisition(DATABASE)
-            print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
+            pdf_cycle = run_rights_cleared_pdf_pipeline(DATABASE)
+            print(f"Rights-cleared official PDF acquisition and extraction: {pdf_cycle['pdf_acquisition']}", flush=True)
+            if pdf_cycle["pdf_classification"] is not None:
+                print(f"Automatic classification of extracted PDF pages: {pdf_cycle['pdf_classification']}", flush=True)
             syllabus_delta_result = run_syllabus_change_analysis(DATABASE)
             print(f"Official syllabus content versioning and change proposals: {syllabus_delta_result}", flush=True)
-            if (pdf_result.get("pdfs_downloaded", 0) or
-                pdf_result.get("rights_policy", {}).get("documents_rights_enabled", 0) or
-                pdf_result.get("rights_policy", {}).get("documents_rights_revoked", 0)):
-                knowledge_result = run_knowledge_refresh(DATABASE)
-                print(f"Grounded RAG refresh after official PDF extraction: {knowledge_result}", flush=True)
+            if pdf_cycle["knowledge_refresh"] is not None:
+                print(f"Grounded RAG refresh after official PDF extraction/classification: {pdf_cycle['knowledge_refresh']}", flush=True)
             next_source_pdf_acquisition = time.monotonic() + SOURCE_PDF_ACQUISITION_INTERVAL
         if now >= next_knowledge_refresh:
             knowledge_result = run_knowledge_refresh(DATABASE)
