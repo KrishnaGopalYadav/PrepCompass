@@ -12,7 +12,6 @@ import ipaddress
 import json
 import re
 import socket
-from urllib.robotparser import RobotFileParser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from html.parser import HTMLParser
@@ -35,7 +34,7 @@ MAX_LINKS_PER_SOURCE = 80
 EXCERPT_CHARS = 12000
 USER_AGENT = "PrepCompass-Study-Source-Indexer/1.0 (+official-source metadata indexing)"
 ROBOTS_MAX_BYTES = 512_000
-_ROBOTS_CACHE: dict[str, tuple[float, RobotFileParser | None]] = {}
+_ROBOTS_CACHE: dict[str, tuple[float, str | None]] = {}
 
 
 def now_iso() -> str:
@@ -204,11 +203,55 @@ def _classify(title: str, excerpt: str, scope: str) -> tuple[list[str], list[str
 
 
 def robots_policy_allows(robots_text: str, url: str) -> bool:
-    """Evaluate publisher robots.txt for the PrepCompass crawler identity."""
-    parser = RobotFileParser()
-    parser.set_url(url)
-    parser.parse((robots_text or "").splitlines())
-    return parser.can_fetch(USER_AGENT, url)
+    """Evaluate RFC-style allow/disallow rules; the most specific matching rule wins."""
+    parsed_url = urlparse(url)
+    target = parsed_url.path or "/"
+    if parsed_url.query:
+        target += "?" + parsed_url.query
+    groups: list[tuple[list[str], list[tuple[str, str]]]] = []
+    agents: list[str] = []
+    rules: list[tuple[str, str]] = []
+    active = False
+    for raw_line in (robots_text or "").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        field, value = (part.strip() for part in line.split(":", 1))
+        field = field.lower()
+        if field == "user-agent":
+            if active and rules:
+                groups.append((agents, rules))
+                agents, rules, active = [], [], False
+            agents.append(value.lower())
+            active = True
+        elif field in {"allow", "disallow"} and active:
+            if value:
+                rules.append((field, value))
+    if agents:
+        groups.append((agents, rules))
+    crawler = USER_AGENT.lower()
+    matching = [group for group in groups if any(agent == "*" or agent in crawler for agent in group[0])]
+    if not matching:
+        return True
+    specific = [group for group in matching if any(agent != "*" for agent in group[0])]
+    selected = specific or [group for group in matching if "*" in group[0]]
+    applicable = []
+    for _, group_rules in selected:
+        for directive, pattern in group_rules:
+            escaped = re.escape(pattern).replace(r"\\*", ".*")
+            if pattern.endswith("$"):
+                escaped = escaped[:-2] + "$"
+            else:
+                escaped = "^" + escaped
+            try:
+                if re.search(escaped, target):
+                    applicable.append((len(pattern.rstrip("$").replace("*", "")), directive))
+            except re.error:
+                continue
+    if not applicable:
+        return True
+    longest = max(length for length, _ in applicable)
+    return any(directive == "allow" for length, directive in applicable if length == longest)
 
 
 def _publisher_robots_allows(url: str, expected_host: str) -> bool:
@@ -218,7 +261,7 @@ def _publisher_robots_allows(url: str, expected_host: str) -> bool:
     now = datetime.now(timezone.utc).timestamp()
     if cached and cached[0] > now:
         policy = cached[1]
-        return policy is None or policy.can_fetch(USER_AGENT, url)
+        return policy is None or robots_policy_allows(policy, url)
     robots_url = f"https://{host}/robots.txt"
     _safe_source_url(robots_url, expected_host)
     with httpx.Client(timeout=12.0, follow_redirects=False,
@@ -233,11 +276,8 @@ def _publisher_robots_allows(url: str, expected_host: str) -> bool:
         raise ValueError(f"Publisher robots policy unavailable (HTTP {response.status_code}); acquisition paused")
     if len(response.content) > ROBOTS_MAX_BYTES:
         raise ValueError("Publisher robots.txt exceeds the safety limit")
-    parser = RobotFileParser()
-    parser.set_url(robots_url)
-    parser.parse(response.text.splitlines())
-    _ROBOTS_CACHE[host] = (now + 3600, parser)
-    return parser.can_fetch(USER_AGENT, url)
+    _ROBOTS_CACHE[host] = (now + 3600, response.text)
+    return robots_policy_allows(response.text, url)
 
 
 def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:

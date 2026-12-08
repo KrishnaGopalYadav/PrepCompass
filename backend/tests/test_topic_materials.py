@@ -21,6 +21,11 @@ def test_topic_notes_are_generated_only_from_independent_cited_sources(tmp_path,
          "paper_code":"GS-II","cycle_year":2026,"page_number":1,"section_locator":"Constitution",
          "text_content":"Constitutional framework, federalism, rights and governance. " * 20},
     ]
+    monkeypatch.setattr(materials,"list_base_materials",lambda **kwargs:{"items":[{
+        "topic_id":"polity-constitution","exam_ids":["upsc_cse"],"title":"Constitution",
+        "domain":"Polity","learning_objectives":["Constitutional rights"],
+        "study_sequence":[],"checklist":[],"practice_plan":{}
+    }]})
     monkeypatch.setattr(materials,"retrieve_knowledge",lambda *args,**kwargs:evidence)
     notes = "# Topic overview\n\n" + ("Evidence-based explanation of constitutional institutions and rights. " * 12)
     async def fake_generate_json(**kwargs):
