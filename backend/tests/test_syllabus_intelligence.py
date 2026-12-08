@@ -36,6 +36,10 @@ def test_content_coverage_distinguishes_links_references_index_and_notes(tmp_pat
         ).fetchone()
         assert node
         topic = node[1]
+        connection.execute("""INSERT INTO syllabus_node_resource_links(
+            node_id,topic_id,source_id,relevance,rationale,updated_at)
+            VALUES(?,?,?,?,?,?)""",
+            ("cse-pre-polity-constitution",topic,"indiacode","high","Official legal source","2026-12-08"))
         connection.execute("""INSERT INTO source_ingestion_documents(
             source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
             classification_status,rights_status,content_hash,fetched_at,extraction_status)

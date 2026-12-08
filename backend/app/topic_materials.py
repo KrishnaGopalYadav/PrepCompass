@@ -249,6 +249,7 @@ async def generate_topic_materials(database_path: str, user_id: int,
             processed += 1
         except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError) as exc:
             provider_failures += 1
+            processed += 1
             errors.append(type(exc).__name__)
     return {"status":"completed_with_warnings" if provider_failures else "completed",
             "topics_processed":processed,"notes_generated":generated,
