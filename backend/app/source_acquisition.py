@@ -454,10 +454,10 @@ def sync_official_syllabus_document_references(database_path: str) -> dict:
     Mirrored/unverified sources are deliberately excluded.
     """
     with db.connect(database_path) as connection:
-        tables = {row[0] for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
+        syllabus_columns = {row[1] for row in connection.execute(
+            "PRAGMA table_info(syllabus_sources)"
         ).fetchall()}
-        if "syllabus_sources" not in tables:
+        if not syllabus_columns:
             return {"official_sources_seen":0,"references_registered":0,"sources_without_publisher":0}
         sources = [dict(row) for row in connection.execute("""SELECT source_id,exam_id,title,
             document_url,landing_url,verification_status,source_kind,cycle_year
