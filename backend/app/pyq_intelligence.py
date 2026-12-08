@@ -128,24 +128,24 @@ async def infer_paper_metadata_with_ai(source_id: str, document_url: str,
     else:
         return None
 
-    year_match = re.search(r"\\b(20(?:0\\d|1\\d|2\\d|3\\d))\\b", evidence)
+    year_match = re.search(r"\b(20(?:0\d|1\d|2\d|3\d))\b", evidence)
     if not year_match:
-        year_match = re.search(r"\\bcsp\\s*[-_/ ]\\s*(\\d{2})\\b", evidence)
+        year_match = re.search(r"\bcsp\s*[-_/ ]\s*(\d{2})\b", evidence)
     explicit_year = (int(year_match.group(1)) if year_match and len(year_match.group(1)) == 4
                      else 2000 + int(year_match.group(1)) if year_match else None)
     if explicit_year is None:
         return None
 
     stage_evidence = {
-        "preliminary": bool(re.search(r"\\b(preliminary|prelims|prelim|csp)\\b", evidence)),
-        "mains": bool(re.search(r"\\b(mains|main examination|main exam|written examination)\\b", evidence)),
-        "interview": bool(re.search(r"\\b(interview|personality test)\\b", evidence)),
+        "preliminary": bool(re.search(r"\b(preliminary|prelims|prelim|csp)\b", evidence)),
+        "mains": bool(re.search(r"\b(mains|main examination|main exam|written examination)\b", evidence)),
+        "interview": bool(re.search(r"\b(interview|personality test)\b", evidence)),
     }
     exam_evidence = {
-        "upsc_cse": bool(re.search(r"\\b(cse|civil services|csp)\\b", evidence)),
-        "upsc_ifos": bool(re.search(r"\\b(ifos|indian forest service|forest service)\\b", evidence)),
-        "uppsc_pcs": bool(re.search(r"\\b(pcs|combined state|upper subordinate)\\b", evidence)),
-        "uppsc_acf_rfo": bool(re.search(r"\\b(acf|rfo|assistant conservator|range forest officer)\\b", evidence)),
+        "upsc_cse": bool(re.search(r"\b(cse|civil services|csp)\b", evidence)),
+        "upsc_ifos": bool(re.search(r"\b(ifos|indian forest service|forest service)\b", evidence)),
+        "uppsc_pcs": bool(re.search(r"\b(pcs|combined state|upper subordinate)\b", evidence)),
+        "uppsc_acf_rfo": bool(re.search(r"\b(acf|rfo|assistant conservator|range forest officer)\b", evidence)),
     }
     allowed_exams = [exam for exam in allowed_exams if exam_evidence.get(exam)]
     allowed_stages = [stage for stage, present in stage_evidence.items() if present]
@@ -178,11 +178,11 @@ async def infer_paper_metadata_with_ai(source_id: str, document_url: str,
 
     paper_evidence = False
     if paper_code == "CSAT":
-        paper_evidence = bool(re.search(r"\\b(csat|civil services aptitude test)\\b", evidence))
+        paper_evidence = bool(re.search(r"\b(csat|civil services aptitude test)\b", evidence))
     elif paper_code.startswith("GS-"):
         paper_no = paper_code[3:]
         paper_evidence = paper_no in {"I", "II", "III", "IV", "V", "VI"} and bool(
-            re.search(rf"\\b(general studies|gs)\\s*(paper\\s*)?{paper_no.lower()}\\b", evidence)
+            re.search(rf"\b(general studies|gs)\s*(paper\s*)?{paper_no.lower()}\b", evidence)
         )
     elif paper_code in {"ESSAY", "GENERAL-ENGLISH", "GENERAL-KNOWLEDGE"}:
         token = {"ESSAY":"essay","GENERAL-ENGLISH":"general english",
@@ -194,7 +194,7 @@ async def infer_paper_metadata_with_ai(source_id: str, document_url: str,
             subject = optional_match.group(1).lower().replace("-", " ")
             roman = optional_match.group(2).lower()
             paper_evidence = subject in evidence and bool(
-                re.search(rf"\\bpaper\\s*{roman}\\b", evidence)
+                re.search(rf"\bpaper\s*{roman}\b", evidence)
             )
     if not paper_evidence:
         return None
@@ -205,7 +205,7 @@ async def infer_paper_metadata_with_ai(source_id: str, document_url: str,
         return None
     if confidence < 0.85:
         return None
-    title = re.sub(r"\\s+", " ", str(data.get("title") or link_text)).strip()[:240]
+    title = re.sub(r"\s+", " ", str(data.get("title") or link_text)).strip()[:240]
     if len(title) < 5:
         return None
     language = str(data.get("language") or "en").lower()
