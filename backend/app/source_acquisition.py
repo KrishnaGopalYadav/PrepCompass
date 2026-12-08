@@ -12,6 +12,7 @@ import ipaddress
 import json
 import re
 import socket
+from urllib.robotparser import RobotFileParser
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from html.parser import HTMLParser
@@ -33,6 +34,8 @@ MAX_PAGE_BYTES = 2_000_000
 MAX_LINKS_PER_SOURCE = 80
 EXCERPT_CHARS = 12000
 USER_AGENT = "PrepCompass-Study-Source-Indexer/1.0 (+official-source metadata indexing)"
+ROBOTS_MAX_BYTES = 512_000
+_ROBOTS_CACHE: dict[str, tuple[float, RobotFileParser | None]] = {}
 
 
 def now_iso() -> str:
@@ -89,6 +92,9 @@ def ensure_source_acquisition_schema(database_path: str) -> None:
             "source_modified_at": "TEXT",
             "last_error": "TEXT NOT NULL DEFAULT ''",
             "retry_count": "INTEGER NOT NULL DEFAULT 0",
+            "classification_attempts": "INTEGER NOT NULL DEFAULT 0",
+            "classification_next_attempt_at": "TEXT",
+            "classification_last_attempt_at": "TEXT",
         }
         for column, definition in additions.items():
             if column not in columns:
@@ -197,8 +203,47 @@ def _classify(title: str, excerpt: str, scope: str) -> tuple[list[str], list[str
     return exams, topics[:8], min(1.0, confidence)
 
 
+def robots_policy_allows(robots_text: str, url: str) -> bool:
+    """Evaluate publisher robots.txt for the PrepCompass crawler identity."""
+    parser = RobotFileParser()
+    parser.set_url(url)
+    parser.parse((robots_text or "").splitlines())
+    return parser.can_fetch(USER_AGENT, url)
+
+
+def _publisher_robots_allows(url: str, expected_host: str) -> bool:
+    """Fail closed on inaccessible robots policy; cache successful policy for one hour."""
+    host = (urlparse(url).hostname or "").lower()
+    cached = _ROBOTS_CACHE.get(host)
+    now = datetime.now(timezone.utc).timestamp()
+    if cached and cached[0] > now:
+        policy = cached[1]
+        return policy is None or policy.can_fetch(USER_AGENT, url)
+    robots_url = f"https://{host}/robots.txt"
+    _safe_source_url(robots_url, expected_host)
+    with httpx.Client(timeout=12.0, follow_redirects=False,
+                       headers={"User-Agent": USER_AGENT}) as client:
+        response = client.get(robots_url)
+    if response.status_code in {404, 410}:
+        _ROBOTS_CACHE[host] = (now + 3600, None)
+        return True
+    if response.status_code in {401, 403}:
+        raise ValueError("Publisher robots policy denies automated access")
+    if response.status_code != 200:
+        raise ValueError(f"Publisher robots policy unavailable (HTTP {response.status_code}); acquisition paused")
+    if len(response.content) > ROBOTS_MAX_BYTES:
+        raise ValueError("Publisher robots.txt exceeds the safety limit")
+    parser = RobotFileParser()
+    parser.set_url(robots_url)
+    parser.parse(response.text.splitlines())
+    _ROBOTS_CACHE[host] = (now + 3600, parser)
+    return parser.can_fetch(USER_AGENT, url)
+
+
 def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
     safe_url = _safe_source_url(url, expected_host)
+    if not _publisher_robots_allows(safe_url, expected_host):
+        raise ValueError("Publisher robots.txt disallows this URL")
     with httpx.Client(timeout=25.0, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
         response = client.get(safe_url)
         if response.status_code in {301, 302, 303, 307, 308}:
@@ -473,11 +518,14 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
     allowed_ids = {item["topic_id"] for item in topic_catalog}
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
-        rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json
+        rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json,
+                classification_attempts,classification_next_attempt_at
             FROM source_ingestion_documents
             WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
               AND length(trim(excerpt_text))>=250
-            ORDER BY fetched_at DESC,id LIMIT ?""", (max(1,min(200,limit)),)).fetchall()
+              AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)
+            ORDER BY COALESCE(classification_next_attempt_at,''),fetched_at DESC,id LIMIT ?""",
+            (now_iso(), max(1,min(200,limit)))).fetchall()
     if not rows:
         return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
     processed = classified = failures = 0
@@ -525,15 +573,31 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
                         "rationale":str(candidate.get("rationale",""))[:500],
                         "review_required":False,
                     }
+                    attempt = int(row["classification_attempts"] or 0) + 1
+                    retry_hours = min(24 * 30, 2 ** min(attempt, 10))
+                    next_attempt = None if topics else (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
                     connection.execute("""UPDATE source_ingestion_documents
                         SET topic_ids_json=?,classification_confidence=?,classification_status=?,
-                            classification_context_json=?,fetched_at=fetched_at WHERE id=?""",
+                            classification_context_json=?,classification_attempts=?,
+                            classification_last_attempt_at=?,classification_next_attempt_at=?,last_error=''
+                        WHERE id=?""",
                         (json.dumps(topics),confidence,"auto_classified" if topics else "needs_auto_reprocess",
-                         json.dumps(context),int(row["id"])))
+                         json.dumps(context),attempt,now_iso(),next_attempt,int(row["id"])))
                     processed += 1
                     classified += bool(topics)
         except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError):
             failures += len(batch)
+            with db.connect(database_path) as connection:
+                for row in batch:
+                    attempt = int(row["classification_attempts"] or 0) + 1
+                    retry_hours = min(24 * 30, 2 ** min(attempt, 10))
+                    next_attempt = (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
+                    connection.execute("""UPDATE source_ingestion_documents
+                        SET classification_attempts=?,classification_last_attempt_at=?,
+                            classification_next_attempt_at=?,last_error='Automatic classification provider unavailable'
+                        WHERE id=?""", (attempt,now_iso(),next_attempt,int(row["id"])))
     return {"status":"completed_with_warnings" if failures else "completed",
             "documents_processed":processed,"documents_classified":classified,
-            "provider_failures":failures}
+            "provider_failures":failures,
+            "low_confidence_queued":max(0,processed-classified),
+            "retry_policy":"exponential_backoff_capped_at_30_days"}

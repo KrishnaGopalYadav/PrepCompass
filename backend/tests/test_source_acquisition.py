@@ -210,3 +210,40 @@ def test_changed_publisher_document_preserves_previous_extracted_version(tmp_pat
     assert status["extracted_html"] >= 1
     assert status["rights_eligible_html"] == 0
     assert status["extracted_link_only_html"] >= 1
+
+ 
+def test_robots_policy_blocks_disallowed_paths_and_allows_permitted_paths():
+    from app.source_acquisition import robots_policy_allows
+    policy = "User-agent: *\nDisallow: /private/\nAllow: /private/public/\n"
+    assert not robots_policy_allows(policy, "https://example.gov/private/notice.html")
+    assert robots_policy_allows(policy, "https://example.gov/private/public/syllabus.html")
+    assert robots_policy_allows(policy, "https://example.gov/public/syllabus.html")
+
+
+def test_source_classification_retry_backoff_is_persisted(tmp_path, monkeypatch):
+    import asyncio
+    from app import db
+    import app.source_acquisition as acquisition
+    path = str(tmp_path / "classification-backoff.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("indiacode","https://www.indiacode.nic.in/ambiguous","Ambiguous policy",
+             "India Code","The document describes public institutions and policy processes. " * 12,
+             '["upsc_cse"]',0,"metadata_only","link_only","retry-hash","2026-12-08"))
+    async def low_confidence(**kwargs):
+        document_id = kwargs["input_data"]["documents"][0]["document_id"]
+        return {"data":{"classifications":[{"document_id":document_id,"topic_ids":[],
+            "confidence":0.2,"rationale":"No specific topic evidence."}]},"provider":"ollama","model":"test"}
+    monkeypatch.setattr(acquisition,"generate_json",low_confidence)
+    first = asyncio.run(acquisition.classify_source_documents_with_ai(path))
+    assert first["low_confidence_queued"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT classification_attempts,classification_next_attempt_at,classification_status FROM source_ingestion_documents").fetchone()
+        assert row[0] == 1 and row[1] and row[2] == "needs_auto_reprocess"
+    second = asyncio.run(acquisition.classify_source_documents_with_ai(path))
+    assert second["documents_processed"] == 0
