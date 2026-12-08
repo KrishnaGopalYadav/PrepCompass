@@ -407,6 +407,8 @@ def source_acquisition_status(database_path: str) -> dict:
         connection.row_factory = db.Row
         totals = connection.execute("""SELECT COUNT(*) AS documents,
             SUM(CASE WHEN extraction_status='extracted_html' THEN 1 ELSE 0 END) AS extracted_html,
+            SUM(CASE WHEN extraction_status='extracted_html' AND rights_status IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS rights_eligible_html,
+            SUM(CASE WHEN extraction_status='extracted_html' AND rights_status NOT IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS extracted_link_only_html,
             SUM(CASE WHEN extraction_status='metadata_only' THEN 1 ELSE 0 END) AS metadata_only,
             SUM(CASE WHEN document_kind='pdf_reference' THEN 1 ELSE 0 END) AS pdf_references,
             SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS auto_classified,
@@ -437,6 +439,8 @@ def source_acquisition_status(database_path: str) -> dict:
         "documents_total": int(totals["documents"] or 0),
         "document_versions_preserved": version_count,
         "extracted_html": int(totals["extracted_html"] or 0),
+        "rights_eligible_html": int(totals["rights_eligible_html"] or 0),
+        "extracted_link_only_html": int(totals["extracted_link_only_html"] or 0),
         "metadata_only": int(totals["metadata_only"] or 0),
         "pdf_references": int(totals["pdf_references"] or 0),
         "automatically_classified": int(totals["auto_classified"] or 0),
@@ -453,7 +457,7 @@ def source_acquisition_status(database_path: str) -> dict:
             "low_confidence": "queued_for_automatic_reprocessing",
             "candidate_manual_tagging": False,
         },
-        "notice": "HTML excerpts and provenance are stored and indexed. PDF links are retained as references until item-level reuse rights are verified; the presence of a PDF link does not mean its contents were extracted."
+        "notice": "Publisher HTML may be fetched for discovery and classification, but text is indexed as shared study evidence only when item-level reuse rights are explicitly marked licensed or public_domain. Other HTML and PDF records remain publisher references; a PDF link does not mean its contents were extracted."
     }
 
 
