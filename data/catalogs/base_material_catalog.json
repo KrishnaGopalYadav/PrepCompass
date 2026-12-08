@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "generated_from": "gs_topic_taxonomy.json + resource_learning_map.json + official source registry",
-  "generated_at": "2026-12-04",
+  "generated_at": "2026-12-08",
   "status": "curated_linked_learning_catalogue",
   "rights_policy": "PrepCompass stores source metadata and links, not copyrighted textbooks or third-party coaching PDFs. Source documents remain hosted by their publishers; document-level terms govern reuse.",
   "exam_ids": [
@@ -751,6 +751,126 @@
       "frequency": "monthly",
       "scope": "UP polity, legislation and state governance",
       "notes": "Use legislative proceedings and official documents where publicly available."
+    },
+    {
+      "id": "dfe-training-material",
+      "title": "Directorate of Forest Education — Training Materials",
+      "type": "government_training_material",
+      "url": "https://dfe.gov.in/training-material",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC IFoS, UP ACF/RFO, forestry, biodiversity, wildlife, forest fire and environmental management",
+      "notes": "Official MoEFCC training manuals include biodiversity conservation, forest-fire prevention, wildlife management, forestry law and community forestry. Item-level reuse rights apply."
+    },
+    {
+      "id": "ignfa-ifs-syllabus",
+      "title": "IGNFA — IFS Core-Subject Training Syllabus",
+      "type": "government_training_material",
+      "url": "https://www.ignfa.gov.in/ifs-syllabus",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC IFoS forestry, forest governance, ecology and environmental protection",
+      "notes": "IGNFA probationer training curriculum, not the UPSC recruitment examination syllabus. Use for enrichment; active UPSC notification remains authoritative."
+    },
+    {
+      "id": "icfre-publications",
+      "title": "ICFRE — Forestry Research Publications",
+      "type": "government_research",
+      "url": "https://english.icfre.gov.in/en/publications",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC IFoS, UP ACF/RFO, forestry, ecology, restoration, agroforestry and climate",
+      "notes": "Official forestry research publications and restoration manuals. Retain edition/date and check document-level reuse terms."
+    },
+    {
+      "id": "icfre-recruitment-syllabus",
+      "title": "ICFRE — Subject-wise Technical Syllabi",
+      "type": "government_training_material",
+      "url": "https://recruitment.icfre.gov.in/syllabus",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "Forestry, botany, chemistry, entomology, forest ecology, forest economics, genetics, hydrology, pathology and soil science",
+      "notes": "Supplementary ICFRE recruitment syllabi; not substitutes for UPSC IFoS or UPPSC ACF/RFO notifications."
+    },
+    {
+      "id": "ndma",
+      "title": "National Disaster Management Authority",
+      "type": "government_guidelines",
+      "url": "https://ndma.gov.in/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC CSE, IFoS, UPPCS and ACF/RFO disaster management, resilience and preparedness",
+      "notes": "National disaster-management guidelines, plans, preparedness and mitigation resources. Preserve publication version and hazard context."
+    },
+    {
+      "id": "upsdma",
+      "title": "Uttar Pradesh State Disaster Management Authority",
+      "type": "state_government",
+      "url": "https://www.sdma.up.gov.in/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPPCS and UP ACF/RFO, Uttar Pradesh hazards, preparedness, mitigation and response",
+      "notes": "State disaster-management policies, plans and guidelines; retain district and hazard context."
+    },
+    {
+      "id": "eci-publications",
+      "title": "Election Commission of India — Publications",
+      "type": "constitutional_authority",
+      "url": "https://www.eci.gov.in/eci-publication/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC CSE and UPPCS polity, elections, representation and democratic institutions",
+      "notes": "Official election reports, voter education and election-administration publications. Distinguish current rules from historical reports."
+    },
+    {
+      "id": "eci-electoral-statistics",
+      "title": "ECI — Electoral Statistics Pocket Books",
+      "type": "government_statistics",
+      "url": "https://www.eci.gov.in/electoral-statistics-pocket-books",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC CSE and UPPCS polity, elections, representation and electoral data",
+      "notes": "Year-specific electoral statistics. Preserve edition, reference date, denominator and geographic scope."
+    },
+    {
+      "id": "up-ecotourism",
+      "title": "Uttar Pradesh Ecotourism — Government of Uttar Pradesh",
+      "type": "state_government",
+      "url": "https://ecotourism.up.gov.in/PublicPolicy/AboutUs",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPPCS and UP ACF/RFO, UP biodiversity, protected areas, forests, communities and tourism",
+      "notes": "State ecotourism and conservation context. Verify species and forest statistics against originating authorities."
+    },
+    {
+      "id": "invest-up",
+      "title": "Invest UP — Uttar Pradesh Investment and Industry Information",
+      "type": "state_government",
+      "url": "https://invest.up.gov.in/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPPCS economy, industrial development, infrastructure, investment and employment",
+      "notes": "State investment promotion and industrial policy information. Cross-check quantitative claims against state budgets and statistical publications."
+    },
+    {
+      "id": "tribal-affairs",
+      "title": "Ministry of Tribal Affairs",
+      "type": "ministry",
+      "url": "https://tribal.nic.in/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC CSE, UPPCS, forest rights, tribal development, social justice and governance",
+      "notes": "Official legislation, schemes, annual reports and tribal statistics. Verify amendments and scheme guidelines by edition."
+    },
+    {
+      "id": "nmcg",
+      "title": "National Mission for Clean Ganga",
+      "type": "government_programme",
+      "url": "https://nmcg.nic.in/",
+      "authority": "official",
+      "frequency": "monthly",
+      "scope": "UPSC CSE, UPPCS, environment, river rejuvenation, water governance and Uttar Pradesh",
+      "notes": "Official programme documents, river-basin initiatives and project updates. Retain project location/date."
     }
   ],
   "topic_packs": [
@@ -14568,6 +14688,617 @@
   "counts": {
     "domains": 15,
     "topics": 148,
-    "sources": 58
-  }
+    "sources": 70,
+    "assessment_blueprints": 4,
+    "test_blueprints": 20
+  },
+  "assessment_blueprints": [
+    {
+      "exam_id": "upsc_cse",
+      "title": "UPSC Civil Services — practice and assessment blueprint",
+      "pattern_policy": "Resolve the selected attempt-year UPSC notification and syllabus before full mocks. Official pattern, marks, duration and negative marking are cycle-controlled.",
+      "test_blueprints": [
+        {
+          "id": "cse-prelims-gs",
+          "title": "Prelims GS topic and mixed-topic tests",
+          "stage": "preliminary",
+          "formats": [
+            "single-best-answer MCQ",
+            "multi-statement MCQ",
+            "matching and sequence"
+          ],
+          "coverage": [
+            "syllabus topic IDs",
+            "static concepts",
+            "source-grounded current affairs",
+            "PYQ-linked concepts"
+          ],
+          "cadence": "Topic micro-tests after study; mixed revision weekly",
+          "count_policy": "Full-length composition follows active-cycle notification.",
+          "feedback": [
+            "answer evidence",
+            "distractor explanations",
+            "topic mapping",
+            "error category"
+          ],
+          "source_ids": [
+            "upsc-pyq-current",
+            "ncert-textbooks",
+            "pib",
+            "indiabudget",
+            "economic-survey"
+          ]
+        },
+        {
+          "id": "cse-csat",
+          "title": "CSAT comprehension, reasoning and quantitative aptitude",
+          "stage": "preliminary",
+          "formats": [
+            "comprehension",
+            "logical reasoning",
+            "numeracy",
+            "data interpretation"
+          ],
+          "coverage": [
+            "skill diagnosis",
+            "timed sets",
+            "accuracy and time"
+          ],
+          "cadence": "Short skill drills and timed sectional tests",
+          "count_policy": "Use current notification for paper structure and qualifying threshold.",
+          "feedback": [
+            "worked solution",
+            "time and accuracy by skill"
+          ],
+          "source_ids": [
+            "upsc-pyq-current",
+            "ncert-textbooks"
+          ]
+        },
+        {
+          "id": "cse-mains-gs",
+          "title": "Mains GS I–IV answer-writing",
+          "stage": "mains",
+          "formats": [
+            "short and long analytical answers",
+            "case-linked questions",
+            "data/example application"
+          ],
+          "coverage": [
+            "paper and syllabus topic",
+            "directive verb",
+            "dimensions",
+            "evidence"
+          ],
+          "cadence": "Topic answers, weekly sectional paper and periodic full-paper simulation",
+          "count_policy": "Marks, word limits and duration derive from active notification.",
+          "feedback": [
+            "demand decomposition",
+            "structure",
+            "evidence quality",
+            "balanced conclusion"
+          ],
+          "source_ids": [
+            "upsc-pyq-current",
+            "indiacode",
+            "parliament",
+            "cag",
+            "niti-reports"
+          ]
+        },
+        {
+          "id": "cse-essay-ethics",
+          "title": "Essay and Ethics case-study practice",
+          "stage": "mains",
+          "formats": [
+            "essay outlines and full essays",
+            "ethical dilemmas",
+            "stakeholder analysis",
+            "case studies"
+          ],
+          "coverage": [
+            "essay dimensions",
+            "public-service values",
+            "stakeholders and consequences"
+          ],
+          "cadence": "Regular timed writing cycle",
+          "count_policy": "Follow current official paper instructions.",
+          "feedback": [
+            "argument coherence",
+            "ethical reasoning",
+            "feasibility",
+            "examples"
+          ],
+          "source_ids": [
+            "upsc-pyq-current",
+            "cag",
+            "supreme-court",
+            "prs"
+          ]
+        },
+        {
+          "id": "cse-full-mock",
+          "title": "Full-length Prelims and Mains simulations",
+          "stage": "preliminary_and_mains",
+          "formats": [
+            "notification-aligned full paper",
+            "mixed static/current-affairs test",
+            "timed descriptive paper"
+          ],
+          "coverage": [
+            "complete active-cycle syllabus",
+            "balanced topics",
+            "difficulty distribution"
+          ],
+          "cadence": "After sectional coverage",
+          "count_policy": "Do not claim full-pattern fidelity until active-cycle pattern is loaded.",
+          "feedback": [
+            "verified-key score",
+            "topic accuracy",
+            "time management",
+            "revision priorities"
+          ],
+          "source_ids": [
+            "upsc-notifications",
+            "upsc-pyq-current",
+            "upsc-pyq-archive"
+          ]
+        }
+      ]
+    },
+    {
+      "exam_id": "upsc_ifos",
+      "title": "Indian Forest Service — practice and assessment blueprint",
+      "pattern_policy": "Use active UPSC IFoS notification for screening, eligible optional subjects, paper structure, marks and duration. Cross-reference common CSE screening papers; do not duplicate them as IFoS PYQs.",
+      "test_blueprints": [
+        {
+          "id": "ifos-common-prelims",
+          "title": "Common Prelims GS and CSAT practice",
+          "stage": "preliminary",
+          "formats": [
+            "MCQ",
+            "multi-statement MCQ",
+            "comprehension and aptitude"
+          ],
+          "coverage": [
+            "common screening syllabus",
+            "environment",
+            "science and geography",
+            "current affairs"
+          ],
+          "cadence": "Topic tests and timed mixed sets",
+          "count_policy": "Follow current UPSC screening notification.",
+          "feedback": [
+            "verified answer evidence",
+            "topic mapping",
+            "accuracy by domain"
+          ],
+          "source_ids": [
+            "upsc-pyq-current",
+            "ncert-textbooks",
+            "moefcc",
+            "fsi-isfr"
+          ]
+        },
+        {
+          "id": "ifos-forestry-optional",
+          "title": "Forestry optional practice",
+          "stage": "mains_optional",
+          "formats": [
+            "concept MCQ",
+            "diagrams and processes",
+            "descriptive answers",
+            "field application"
+          ],
+          "coverage": [
+            "silviculture",
+            "forest ecology",
+            "mensuration and remote sensing",
+            "forest management",
+            "forest economics and legislation",
+            "wildlife"
+          ],
+          "cadence": "Unit tests and paper-wise timed simulations",
+          "count_policy": "Enable only when Forestry is selected; align to active official optional syllabus.",
+          "feedback": [
+            "technical accuracy",
+            "diagrams",
+            "field application",
+            "legal currency"
+          ],
+          "source_ids": [
+            "upsc-notifications",
+            "dfe-training-material",
+            "ignfa-ifs-syllabus",
+            "icfre-publications",
+            "fsi-isfr"
+          ]
+        },
+        {
+          "id": "ifos-geology-optional",
+          "title": "Geology optional practice",
+          "stage": "mains_optional",
+          "formats": [
+            "map and diagram questions",
+            "concept MCQ",
+            "descriptive answers"
+          ],
+          "coverage": [
+            "physical and structural geology",
+            "mineralogy and petrology",
+            "stratigraphy and palaeontology",
+            "economic geology"
+          ],
+          "cadence": "Unit tests and timed paper simulations",
+          "count_policy": "Enable only when Geology is selected; validate against active official syllabus.",
+          "feedback": [
+            "diagram correctness",
+            "terminology",
+            "map reasoning"
+          ],
+          "source_ids": [
+            "upsc-notifications",
+            "gsi-geoscience",
+            "isro"
+          ]
+        },
+        {
+          "id": "ifos-english-gk",
+          "title": "IFoS General English and General Knowledge",
+          "stage": "mains",
+          "formats": [
+            "essay and comprehension where prescribed",
+            "descriptive general knowledge"
+          ],
+          "coverage": [
+            "language skills",
+            "clear expression",
+            "general knowledge and environment"
+          ],
+          "cadence": "Regular writing and timed practice",
+          "count_policy": "Use active IFoS notification for paper instructions.",
+          "feedback": [
+            "language clarity",
+            "factual reliability",
+            "structure"
+          ],
+          "source_ids": [
+            "upsc-notifications",
+            "upsc-pyq-current",
+            "pib",
+            "moefcc"
+          ]
+        },
+        {
+          "id": "ifos-full-mock",
+          "title": "IFoS notification-aligned simulations",
+          "stage": "preliminary_and_mains",
+          "formats": [
+            "common prelims",
+            "optional subject papers",
+            "mains paper simulation"
+          ],
+          "coverage": [
+            "selected optional subjects",
+            "exam syllabus",
+            "verified PYQ pattern"
+          ],
+          "cadence": "After sectional topic coverage",
+          "count_policy": "Never infer optional subjects from candidate degree.",
+          "feedback": [
+            "verified-key scoring",
+            "optional-wise strengths",
+            "topic gaps"
+          ],
+          "source_ids": [
+            "upsc-notifications",
+            "upsc-pyq-current",
+            "dfe-training-material"
+          ]
+        }
+      ]
+    },
+    {
+      "exam_id": "uppsc_pcs",
+      "title": "UPPSC PCS — practice and assessment blueprint",
+      "pattern_policy": "Resolve selected UPPSC advertisement, corrigenda and current syllabus before full mocks. Tag UP-specific topics separately from shared national GS.",
+      "test_blueprints": [
+        {
+          "id": "pcs-prelims-gs",
+          "title": "PCS Prelims GS tests",
+          "stage": "preliminary",
+          "formats": [
+            "MCQ",
+            "multi-statement MCQ",
+            "chronology and matching"
+          ],
+          "coverage": [
+            "Indian GS",
+            "UP special reference",
+            "state schemes and data",
+            "current affairs"
+          ],
+          "cadence": "Topic tests and weekly mixed revision",
+          "count_policy": "Question count, marks, duration and negative marking come from active advertisement.",
+          "feedback": [
+            "answer evidence",
+            "UP/national distinction",
+            "topic accuracy"
+          ],
+          "source_ids": [
+            "uppsc-pyq",
+            "uppsc-notifications",
+            "up-gov",
+            "up-budget"
+          ]
+        },
+        {
+          "id": "pcs-csat",
+          "title": "PCS CSAT aptitude",
+          "stage": "preliminary",
+          "formats": [
+            "comprehension",
+            "numeracy",
+            "reasoning",
+            "data interpretation"
+          ],
+          "coverage": [
+            "skill diagnosis",
+            "timed practice"
+          ],
+          "cadence": "Short drills and timed sections",
+          "count_policy": "Follow active UPPSC qualifying rules and paper pattern.",
+          "feedback": [
+            "worked solution",
+            "accuracy",
+            "time by skill"
+          ],
+          "source_ids": [
+            "uppsc-pyq",
+            "ncert-textbooks"
+          ]
+        },
+        {
+          "id": "pcs-mains-gs",
+          "title": "PCS Mains GS paper-wise answer writing",
+          "stage": "mains",
+          "formats": [
+            "short and long answers",
+            "analytical questions",
+            "state case studies"
+          ],
+          "coverage": [
+            "active-cycle GS papers",
+            "UP history and culture",
+            "UP administration",
+            "UP economy and geography",
+            "environment and disaster"
+          ],
+          "cadence": "Topic answers and weekly paper sections",
+          "count_policy": "Paper count, marks, duration and word limits come from selected advertisement.",
+          "feedback": [
+            "directive coverage",
+            "state evidence",
+            "structure",
+            "policy analysis"
+          ],
+          "source_ids": [
+            "uppsc-pyq",
+            "up-budget",
+            "up-economic-survey",
+            "up-ecotourism",
+            "upsdma",
+            "invest-up"
+          ]
+        },
+        {
+          "id": "pcs-hindi-essay",
+          "title": "General Hindi and Essay practice",
+          "stage": "mains",
+          "formats": [
+            "grammar and usage",
+            "comprehension where prescribed",
+            "essay outlines and full essays"
+          ],
+          "coverage": [
+            "official paper syllabus",
+            "language accuracy",
+            "essay argument"
+          ],
+          "cadence": "Weekly timed writing",
+          "count_policy": "Follow selected cycle paper instructions.",
+          "feedback": [
+            "language accuracy",
+            "coherence",
+            "evidence"
+          ],
+          "source_ids": [
+            "uppsc-pyq",
+            "uppsc-notifications"
+          ]
+        },
+        {
+          "id": "pcs-full-mock",
+          "title": "PCS full Prelims and Mains simulations",
+          "stage": "preliminary_and_mains",
+          "formats": [
+            "cycle-aligned objective paper",
+            "cycle-aligned descriptive paper"
+          ],
+          "coverage": [
+            "active-cycle syllabus",
+            "UP-specific coverage",
+            "paper balance"
+          ],
+          "cadence": "After syllabus section coverage",
+          "count_policy": "Generated mocks are not official PYQs; validate pattern against current advertisement.",
+          "feedback": [
+            "verified-key score",
+            "paper analytics",
+            "topic gaps"
+          ],
+          "source_ids": [
+            "uppsc-notifications",
+            "uppsc-pyq"
+          ]
+        }
+      ]
+    },
+    {
+      "exam_id": "uppsc_acf_rfo",
+      "title": "UPPSC ACF/RFO — practice and assessment blueprint",
+      "pattern_policy": "ACF and RFO cycles can differ. Use exact advertisement and corrigenda for screening, subject combinations, optional papers and physical/medical requirements.",
+      "test_blueprints": [
+        {
+          "id": "acf-rfo-screening",
+          "title": "ACF/RFO notification-specific screening",
+          "stage": "preliminary",
+          "formats": [
+            "objective MCQ",
+            "science/environment multi-statement",
+            "general studies"
+          ],
+          "coverage": [
+            "advertised syllabus",
+            "forestry and environment",
+            "general science",
+            "UP context"
+          ],
+          "cadence": "Topic tests and timed mixed sets",
+          "count_policy": "Derive pattern from exact ACF/RFO advertisement; do not assume PCS pattern.",
+          "feedback": [
+            "answer evidence",
+            "topic mapping",
+            "science gaps",
+            "accuracy"
+          ],
+          "source_ids": [
+            "uppsc-notifications",
+            "uppsc-pyq",
+            "moefcc",
+            "fsi-isfr",
+            "up-forest"
+          ]
+        },
+        {
+          "id": "acf-rfo-forestry",
+          "title": "Forestry, ecology and field-management practice",
+          "stage": "mains_or_specialist",
+          "formats": [
+            "technical MCQ",
+            "descriptive answers",
+            "field scenarios",
+            "diagrams and measurement"
+          ],
+          "coverage": [
+            "silviculture",
+            "forest ecology",
+            "mensuration",
+            "wildlife",
+            "forest law and administration",
+            "agroforestry"
+          ],
+          "cadence": "Unit tests and technical sectional papers",
+          "count_policy": "Use exact cycle syllabus and distinguish ACF from RFO where requirements differ.",
+          "feedback": [
+            "technical correctness",
+            "field application",
+            "legal currency"
+          ],
+          "source_ids": [
+            "dfe-training-material",
+            "ignfa-ifs-syllabus",
+            "icfre-publications",
+            "icfre-recruitment-syllabus",
+            "fsi-isfr"
+          ]
+        },
+        {
+          "id": "acf-rfo-agriculture",
+          "title": "Agriculture and allied-science practice where prescribed",
+          "stage": "mains_or_specialist",
+          "formats": [
+            "concept MCQ",
+            "applied answers",
+            "data interpretation"
+          ],
+          "coverage": [
+            "agriculture and soils",
+            "plant science",
+            "water and irrigation",
+            "agroforestry"
+          ],
+          "cadence": "Subject-wise diagnostic and sectional tests",
+          "count_policy": "Enable only areas explicitly included in selected advertisement.",
+          "feedback": [
+            "concept mastery",
+            "applied reasoning",
+            "source evidence"
+          ],
+          "source_ids": [
+            "moa",
+            "ncert-textbooks",
+            "icfre-publications"
+          ]
+        },
+        {
+          "id": "acf-rfo-up-cases",
+          "title": "UP forest, wildlife and environmental case studies",
+          "stage": "mains_or_interview",
+          "formats": [
+            "district case study",
+            "policy analysis",
+            "descriptive answer"
+          ],
+          "coverage": [
+            "UP protected areas",
+            "forest communities",
+            "forest fires and restoration",
+            "state climate/disaster risks"
+          ],
+          "cadence": "Monthly case-study updates and answer writing",
+          "count_policy": "Use current official state data; preserve district and publication date.",
+          "feedback": [
+            "state evidence",
+            "institutional roles",
+            "implementation feasibility"
+          ],
+          "source_ids": [
+            "up-forest",
+            "up-ecotourism",
+            "upsdma",
+            "up-gov",
+            "fsi-isfr"
+          ]
+        },
+        {
+          "id": "acf-rfo-full-mock",
+          "title": "ACF/RFO cycle-specific simulations",
+          "stage": "preliminary_and_mains",
+          "formats": [
+            "screening mock",
+            "specialist subject paper",
+            "descriptive paper"
+          ],
+          "coverage": [
+            "advertised syllabus",
+            "selected subjects",
+            "verified paper pattern"
+          ],
+          "cadence": "After sectional coverage",
+          "count_policy": "Never reuse PCS or IFoS pattern without official-cycle confirmation.",
+          "feedback": [
+            "verified-key scoring",
+            "subject analysis",
+            "technical gaps"
+          ],
+          "source_ids": [
+            "uppsc-notifications",
+            "uppsc-pyq",
+            "dfe-training-material"
+          ]
+        }
+      ]
+    }
+  ]
 }
