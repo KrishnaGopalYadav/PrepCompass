@@ -356,7 +356,9 @@ def snapshot_syllabus_catalog(database_path: str) -> dict:
     """Record an immutable snapshot of seeded syllabus source metadata and hierarchy."""
     now = datetime.now(timezone.utc).isoformat()
     created = 0
+    source_count = 0
     with sqlite3.connect(database_path) as conn:
+        source_count = int(conn.execute("SELECT COUNT(*) FROM syllabus_sources").fetchone()[0])
         for source in conn.execute("SELECT * FROM syllabus_sources ORDER BY source_id").fetchall():
             source_id = source["source_id"]
             source_data = dict(source)
@@ -382,8 +384,7 @@ def snapshot_syllabus_catalog(database_path: str) -> dict:
                     (source_id,version,digest,snapshot_json,now))
                 created += 1
         conn.commit()
-    return {"sources_snapshotted": len(conn.execute("SELECT source_id FROM syllabus_sources").fetchall()),
-            "new_versions": created}
+    return {"sources_snapshotted": source_count, "new_versions": created}
 
 
 def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dict:
