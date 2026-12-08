@@ -46,7 +46,10 @@
         "supreme-court",
         "parliament",
         "cag",
-        "prs"
+        "prs",
+        "eci-publications",
+        "eci-electoral-statistics",
+        "tribal-affairs"
       ],
       "use": [
         "India Code and Gazette for enacted law and amendments",
@@ -64,7 +67,8 @@
         "rbi-dbie",
         "mospi-reports",
         "data-gov-in",
-        "niti-reports"
+        "niti-reports",
+        "invest-up"
       ],
       "use": [
         "Budget and Economic Survey by fiscal year",
@@ -79,7 +83,8 @@
         "niti-reports",
         "pib",
         "data-gov-in",
-        "up-gov"
+        "up-gov",
+        "tribal-affairs"
       ],
       "use": [
         "Official surveys and outcome indicators",
@@ -122,7 +127,11 @@
         "icfre-nirantar",
         "egazette",
         "imd",
-        "data-gov-in"
+        "data-gov-in",
+        "dfe-training-material",
+        "icfre-publications",
+        "up-ecotourism",
+        "nmcg"
       ],
       "use": [
         "MoEFCC notifications, rules and schemes",
@@ -138,7 +147,9 @@
         "imd",
         "pib",
         "parliament",
-        "cag"
+        "cag",
+        "ndma",
+        "upsdma"
       ],
       "use": [
         "MHA annual reports and official advisories",
@@ -167,7 +178,11 @@
         "moefcc",
         "icfre-nirantar",
         "egazette",
-        "data-gov-in"
+        "data-gov-in",
+        "dfe-training-material",
+        "ignfa-ifs-syllabus",
+        "icfre-publications",
+        "icfre-recruitment-syllabus"
       ],
       "use": [
         "ISFR forest/tree/mangrove/carbon stock data by edition",
@@ -198,7 +213,11 @@
         "up-economic-survey",
         "uppsc-notifications",
         "uppsc-pyq",
-        "data-gov-in"
+        "data-gov-in",
+        "upsdma",
+        "up-ecotourism",
+        "invest-up",
+        "nmcg"
       ],
       "use": [
         "UP Budget and state economic review by fiscal year",
