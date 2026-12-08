@@ -1,15 +1,16 @@
-# Rights-aware official source PDF ingestion
+# Rights-aware official source text and PDF ingestion
 
 ## Default safety behaviour
 
-PrepCompass discovers publisher PDF references but **does not download a PDF merely
-because it is hosted by a government department**. Copyright and reuse terms differ
-by publisher and document. Without an explicit operator-verified policy, the document
-remains `link_only`; its URL and metadata are retained, but its text is not ingested
-into shared RAG.
+PrepCompass discovers publisher pages and PDF references but **does not index or
+download content merely because it is hosted by a government department**. Copyright
+and reuse terms differ by publisher and document. Without an explicit operator-verified
+policy, the document remains `link_only`; its URL and metadata are retained, but its
+text is not ingested into shared RAG. The same policy gates HTML excerpt indexing and
+PDF content acquisition.
 
-The background pipeline automatically downloads, extracts, OCR-processes, versions
-and indexes PDFs only when all of these conditions hold:
+The background pipeline indexes acquired HTML text and automatically downloads,
+extracts, OCR-processes, versions and indexes PDFs only when all of these conditions hold:
 
 - The source has a registered publisher landing host and the PDF is on that exact host.
 - Publisher `robots.txt` permits the URL.
