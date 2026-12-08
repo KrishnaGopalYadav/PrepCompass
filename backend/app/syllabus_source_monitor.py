@@ -80,6 +80,15 @@ def ensure_syllabus_monitor_schema(database_path: str) -> None:
             detected_at TEXT NOT NULL,
             UNIQUE(source_id,current_content_hash)
         )""")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(syllabus_change_proposals)")}
+        for name, definition in {
+            "analysis_attempts": "INTEGER NOT NULL DEFAULT 0",
+            "analysis_next_attempt_at": "TEXT",
+            "analysis_last_attempt_at": "TEXT",
+            "analysis_last_error": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if name not in columns:
+                connection.execute(f"ALTER TABLE syllabus_change_proposals ADD COLUMN {name} {definition}")
         connection.execute("""CREATE INDEX IF NOT EXISTS idx_syllabus_change_proposals
             ON syllabus_change_proposals(status,detected_at)""")
         connection.commit()
@@ -235,8 +244,10 @@ async def analyze_syllabus_change_proposals(database_path: str, limit: int = 5) 
         connection.row_factory = db.Row
         proposals = [dict(row) for row in connection.execute("""SELECT p.*,s.title AS source_title,
             s.document_url FROM syllabus_change_proposals p JOIN syllabus_sources s ON s.source_id=p.source_id
-            WHERE p.status='awaiting_ai_analysis' ORDER BY p.detected_at,p.id LIMIT ?""",
-            (max(1,min(20,limit)),)).fetchall()]
+            WHERE p.status IN ('awaiting_ai_analysis','low_confidence')
+              AND (p.analysis_next_attempt_at IS NULL OR p.analysis_next_attempt_at<=?)
+            ORDER BY p.detected_at,p.id LIMIT ?""",
+            (now_iso(),max(1,min(20,limit)))).fetchall()]
     analyzed = failed = 0
     errors = []
     for proposal in proposals:
@@ -274,16 +285,30 @@ async def analyze_syllabus_change_proposals(database_path: str, limit: int = 5) 
                     change["matched_node_ids"] = [node_id for node_id in change.get("matched_node_ids",[])
                                                   if node_id in valid_ids]
             status = "proposed" if confidence >= 0.8 and isinstance(changes,list) else "low_confidence"
+            attempt = int(proposal.get("analysis_attempts") or 0) + 1
+            retry_at = ((datetime.now(timezone.utc)+timedelta(days=30)).isoformat()
+                        if status == "low_confidence" else None)
             with db.connect(database_path) as connection:
                 connection.execute("""UPDATE syllabus_change_proposals SET status=?,summary=?,
-                    confidence=?,proposal_json=?,provider=?,model=? WHERE id=?""",
+                    confidence=?,proposal_json=?,provider=?,model=?,analysis_attempts=?,
+                    analysis_last_attempt_at=?,analysis_next_attempt_at=?,analysis_last_error=''
+                    WHERE id=?""",
                     (status,str(data.get("summary",""))[:2000],confidence,
                      json.dumps({"changes":changes},ensure_ascii=False),
-                     str(response.get("provider",""))[:100],str(response.get("model",""))[:100],proposal["id"]))
+                     str(response.get("provider",""))[:100],str(response.get("model",""))[:100],
+                     attempt,now_iso(),retry_at,proposal["id"]))
             analyzed += 1
         except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError) as exc:
             failed += 1
-            errors.append(f"proposal={proposal['id']}: {type(exc).__name__}")
+            attempt = int(proposal.get("analysis_attempts") or 0) + 1
+            retry_hours = min(24*30, 2 ** min(attempt, 10))
+            retry_at = (datetime.now(timezone.utc)+timedelta(hours=retry_hours)).isoformat()
+            error = type(exc).__name__
+            errors.append(f"proposal={proposal['id']}: {error}")
+            with db.connect(database_path) as connection:
+                connection.execute("""UPDATE syllabus_change_proposals SET analysis_attempts=?,
+                    analysis_last_attempt_at=?,analysis_next_attempt_at=?,analysis_last_error=?
+                    WHERE id=?""", (attempt,now_iso(),retry_at,error,proposal["id"]))
     return {"status":"completed_with_warnings" if failed else "completed",
             "proposals_analyzed":analyzed,"provider_failures":failed,"errors":errors}
 
