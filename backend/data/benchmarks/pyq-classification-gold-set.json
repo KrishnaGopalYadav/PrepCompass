@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "purpose": "Human-reviewed PYQ classification benchmark. Do not add generated labels as ground truth.",
+  "review_policy": {
+    "minimum_per_exam": 50,
+    "reviewers_per_record": 2,
+    "adjudication_required_on_disagreement": true,
+    "include_ambiguous_and_out_of_taxonomy_cases": true,
+    "retain_source_question_id_and_source_url": true
+  },
+  "records": []
+}
