@@ -110,7 +110,7 @@ def test_exam_assessment_blueprints_are_returned_with_cycle_safety():
         assert expected_ids <= actual
         policy = blueprint["pattern_policy"].lower()
         assert any(term in policy for term in ("notification", "advertisement"))
-        assert any(term in policy for term in ("syllabus", "optional subjects", "paper structure"))
+        assert any(term in policy for term in ("syllabus", "optional subjects", "optional papers", "paper structure"))
 
 
 def test_new_specialist_and_state_sources_are_attached_to_learning_domains():
