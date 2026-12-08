@@ -88,8 +88,7 @@ def backup(database_url, sqlite_path, backup_dir, files_path=None):
         finally:
             dst.close()
             src.close()
-    print_files = backup_files(files_path, folder, stamp) if files_path else None
-    return str(target), print_files
+    return str(target)
 
 
 def restore(backup_path, database_url, sqlite_path):
@@ -126,8 +125,10 @@ def main():
         restore(args.restore, url, args.sqlite_path)
         print("Database restore completed.")
     else:
-        database_archive, files_archive = backup(url, args.sqlite_path, args.backup_dir, args.files_path)
+        database_archive = backup(url, args.sqlite_path, args.backup_dir)
         print("Database backup created:", database_archive)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        files_archive = backup_files(args.files_path, args.backup_dir, stamp)
         if files_archive:
             print("Document backup created:", files_archive)
         else:
