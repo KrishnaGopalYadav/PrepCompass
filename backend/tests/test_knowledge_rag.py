@@ -260,7 +260,9 @@ def test_link_only_pdf_reference_is_searchable_but_not_treated_as_study_evidence
              0.0,"metadata_only","link_only","pdf-ref-hash","2026-12-08",
              "metadata_only","application/pdf","pdf_reference"))
     from app.stage2_engine import ensure_stage2_schema
+    from app.document_pipeline import ensure_document_pipeline_schema
     ensure_stage2_schema(path)
+    ensure_document_pipeline_schema(path)
     ensure_knowledge_schema(path)
     indexed = rebuild_knowledge_index(path,1)
     assert indexed["source_counts"]["official_source_references"] == 1
