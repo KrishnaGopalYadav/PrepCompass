@@ -108,3 +108,26 @@ def test_reference_and_catalogue_chunks_do_not_count_as_study_evidence(tmp_path)
     item = next(x for x in report["items"] if x["node_id"] == "cse-pre-polity-constitution")
     assert item["indexed_evidence_chunks"] == 0
     assert item["coverage_status"] == "no_source_mapping"
+
+
+def test_syllabus_source_catalogue_snapshots_are_versioned_and_idempotent(tmp_path, monkeypatch):
+    from app import syllabus_catalog
+    path = setup(tmp_path / "syllabus-versions.db")
+    with db.connect(path) as connection:
+        first = connection.execute("""SELECT version_number,content_hash
+            FROM syllabus_source_versions WHERE source_id='upsc-cse-2026-notice'""").fetchall()
+        assert len(first) == 1 and first[0][0] == 1
+    syllabus_catalog.seed_syllabus_catalog(path)
+    with db.connect(path) as connection:
+        count = connection.execute("""SELECT COUNT(*) FROM syllabus_source_versions
+            WHERE source_id='upsc-cse-2026-notice'""").fetchone()[0]
+    assert count == 1
+    original = syllabus_catalog.SOURCES[0]["notes"]
+    monkeypatch.setitem(syllabus_catalog.SOURCES[0], "notes", original + " Versioned test change.")
+    syllabus_catalog.seed_syllabus_catalog(path)
+    with db.connect(path) as connection:
+        versions = connection.execute("""SELECT version_number,content_hash
+            FROM syllabus_source_versions WHERE source_id='upsc-cse-2026-notice'
+            ORDER BY version_number""").fetchall()
+    assert [row[0] for row in versions] == [1, 2]
+    assert versions[0][1] != versions[1][1]

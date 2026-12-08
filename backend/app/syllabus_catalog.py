@@ -5,6 +5,8 @@ The catalogue is cycle-specific; a past-cycle source is never silently promoted 
 """
 from app import db as sqlite3
 from datetime import datetime, timezone
+import hashlib
+import json
 
 SOURCES = [
     {
@@ -194,6 +196,18 @@ def ensure_syllabus_schema(database_path: str) -> None:
         if "source_locator" not in columns:
             conn.execute("ALTER TABLE syllabus_nodes ADD COLUMN source_locator TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_syllabus_nodes_exam_stage ON syllabus_nodes(exam_id, stage, sort_order)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS syllabus_source_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL REFERENCES syllabus_sources(source_id) ON DELETE CASCADE,
+            version_number INTEGER NOT NULL,
+            snapshot_kind TEXT NOT NULL DEFAULT 'catalogue_snapshot',
+            content_hash TEXT NOT NULL,
+            snapshot_json TEXT NOT NULL,
+            captured_at TEXT NOT NULL,
+            UNIQUE(source_id,version_number),
+            UNIQUE(source_id,content_hash)
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_syllabus_source_versions ON syllabus_source_versions(source_id,version_number)")
         conn.execute("""CREATE TABLE IF NOT EXISTS syllabus_crosswalks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             source_node_id TEXT NOT NULL REFERENCES syllabus_nodes(node_id),
@@ -224,10 +238,16 @@ def seed_syllabus_catalog(database_path: str) -> None:
     with sqlite3.connect(database_path) as conn:
         for source in SOURCES:
             conn.execute(
-                """INSERT OR IGNORE INTO syllabus_sources
+                """INSERT INTO syllabus_sources
                 (source_id,exam_id,cycle_year,title,issuing_body,document_url,landing_url,publication_date,
                  source_kind,verification_status,notes,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(source_id) DO UPDATE SET
+                  exam_id=excluded.exam_id,cycle_year=excluded.cycle_year,title=excluded.title,
+                  issuing_body=excluded.issuing_body,document_url=excluded.document_url,
+                  landing_url=excluded.landing_url,publication_date=excluded.publication_date,
+                  source_kind=excluded.source_kind,verification_status=excluded.verification_status,
+                  notes=excluded.notes"""
                 (*[source[k] for k in ("source_id","exam_id","cycle_year","title","issuing_body","document_url","landing_url","publication_date","source_kind","verification_status","notes")], now),
             )
         source_for_exam = {s["exam_id"]: s["source_id"] for s in SOURCES}
@@ -246,9 +266,14 @@ def seed_syllabus_catalog(database_path: str) -> None:
                 else "Advertisement A-1/E-1/2025, Appendix 5/6 (ACF/RFO scheme and syllabus)"
             )
             conn.execute(
-                """INSERT OR IGNORE INTO syllabus_nodes
+                """INSERT INTO syllabus_nodes
                 (node_id,exam_id,source_id,parent_node_id,stage,paper_code,title,description,sort_order,node_type,source_locator)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(node_id) DO UPDATE SET
+                  exam_id=excluded.exam_id,source_id=excluded.source_id,parent_node_id=excluded.parent_node_id,
+                  stage=excluded.stage,paper_code=excluded.paper_code,title=excluded.title,
+                  description=excluded.description,sort_order=excluded.sort_order,
+                  node_type=excluded.node_type,source_locator=excluded.source_locator"""
                 (node_id, exam_id, source_id, parent, stage, paper, title, description, order, node_type, source_locator),
             )
         optional_subjects = {
@@ -308,7 +333,10 @@ def seed_syllabus_catalog(database_path: str) -> None:
         for exam_id, subjects in optional_subjects.items():
             source_id = source_for_exam[exam_id]
             for code, name in subjects:
-                conn.execute("INSERT OR IGNORE INTO optional_subject_catalog VALUES (?,?,?,?)", (exam_id, code, name, source_id))
+                conn.execute("""INSERT INTO optional_subject_catalog VALUES (?,?,?,?)
+                    ON CONFLICT(exam_id,subject_code) DO UPDATE SET
+                    subject_name=excluded.subject_name,source_id=excluded.source_id""",
+                    (exam_id, code, name, source_id))
             for a, b, reason in conflict_pairs:
                 conn.execute("INSERT OR IGNORE INTO optional_subject_conflicts VALUES (?,?,?,?)", (exam_id, a, b, reason))
             for i, a in enumerate(engineering):
@@ -319,6 +347,32 @@ def seed_syllabus_catalog(database_path: str) -> None:
                 "INSERT OR IGNORE INTO syllabus_crosswalks(source_node_id,target_node_id,relation,rationale) VALUES (?,?,?,?)",
                 (left, right, relation, rationale),
             )
+        # Preserve immutable catalogue snapshots so seeded source or hierarchy changes
+        # are auditable and never silently erase the prior syllabus representation.
+        for source in conn.execute("SELECT * FROM syllabus_sources ORDER BY source_id").fetchall():
+            source_id = source["source_id"] if hasattr(source, "keys") else source[0]
+            source_row = conn.execute("SELECT * FROM syllabus_sources WHERE source_id=?", (source_id,)).fetchone()
+            source_data = dict(source_row)
+            node_rows = conn.execute("""SELECT node_id,exam_id,parent_node_id,stage,paper_code,
+                title,description,sort_order,node_type,source_locator,taxonomy_topic_id
+                FROM syllabus_nodes WHERE source_id=? ORDER BY stage,paper_code,sort_order,node_id""",
+                (source_id,)).fetchall()
+            subject_rows = conn.execute("""SELECT exam_id,subject_code,subject_name
+                FROM optional_subject_catalog WHERE source_id=? ORDER BY subject_code""",
+                (source_id,)).fetchall()
+            snapshot = {"source": source_data, "nodes": [dict(row) for row in node_rows],
+                        "optional_subjects": [dict(row) for row in subject_rows]}
+            snapshot_json = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, default=str)
+            digest = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
+            exists = conn.execute("SELECT 1 FROM syllabus_source_versions WHERE source_id=? AND content_hash=?",
+                                  (source_id,digest)).fetchone()
+            if not exists:
+                version = int(conn.execute("SELECT COALESCE(MAX(version_number),0)+1 FROM syllabus_source_versions WHERE source_id=?",
+                                           (source_id,)).fetchone()[0])
+                conn.execute("""INSERT INTO syllabus_source_versions(
+                    source_id,version_number,snapshot_kind,content_hash,snapshot_json,captured_at)
+                    VALUES(?,?,'catalogue_snapshot',?,?,?)""",
+                    (source_id,version,digest,snapshot_json,now))
         conn.commit()
 
 
