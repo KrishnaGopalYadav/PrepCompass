@@ -578,10 +578,14 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
 def source_acquisition_status(database_path: str) -> dict:
     """Return honest, operational coverage for the automatic source pipeline."""
     ensure_source_acquisition_schema(database_path)
+    from app.source_document_pipeline import ensure_source_pdf_schema
+    ensure_source_pdf_schema(database_path)
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
         totals = connection.execute("""SELECT COUNT(*) AS documents,
             SUM(CASE WHEN extraction_status='extracted_html' THEN 1 ELSE 0 END) AS extracted_html,
+            SUM(CASE WHEN extraction_status='extracted_pdf' THEN 1 ELSE 0 END) AS extracted_pdf,
+            SUM(CASE WHEN extraction_status='extracted_pdf' AND rights_status IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS rights_eligible_pdf,
             SUM(CASE WHEN extraction_status='extracted_html' AND rights_status IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS rights_eligible_html,
             SUM(CASE WHEN extraction_status='extracted_html' AND rights_status NOT IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS extracted_link_only_html,
             SUM(CASE WHEN extraction_status='metadata_only' THEN 1 ELSE 0 END) AS metadata_only,
@@ -591,6 +595,9 @@ def source_acquisition_status(database_path: str) -> dict:
             SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
             SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
             FROM source_ingestion_documents""").fetchone()
+        pdf_pages = int(connection.execute("SELECT COUNT(*) FROM source_document_pages").fetchone()[0])
+        pdf_text_pages = int(connection.execute("SELECT COUNT(*) FROM source_document_pages WHERE length(trim(text_content))>0").fetchone()[0])
+        pdf_versions = int(connection.execute("SELECT COUNT(*) FROM source_document_file_versions").fetchone()[0])
         classification_attempts = int(connection.execute(
             "SELECT COALESCE(SUM(classification_attempts),0) FROM source_ingestion_documents"
         ).fetchone()[0])
@@ -627,6 +634,11 @@ def source_acquisition_status(database_path: str) -> dict:
         "documents_total": int(totals["documents"] or 0),
         "document_versions_preserved": version_count,
         "extracted_html": int(totals["extracted_html"] or 0),
+        "extracted_pdf": int(totals["extracted_pdf"] or 0),
+        "rights_eligible_pdf": int(totals["rights_eligible_pdf"] or 0),
+        "pdf_pages_total": pdf_pages,
+        "pdf_pages_with_text": pdf_text_pages,
+        "pdf_file_versions_preserved": pdf_versions,
         "rights_eligible_html": int(totals["rights_eligible_html"] or 0),
         "extracted_link_only_html": int(totals["extracted_link_only_html"] or 0),
         "metadata_only": int(totals["metadata_only"] or 0),
@@ -643,7 +655,7 @@ def source_acquisition_status(database_path: str) -> dict:
         "workflow": {
             "discovery": "scheduled_allowlisted_publishers",
             "extraction": "bounded_html_text_and_link_metadata",
-            "pdfs": "publisher_link_only_until_item_level_reuse_rights_are_verified",
+            "pdfs": "automatically_downloaded_extracted_and_ocr_processed_only_under_explicit_verified_reuse_policy",
             "classification": "deterministic_taxonomy_then_configured_free_or_local_ai",
             "low_confidence": "queued_for_automatic_reprocessing",
             "candidate_manual_tagging": False,

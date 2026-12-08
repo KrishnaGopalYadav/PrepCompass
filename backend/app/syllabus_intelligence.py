@@ -95,7 +95,7 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
     for chunk in chunks:
         # Exclude catalogue descriptions, syllabus headings, navigation links and
         # publisher-reference placeholders from actual study-evidence coverage.
-        if chunk.get("source_type") not in {"official_source_material", "document_page", "document_pages", "approved_pyq", "current_affairs"}:
+        if chunk.get("source_type") not in {"official_source_material", "official_pdf_page", "document_page", "document_pages", "approved_pyq", "current_affairs"}:
             continue
         for topic in _json_ids(chunk.get("topic_ids_json")):
             chunks_by_topic[topic].append(chunk)
@@ -114,7 +114,7 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
         indexed = [chunk for chunk in indexed if not chunk.get("exam_id") or chunk.get("exam_id") == node["exam_id"]]
         note_exists = bool(topic and (node["exam_id"], topic) in notes)
         pyq_count = pyqs_by_topic[(node["exam_id"], topic)] if topic else 0
-        extracted_docs = [doc for doc in docs if doc.get("extraction_status") == "extracted_html"]
+        extracted_docs = [doc for doc in docs if doc.get("extraction_status") in {"extracted_html","extracted_pdf"}]
         eligible_docs = [doc for doc in extracted_docs if doc.get("rights_status") in {"licensed", "public_domain"}]
         if not topic:
             state = "taxonomy_mapping_missing"
