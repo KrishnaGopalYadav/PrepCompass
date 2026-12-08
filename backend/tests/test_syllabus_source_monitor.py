@@ -51,7 +51,7 @@ def test_official_syllabus_source_header_changes_are_audited(monkeypatch, tmp_pa
 
 def test_syllabus_monitor_skips_mirrored_non_official_sources(tmp_path):
     path = setup(tmp_path / "syllabus-monitor-mirror.db")
-    result = monitor.run_syllabus_source_checks(path, ["uppsc-pcs-2026-notice"])
+    result = monitor.run_syllabus_source_checks(path, ["uppsc-combined-2025-notice"])
     assert result["sources_checked"] == 0
 
 
@@ -157,3 +157,14 @@ def test_low_confidence_syllabus_change_analysis_is_scheduled_for_retry(monkeypa
     assert row[0] == "low_confidence"
     assert row[1] == 1
     assert row[2] is not None
+
+
+
+def test_uppsc_pcs_2026_syllabus_source_is_official_commission_hosted(tmp_path):
+    path = setup(tmp_path / "uppsc-official-source.db")
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT document_url,landing_url,verification_status
+            FROM syllabus_sources WHERE source_id='uppsc-pcs-2026-notice'""").fetchone()
+    assert row[0].startswith("https://uppsc.up.nic.in/OuterPages/View_Enclosure.aspx?")
+    assert row[1] == "https://uppsc.up.nic.in/"
+    assert row[2] == "official_publisher"
