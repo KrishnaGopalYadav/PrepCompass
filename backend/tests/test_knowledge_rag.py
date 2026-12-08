@@ -282,7 +282,21 @@ def test_current_affairs_chunks_are_replaced_on_postgres_rebuild(tmp_path, monke
     with database.connect(path) as connection:
         connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
         connection.execute("INSERT INTO users(id) VALUES(1)")
+    from app.resource_catalog import ensure_resource_schema
+    from app.stage2_engine import ensure_stage2_schema
+    from app.document_pipeline import ensure_document_pipeline_schema
     from app.syllabus_catalog import ensure_syllabus_schema
+
+    # Recreate the shared application schema expected by a full index rebuild.
+    ensure_resource_schema(path)
+    with database.connect(path) as connection:
+        connection.execute("""CREATE TABLE exam_catalog (
+            exam_id TEXT PRIMARY KEY, name TEXT NOT NULL, short_name TEXT NOT NULL,
+            conducting_body TEXT NOT NULL, description TEXT NOT NULL,
+            syllabus_status TEXT NOT NULL DEFAULT 'pending_verification'
+        )""")
+    ensure_stage2_schema(path)
+    ensure_document_pipeline_schema(path)
     ensure_syllabus_schema(path)
     ensure_knowledge_schema(path)
     with database.connect(path) as connection:
