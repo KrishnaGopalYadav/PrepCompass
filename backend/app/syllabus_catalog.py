@@ -349,12 +349,17 @@ def seed_syllabus_catalog(database_path: str) -> None:
                 "INSERT OR IGNORE INTO syllabus_crosswalks(source_node_id,target_node_id,relation,rationale) VALUES (?,?,?,?)",
                 (left, right, relation, rationale),
             )
-        # Preserve immutable catalogue snapshots so seeded source or hierarchy changes
-        # are auditable and never silently erase the prior syllabus representation.
+        conn.commit()
+
+
+def snapshot_syllabus_catalog(database_path: str) -> dict:
+    """Record an immutable snapshot of seeded syllabus source metadata and hierarchy."""
+    now = datetime.now(timezone.utc).isoformat()
+    created = 0
+    with sqlite3.connect(database_path) as conn:
         for source in conn.execute("SELECT * FROM syllabus_sources ORDER BY source_id").fetchall():
-            source_id = source["source_id"] if hasattr(source, "keys") else source[0]
-            source_row = conn.execute("SELECT * FROM syllabus_sources WHERE source_id=?", (source_id,)).fetchone()
-            source_data = dict(source_row)
+            source_id = source["source_id"]
+            source_data = dict(source)
             node_rows = conn.execute("""SELECT node_id,exam_id,parent_node_id,stage,paper_code,
                 title,description,sort_order,node_type,source_locator,taxonomy_topic_id
                 FROM syllabus_nodes WHERE source_id=? ORDER BY stage,paper_code,sort_order,node_id""",
@@ -375,7 +380,10 @@ def seed_syllabus_catalog(database_path: str) -> None:
                     source_id,version_number,snapshot_kind,content_hash,snapshot_json,captured_at)
                     VALUES(?,?,'catalogue_snapshot',?,?,?) RETURNING source_id""",
                     (source_id,version,digest,snapshot_json,now))
+                created += 1
         conn.commit()
+    return {"sources_snapshotted": len(conn.execute("SELECT source_id FROM syllabus_sources").fetchall()),
+            "new_versions": created}
 
 
 def syllabus_coverage_report(database_path: str, target_year: int = 2028) -> dict:

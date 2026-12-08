@@ -188,3 +188,5 @@ def seed_syllabus_expansions(database_path: str) -> None:
     # Every seeded syllabus node receives an automatic taxonomy crosswalk when evidence supports one.
     from app.base_materials import auto_map_syllabus_nodes
     auto_map_syllabus_nodes(database_path)
+    from app.syllabus_catalog import snapshot_syllabus_catalog
+    snapshot_syllabus_catalog(database_path)

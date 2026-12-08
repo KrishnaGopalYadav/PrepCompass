@@ -118,6 +118,8 @@ def test_syllabus_source_catalogue_snapshots_are_versioned_and_idempotent(tmp_pa
             FROM syllabus_source_versions WHERE source_id='upsc-cse-2026-notice'""").fetchall()
         assert len(first) == 1 and first[0][0] == 1
     syllabus_catalog.seed_syllabus_catalog(path)
+    from app.syllabus_expansion import seed_syllabus_expansions
+    seed_syllabus_expansions(path)
     with db.connect(path) as connection:
         count = connection.execute("""SELECT COUNT(*) FROM syllabus_source_versions
             WHERE source_id='upsc-cse-2026-notice'""").fetchone()[0]
@@ -125,6 +127,7 @@ def test_syllabus_source_catalogue_snapshots_are_versioned_and_idempotent(tmp_pa
     original = syllabus_catalog.SOURCES[0]["notes"]
     monkeypatch.setitem(syllabus_catalog.SOURCES[0], "notes", original + " Versioned test change.")
     syllabus_catalog.seed_syllabus_catalog(path)
+    seed_syllabus_expansions(path)
     with db.connect(path) as connection:
         versions = connection.execute("""SELECT version_number,content_hash
             FROM syllabus_source_versions WHERE source_id='upsc-cse-2026-notice'
