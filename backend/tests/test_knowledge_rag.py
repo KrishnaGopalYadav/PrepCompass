@@ -270,4 +270,4 @@ def test_link_only_pdf_reference_is_searchable_but_not_treated_as_study_evidence
     results = retrieve_knowledge(path,1,"India State of Forest Report PDF",exam_id="upsc_ifos")
     reference = next(item for item in results if item["source_type"]=="official_source_reference")
     assert "No document text has been extracted" in reference["text_content"]
-    assert reference["url"] == "https://fsi.nic.in/forest-report.pdf"
+    assert reference["source_url"] == "https://fsi.nic.in/forest-report.pdf"
