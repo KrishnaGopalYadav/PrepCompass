@@ -498,9 +498,20 @@ def source_acquisition_status(database_path: str) -> dict:
             SUM(CASE WHEN document_kind='pdf_reference' THEN 1 ELSE 0 END) AS pdf_references,
             SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS auto_classified,
             SUM(CASE WHEN classification_status IN ('metadata_only','needs_auto_reprocess','pending') THEN 1 ELSE 0 END) AS awaiting_classification,
-            SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
-            SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
-            FROM source_ingestion_documents""").fetchone()
+undefined""").fetchone()
+        classification_attempts = int(connection.execute(
+            "SELECT COALESCE(SUM(classification_attempts),0) FROM source_ingestion_documents"
+        ).fetchone()[0])
+        classification_retries = int(connection.execute(
+            "SELECT COUNT(*) FROM source_ingestion_documents WHERE classification_next_attempt_at IS NOT NULL"
+        ).fetchone()[0])
+        classification_due = int(connection.execute(
+            """SELECT COUNT(*) FROM source_ingestion_documents
+               WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
+                 AND length(trim(excerpt_text))>=250
+                 AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)""",
+            (now_iso(),)
+        ).fetchone()[0])
         version_count = int(connection.execute(
             "SELECT COUNT(*) FROM source_ingestion_document_versions"
         ).fetchone()[0])
@@ -531,6 +542,9 @@ def source_acquisition_status(database_path: str) -> dict:
         "automatically_classified": int(totals["auto_classified"] or 0),
         "awaiting_automatic_classification": int(totals["awaiting_classification"] or 0),
         "low_confidence_queued_for_retry": int(totals["low_confidence"] or 0),
+        "classification_attempts_total": classification_attempts,
+        "classification_retries_scheduled": classification_retries,
+        "classification_records_due": classification_due,
         "link_only_rights_records": int(totals["link_only"] or 0),
         "status_breakdown": statuses,
         "sources": sources,

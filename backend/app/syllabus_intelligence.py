@@ -93,6 +93,10 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
             source_docs_by_topic[topic].append(doc)
     chunks_by_topic = defaultdict(list)
     for chunk in chunks:
+        # Exclude catalogue descriptions, syllabus headings, navigation links and
+        # publisher-reference placeholders from actual study-evidence coverage.
+        if chunk.get("source_type") not in {"official_source_material", "document_pages", "current_affairs"}:
+            continue
         for topic in _json_ids(chunk.get("topic_ids_json")):
             chunks_by_topic[topic].append(chunk)
     pyqs_by_topic = defaultdict(int)

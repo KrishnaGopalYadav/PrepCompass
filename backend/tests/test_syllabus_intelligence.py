@@ -90,3 +90,21 @@ def test_content_coverage_reports_missing_taxonomy_and_source_mapping(tmp_path):
     assert any(x["coverage_status"] == "no_source_mapping" for x in rows)
     assert report["exam_summaries"]["upsc_ifos"]["learning_units"] > 0
     assert report["semantics"]["historical_cycle_is_not_promoted_to_target_year"] is True
+
+
+def test_reference_and_catalogue_chunks_do_not_count_as_study_evidence(tmp_path):
+    path = setup(tmp_path / "coverage-reference-only.db")
+    with db.connect(path) as connection:
+        topic = connection.execute(
+            "SELECT taxonomy_topic_id FROM syllabus_nodes WHERE node_id='cse-pre-polity-constitution'"
+        ).fetchone()[0]
+        for kind in ("official_source_reference", "study_resource", "syllabus", "base_material"):
+            connection.execute("""INSERT INTO knowledge_chunks(
+                owner_user_id,source_type,source_key,title,source_label,source_url,exam_id,
+                topic_ids_json,text_content,content_hash,indexed_at)
+                VALUES(NULL,?,?,?,?,?,'upsc_cse',?,'Publisher reference only','hash-'||?,'2026-12-08')""",
+                (kind,kind,kind,"Publisher","https://example.gov",json.dumps([topic]),kind))
+    report = syllabus_content_coverage_report(path, 2028, "upsc_cse")
+    item = next(x for x in report["items"] if x["node_id"] == "cse-pre-polity-constitution")
+    assert item["indexed_evidence_chunks"] == 0
+    assert item["coverage_status"] == "sources_mapped_not_yet_acquired"
