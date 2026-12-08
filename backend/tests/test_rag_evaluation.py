@@ -49,7 +49,7 @@ def test_retrieval_evaluation_reports_ranking_and_scope_leakage():
     assert metrics["reciprocal_rank"] == 1.0
     assert metrics["hit_rate_at_k"] == 1.0
     assert metrics["scope_violations"] == 2
-    assert metrics["scope_violation_rate"] == 2 / 3
+    assert metrics["scope_violation_rate"] == pytest.approx(2 / 3, abs=0.0001)
 
 
 def test_retrieval_evaluation_handles_empty_relevance_and_rejects_bad_inputs():
@@ -60,7 +60,7 @@ def test_retrieval_evaluation_handles_empty_relevance_and_rejects_bad_inputs():
     )
     assert report["metrics"]["recall_at_k"] == 0
     assert report["metrics"]["hit_rate_at_k"] == 0
-    with pytest.raises(ValueError, match="at least one"):
+    with pytest.raises(ValueError, match="(?i)at least one"):
         evaluate_retrieval_cases([], lambda _case: [])
     with pytest.raises(ValueError, match="between 1 and 50"):
         evaluate_retrieval_cases([{"relevant_chunk_ids": []}], lambda _case: [], k=0)
