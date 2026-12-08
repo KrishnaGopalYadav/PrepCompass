@@ -40,6 +40,7 @@ from app.stage2_engine import (
 )
 from app.document_pipeline import (ensure_document_pipeline_schema, ingest_pdf, document_pages, add_answer_key_version, validate_topic_ids, suggest_topic_ids, classify_question, subject_for_topic, MAX_PDF_BYTES, STORAGE_ROOT)
 from app.knowledge_rag import (ensure_knowledge_schema, rebuild_knowledge_index, index_status, retrieve_knowledge, citation_payload)
+from app.rag_evaluation import validate_citation_ids
 from app.semantic_rag import index_semantic_embeddings, semantic_status
 from app.learning_intelligence import (ensure_learning_schema, get_learning_overview, record_revision, create_weekly_proposal, decide_weekly_proposal, update_focus_task)
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
@@ -2847,12 +2848,11 @@ async def knowledge_ask(payload: KnowledgeAskInput, user=Depends(current_user)):
                         "stage_filter": payload.stage, "sources": context},
             max_output_tokens=1800)
         data = generated["data"]
-        candidate_ids = data.get("citation_chunk_ids")
-        valid_ids = {item["id"] for item in chunks}
-        if (not isinstance(data.get("answer"), str) or not data["answer"].strip()
-                or not isinstance(candidate_ids, list) or not candidate_ids
-                or any(type(item) is not int or item not in valid_ids for item in candidate_ids)):
-            raise ValueError("Grounded answer schema or citation validation failed")
+        candidate_ids = validate_citation_ids(
+            data.get("citation_chunk_ids"), [item["id"] for item in chunks]
+        )
+        if not isinstance(data.get("answer"), str) or not data["answer"].strip():
+            raise ValueError("Grounded answer schema validation failed")
         citations = [item for item in citations if item["chunk_id"] in candidate_ids]
         answer = data["answer"].strip()
         if data.get("insufficient_evidence") is True:
