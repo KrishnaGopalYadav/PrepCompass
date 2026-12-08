@@ -115,8 +115,8 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
-    assert second["source_counts"]["official_source_materials"] > 0
-    assert second["source_counts"]["official_source_references"] == 0
+    assert second["source_counts"]["official_source_materials"] == 0
+    assert second["source_counts"]["official_source_references"] == 1
     assert second["source_counts"]["pyq_paper_catalog"] > 0
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["study_resources"] == 1
@@ -132,7 +132,12 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     paper_results = retrieve_knowledge(path, 1, "Link-only paper UPSC CSE preliminary 2024 GS-I")
     assert any(item["source_type"] == "pyq_paper_catalog" for item in paper_results)
     source_results = retrieve_knowledge(path, 1, "India Code fundamental rights equality before law")
-    assert any(item["source_type"] == "official_source_material" for item in source_results)
+    link_only_reference = next(
+        item for item in source_results if item["source_type"] == "official_source_reference"
+    )
+    assert link_only_reference["source_url"] == "https://www.indiacode.nic.in/constitution"
+    assert "No document text has been extracted" in link_only_reference["text_content"]
+    assert not any(item["source_type"] == "official_source_material" for item in source_results)
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
     assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1

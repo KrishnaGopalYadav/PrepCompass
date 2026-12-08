@@ -252,7 +252,14 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             topics = json.loads(row["topic_ids_json"] or "[]")
             if not exams:
                 continue
-            extracted_text = row["extraction_status"] == "extracted_html" and bool(row["excerpt_text"].strip())
+            # Extraction permission and reuse permission are separate. A fetched
+            # publisher page marked link_only may be retained as provenance metadata,
+            # but its text must not become shared study evidence in the RAG corpus.
+            extracted_text = (
+                row["extraction_status"] == "extracted_html"
+                and bool(row["excerpt_text"].strip())
+                and row["rights_status"] in {"licensed", "public_domain"}
+            )
             source_type = "official_source_material" if extracted_text else "official_source_reference"
             if extracted_text:
                 body = (f"{row['title']}\\nPublisher: {row['publisher']}\\n"
