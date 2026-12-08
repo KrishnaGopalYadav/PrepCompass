@@ -53,7 +53,7 @@ def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: 
         confidence = 0.0
     validate_topic_ids(topic_ids)
     subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unmapped — automatic classification"
-    paper_code = str(document.get("paper_code") or "").upper().strip()
+    paper_code = str(document["paper_code"] or "").upper().strip()
     paper_code = re.sub(r"[^A-Z0-9]+", "-", paper_code).strip("-")
     paper_code = re.sub(r"^GS-?(\\d+)$", r"GS-\\1", paper_code)
     context = {
