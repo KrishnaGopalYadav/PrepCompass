@@ -68,6 +68,84 @@ jobs:
                   target.execute("DROP TABLE migration_probe")
               print("SQLite-to-PostgreSQL import and row validation passed")
           PY
+      - name: Exercise PostgreSQL and document-store backup/restore
+        working-directory: backend
+        env:
+          PGPASSWORD: prepcompass_test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_restore --version | grep -E ' 16\.'
+          python - <<'PY'
+          import hashlib
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from urllib.parse import urlsplit, urlunsplit
+
+          from app import db
+          from app.db_backup import backup, backup_files, restore, restore_files
+
+          source_url = os.environ["DATABASE_URL"]
+          parsed = urlsplit(source_url)
+          restored_url = urlunsplit((parsed.scheme, parsed.netloc, "/prepcompass_restore_test", "", ""))
+          subprocess.run(
+              ["createdb", "--host=localhost", "--username=prepcompass", "prepcompass_restore_test"],
+              check=True,
+              env=os.environ.copy(),
+          )
+          try:
+              with tempfile.TemporaryDirectory() as folder:
+                  root = Path(folder)
+                  dump_dir = root / "backups"
+                  dump_path = Path(backup(source_url, "", dump_dir))
+                  assert dump_path.is_file() and dump_path.stat().st_size > 0
+
+                  with db.connect(source_url) as original:
+                      names = [row[0] for row in original.execute(
+                          "SELECT table_name FROM information_schema.tables "
+                          "WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name"
+                      ).fetchall()]
+                      before = {
+                          name: original.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+                          for name in names
+                      }
+                  assert names, "The source PostgreSQL database has no tables"
+
+                  restore(str(dump_path), restored_url, "")
+                  with db.connect(restored_url) as restored:
+                      after = {
+                          name: restored.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+                          for name in names
+                      }
+                  assert before == after, f"Restored table counts differ: {before} != {after}"
+
+                  documents = root / "documents"
+                  sample = documents / "synthetic" / "restore-probe.pdf"
+                  sample.parent.mkdir(parents=True)
+                  sample.write_bytes(b"%PDF-1.4 PrepCompass synthetic restore probe")
+                  digest = hashlib.sha256(sample.read_bytes()).hexdigest()
+                  archive = backup_files(documents, dump_dir, "restore-probe")
+                  assert archive
+                  restored_documents = root / "restored-documents"
+                  assert restore_files(archive, restored_documents) == 1
+                  restored_file = restored_documents / "synthetic" / "restore-probe.pdf"
+                  assert hashlib.sha256(restored_file.read_bytes()).hexdigest() == digest
+                  print(f"PostgreSQL restore passed for {len(names)} tables; document checksum matched")
+          finally:
+              subprocess.run(
+                  ["dropdb", "--host=localhost", "--username=prepcompass", "--if-exists", "prepcompass_restore_test"],
+                  check=True,
+                  env=os.environ.copy(),
+              )
+          PY
       - name: Run backend suite with PostgreSQL runtime
         working-directory: backend
         run: python -m pytest -q
