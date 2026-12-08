@@ -482,10 +482,23 @@ def sync_official_syllabus_document_references(database_path: str) -> dict:
                 not landing.hostname or doc.hostname.lower() != landing.hostname.lower() or
                 doc.username or doc.password or doc.port not in (None,443)):
                 continue
+            # Prefer the notification registry for syllabus/advertisement PDFs.
+            # Several resource records can share the same Commission host (for
+            # example PYQ papers and notifications); host equality alone is not
+            # enough to select the semantically correct source.
+            preferred_source_id = {
+                "upsc_cse": "upsc-notifications",
+                "upsc_ifos": "upsc-notifications",
+                "uppsc_pcs": "uppsc-notifications",
+                "uppsc_acf_rfo": "uppsc-notifications",
+            }.get(source["exam_id"])
             publisher = next((item for item in publishers
-                if _publisher_hosts_match(
-                    urlparse(item["landing_url"] or "").hostname or "", doc.hostname
-                )),None)
+                if item["source_id"] == preferred_source_id),None)
+            if publisher is None:
+                publisher = next((item for item in publishers
+                    if _publisher_hosts_match(
+                        urlparse(item["landing_url"] or "").hostname or "", doc.hostname
+                    )),None)
             if not publisher:
                 unmatched += 1
                 continue
@@ -603,7 +616,8 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                     # Fetch real text only from the registered publisher host. Cross-host
                     # links remain references until their host is independently allowlisted.
                     # PDFs remain link-only until item-level reuse rights are established.
-                    if not is_pdf and target_host == host and extracted_html < 8:
+                    if (not is_pdf and _publisher_hosts_match(target_host, host)
+                            and extracted_html < 8):
                         try:
                             linked_html, linked_status = (fetcher(target) if fetcher
                                 else _fetch_page(target, host))

@@ -18,6 +18,7 @@ def setup(path):
     seed_syllabus_catalog(str(path))
     ensure_resource_schema(str(path))
     seed_syllabus_expansions(str(path))
+    monitor.ensure_syllabus_monitor_schema(str(path))
     return str(path)
 
 
