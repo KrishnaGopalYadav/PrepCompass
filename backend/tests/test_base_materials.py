@@ -9,10 +9,11 @@ def test_base_material_catalog_is_populated_and_exam_aware():
     coverage = base_material_coverage()
     assert coverage["topic_count"] >= 140
     assert coverage["domain_count"] >= 13
-    assert coverage["source_count"] >= 50
+    assert coverage["source_count"] >= 70
     for exam_id in ("upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"):
         assert coverage["exams"][exam_id]["topic_count"] > 0
         assert coverage["exams"][exam_id]["topics_with_resources"] > 0
+        assert coverage["exams"][exam_id]["assessment_blueprints"] == 1
 
 
 def test_base_material_topic_returns_study_sequence_and_sources():
@@ -90,3 +91,34 @@ def test_runtime_source_registry_includes_base_material_sources(tmp_path):
     assert len(sources) >= 58
     source_ids = {source["source_id"] for source in sources}
     assert {"ignou-egyankosh", "gsi-geoscience", "up-forest", "cgwb"} <= source_ids
+
+
+
+def test_exam_assessment_blueprints_are_returned_with_cycle_safety():
+    expected = {
+        "upsc_cse": {"cse-prelims-gs", "cse-csat", "cse-mains-gs", "cse-full-mock"},
+        "upsc_ifos": {"ifos-common-prelims", "ifos-forestry-optional", "ifos-geology-optional"},
+        "uppsc_pcs": {"pcs-prelims-gs", "pcs-mains-gs", "pcs-hindi-essay"},
+        "uppsc_acf_rfo": {"acf-rfo-screening", "acf-rfo-forestry", "acf-rfo-up-cases"},
+    }
+    for exam_id, expected_ids in expected.items():
+        result = list_base_materials(exam_id=exam_id, limit=1)
+        assert result["assessment_blueprint_count"] == 1
+        blueprint = result["assessment_blueprints"][0]
+        assert blueprint["exam_id"] == exam_id
+        actual = {item["id"] for item in blueprint["test_blueprints"]}
+        assert expected_ids <= actual
+        policy = blueprint["pattern_policy"].lower()
+        assert any(term in policy for term in ("notification", "advertisement"))
+        assert any(term in policy for term in ("syllabus", "optional subjects", "optional papers", "paper structure"))
+
+
+def test_new_specialist_and_state_sources_are_attached_to_learning_domains():
+    forests = get_base_material_topic("gs.environment.forests")
+    forest_ids = {source["id"] for source in forests["resources"]}
+    assert {"dfe-training-material", "icfre-publications", "up-ecotourism"} <= forest_ids
+
+    state_topics = list_base_materials(exam_id="uppsc_pcs", domain_id="up.state_specific")
+    assert state_topics["items"]
+    state_ids = {source["id"] for item in state_topics["items"] for source in item["resources"]}
+    assert {"upsdma", "invest-up", "up-ecotourism"} <= state_ids

@@ -180,8 +180,15 @@ async def generate_json(*, instructions: str, input_data: dict[str, Any], max_ou
                 "response_id": response_id,
             }
         except Exception as exc:
-            # Keep provider error details out of API responses and logs; they can contain request metadata.
-            failures.append(f"{name}:{type(exc).__name__}")
+            # Expose only provider, exception class and HTTP status. Never persist response
+            # bodies, headers, credentials, prompts or user/source content in diagnostics.
+            status_code = (
+                exc.response.status_code
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None
+                else None
+            )
+            status_suffix = f":{status_code}" if isinstance(status_code, int) else ""
+            failures.append(f"{name}:{type(exc).__name__}{status_suffix}")
 
     raise AIProviderError(
         "All configured free AI providers failed (" + ", ".join(failures) + "). "
