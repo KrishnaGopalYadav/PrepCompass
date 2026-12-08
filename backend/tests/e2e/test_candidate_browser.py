@@ -3,7 +3,10 @@ import re
 import uuid
 
 import pytest
-from playwright.sync_api import sync_playwright, expect
+
+playwright_api = pytest.importorskip("playwright.sync_api", reason="Install Playwright to run browser acceptance tests")
+sync_playwright = playwright_api.sync_playwright
+expect = playwright_api.expect
 
 
 BASE_URL = os.getenv("PREPCOMPASS_BASE_URL", "http://127.0.0.1:3011").rstrip("/")
