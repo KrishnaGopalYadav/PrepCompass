@@ -261,6 +261,7 @@ def test_sitemap_discovery_is_bounded_same_host_and_robots_aware(monkeypatch):
     })
     class Response:
         status_code = 200
+        headers = {}
         content = b'''<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
           <url><loc>https://www.fsi.nic.in/reports/annual-forest-report.html</loc></url>
           <url><loc>https://other.example.org/private.pdf</loc></url>
