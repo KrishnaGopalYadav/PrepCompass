@@ -175,9 +175,15 @@ See [Verified Syllabus Catalogue — Sources and API](docs/VERIFIED_SYLLABUS_CAT
 
 The Stage 2 catalogue registers official exam authorities, government publications, datasets, forestry resources, NCERT catalogues and clearly-labelled secondary analysis. It contains discovery metadata and source links, not a claim that all linked papers or documents have been downloaded, parsed or verified.
 
-## AI knowledge and content engine
+## AI knowledge, RAG and agentic preparation engine
 
-See [AI Knowledge, RAG, Adaptive Learning and GS Content Engine](docs/AI_KNOWLEDGE_RAG_AND_CONTENT_ENGINE.md) for the architecture, source governance, data model, daily ingestion pipeline, PYQ/mock strategy, adaptive learning loop, daily/weekly/monthly GS publishing workflow, APIs, quality gates and phased implementation plan. This is the next major product capability; it is a design document, not a claim that these features are already implemented.
+PrepCompass is designed around specialised, evidence-grounded agents coordinated by a controlled supervisor/orchestrator. The current repository contains bounded specialist workflows; the durable central supervisor, agent run ledger and unified quality gate are explicitly identified as target implementation—not claimed as already complete.
+
+- [Agentic AI Product and Architecture Design — 8 December 2026](docs/AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md) — product north star, detailed agent catalogue, rationale, database choices, permissions, workflows, evaluation and implementation roadmap.
+- [AI Knowledge, RAG, Adaptive Learning and GS Content Engine](docs/AI_KNOWLEDGE_RAG_AND_CONTENT_ENGINE.md) — source governance, knowledge pipeline, RAG, learning loop, current-affairs publishing and phased delivery.
+- [Personalised Exam Planner — Product and Technical Design](docs/PERSONALISED_EXAM_PLANNER_DESIGN.md) — candidate journey, plan model, deterministic scheduling and approval boundary.
+
+Docker Compose provisions PostgreSQL 16 and configures API/worker with DATABASE_URL. SQLite compatibility remains via DATABASE_PATH for legacy/lightweight/test paths; module-by-module PostgreSQL parity must be verified rather than inferred from configuration alone. SQLite FTS5 lexical search is not PostgreSQL-native. See the dated architecture document for the explicit database boundary and migration requirements.
 
 ## Privacy
 Do not commit real study records, database files, API keys or personal secrets. Local database files are ignored by Git.
