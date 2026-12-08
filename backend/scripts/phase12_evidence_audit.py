@@ -127,7 +127,7 @@ def build_report(database_path: str, target_year: int, start: date, end: date) -
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", default=os.getenv("DATABASE_PATH", "backend/data/prepcompass.db"))
+    parser.add_argument("--database", default=os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", "data/prepcompass.db"))
     parser.add_argument("--target-year", type=int, default=2028)
     parser.add_argument("--start", type=date.fromisoformat, default=date(2025, 12, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date.today())
