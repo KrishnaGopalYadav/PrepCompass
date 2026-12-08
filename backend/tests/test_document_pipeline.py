@@ -187,12 +187,13 @@ def test_selectable_pdf_text_creates_pending_review_questions(tmp_path, monkeypa
     assert item["extraction_confidence"] < 1
     assert item["subject"] == "Polity and Governance"
     assert "gs.polity_governance.constitution" in item["topic_ids"]
-    assert item["classification_status"] == "auto_suggested"
+    assert item["classification_status"] == "rule_based_auto_classified"
     assert item["classification_confidence"] > 0
     assert item["classification_context"]["exam_id"] == "upsc_cse"
     assert item["classification_context"]["cycle_year"] == 2024
     assert item["classification_context"]["stage"] == "preliminary"
     assert item["classification_context"]["paper_code"] == "GS-1"
+    assert item["classification_context"]["classifier"] == "deterministic_keyword_fallback"
     assert item["classification_context"]["review_required"] is True
 
 def test_topic_classifier_uses_exam_context_for_forestry():

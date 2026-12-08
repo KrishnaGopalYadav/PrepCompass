@@ -62,7 +62,9 @@ def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: 
         "rationale": "Mapped from explicit syllabus keyword matches; no candidate tagging required."
                      if topic_ids else "No sufficiently strong taxonomy match; retained as automatically unmapped.",
         "fallback_reason": reason,
-        "review_required": False,
+        "exam_id": document["exam_id"], "cycle_year": document["cycle_year"],
+        "stage": document["stage"], "paper_code": document["paper_code"],
+        "review_required": True,
     }
     connection.execute(
         """UPDATE pyq_questions SET topic_ids_json=?,tagging_status=?,subject=?,
