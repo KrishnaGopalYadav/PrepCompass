@@ -95,6 +95,23 @@ def ensure_source_acquisition_schema(database_path: str) -> None:
                 connection.execute(f"ALTER TABLE source_ingestion_documents ADD COLUMN {column} {definition}")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_exam ON source_ingestion_documents(classification_status, source_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_hash ON source_ingestion_documents(content_hash)")
+        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_document_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id INTEGER NOT NULL REFERENCES source_ingestion_documents(id) ON DELETE CASCADE,
+            version_number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            excerpt_text TEXT NOT NULL,
+            links_json TEXT NOT NULL DEFAULT '[]',
+            content_hash TEXT NOT NULL,
+            extraction_status TEXT NOT NULL,
+            content_type TEXT NOT NULL,
+            document_kind TEXT NOT NULL,
+            http_status INTEGER,
+            captured_at TEXT NOT NULL,
+            UNIQUE(document_id,version_number),
+            UNIQUE(document_id,content_hash)
+        )""")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_document_versions_doc ON source_ingestion_document_versions(document_id,version_number)")
         connection.commit()
 
 
@@ -208,6 +225,10 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
     exams, topics, confidence = _classify(title, excerpt, source.get("exam_scope", ""))
     if confidence < 0.55:
         topics = []
+    previous = connection.execute("""SELECT id,title,excerpt_text,links_json,content_hash,
+        extraction_status,content_type,document_kind,http_status
+        FROM source_ingestion_documents WHERE source_id=? AND document_url=?""",
+        (source["source_id"],url)).fetchone()
     digest = hashlib.sha256((title + "\n" + excerpt).encode("utf-8")).hexdigest()
     connection.execute("""INSERT INTO source_ingestion_documents(
         source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
@@ -231,6 +252,18 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
          "link_only", digest, now_iso(), status_code, extraction_status,
          "not_applicable" if content_type.startswith("text/") else "pending_rights_check",
          content_type, document_kind))
+    # Preserve the prior representation before the upsert replaces it.
+    if previous and previous[4] != digest:
+        version = connection.execute(
+            "SELECT COALESCE(MAX(version_number),0)+1 FROM source_ingestion_document_versions WHERE document_id=?",
+            (int(previous[0]),)).fetchone()[0]
+        connection.execute("""INSERT OR IGNORE INTO source_ingestion_document_versions(
+            document_id,version_number,title,excerpt_text,links_json,content_hash,
+            extraction_status,content_type,document_kind,http_status,captured_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (int(previous[0]),int(version),previous[1],previous[2],previous[3],
+             previous[4],previous[5],previous[6],previous[7],previous[8],now_iso()))
+
 
 
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,

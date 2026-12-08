@@ -174,3 +174,33 @@ def test_same_publisher_html_publications_are_extracted_with_provenance(tmp_path
     assert row["document_kind"] == "linked_publication"
     assert row["ocr_status"] == "not_applicable"
     assert len(row["content_hash"]) == 64
+
+
+def test_changed_publisher_document_preserves_previous_extracted_version(tmp_path):
+    from app import db
+
+    path = str(tmp_path / "source-version-history.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    first_html = """<html><body><h1>Forest report</h1><p>Official forest report covers biodiversity conservation,
+    forest inventory, protected areas, sustainable management, climate adaptation and community forestry.</p></body></html>"""
+    updated_html = """<html><body><h1>Forest report revised</h1><p>Revised official forest report covers biodiversity conservation,
+    forest inventory, protected areas, sustainable management, climate adaptation, community forestry,
+    restoration finance, landscape monitoring and forest fire resilience.</p></body></html>"""
+
+    run_source_acquisition(path, fetcher=lambda _url: (first_html, 200), source_ids=["fsi-isfr"])
+    with db.connect(path) as connection:
+        connection.execute("UPDATE source_ingestion_state SET next_attempt_at='2000-01-01T00:00:00+00:00' WHERE source_id='fsi-isfr'")
+    run_source_acquisition(path, fetcher=lambda _url: (updated_html, 200), source_ids=["fsi-isfr"])
+
+    with db.connect(path) as connection:
+        current = connection.execute("""SELECT title,excerpt_text,content_hash FROM source_ingestion_documents
+            WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%' ORDER BY id LIMIT 1""").fetchone()
+        history = connection.execute("""SELECT version_number,title,excerpt_text,content_hash
+            FROM source_ingestion_document_versions ORDER BY version_number""").fetchall()
+    assert "revised" in current[0].lower()
+    assert "restoration finance" in current[1].lower()
+    assert len(history) == 1
+    assert history[0][0] == 1
+    assert "biodiversity conservation" in history[0][2].lower()
+    assert history[0][3] != current[2]
