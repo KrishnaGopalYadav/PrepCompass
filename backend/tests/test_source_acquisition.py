@@ -442,3 +442,30 @@ def test_changed_source_content_resets_old_ai_topic_mapping_for_reclassification
     assert row[1] in {"metadata_only","auto_classified"}
     assert row[2] == "{}"
     assert row[3] == 0
+
+
+
+def test_official_syllabus_documents_are_registered_for_rights_gated_pdf_acquisition(tmp_path):
+    from app import db
+    from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog
+    from app.source_acquisition import sync_official_syllabus_document_references
+    path = str(tmp_path / "official-syllabus-pdf-refs.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    ensure_syllabus_schema(path)
+    seed_syllabus_catalog(path)
+    result = sync_official_syllabus_document_references(path)
+    assert result["official_sources_seen"] >= 3
+    assert result["references_registered"] >= 3
+    with db.connect(path) as connection:
+        pcs = connection.execute("""SELECT source_id,document_url,exam_ids_json,
+            rights_status,content_type,document_kind FROM source_ingestion_documents
+            WHERE document_url LIKE '%FID=928%'""").fetchone()
+        mirrored = connection.execute("""SELECT COUNT(*) FROM source_ingestion_documents
+            WHERE document_url LIKE '%prepp.in%' OR document_url LIKE '%sdsvm.in%'""").fetchone()[0]
+    assert pcs is not None
+    assert pcs[0] == "uppsc-notifications"
+    assert json.loads(pcs[2]) == ["uppsc_pcs"]
+    assert pcs[3] == "link_only"
+    assert pcs[4] == "application/pdf" and pcs[5] == "pdf_reference"
+    assert mirrored == 0

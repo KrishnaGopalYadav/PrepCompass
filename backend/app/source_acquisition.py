@@ -446,12 +446,69 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
 
 
 
+def sync_official_syllabus_document_references(database_path: str) -> dict:
+    """Register cycle-specific official syllabus PDFs for the rights-gated acquisition queue.
+
+    The syllabus catalogue is the authoritative source of document URLs. This avoids
+    relying on fragile portal anchor labels to discover the actual syllabus document.
+    Mirrored/unverified sources are deliberately excluded.
+    """
+    with db.connect(database_path) as connection:
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()}
+        if "syllabus_sources" not in tables:
+            return {"official_sources_seen":0,"references_registered":0,"sources_without_publisher":0}
+        sources = [dict(row) for row in connection.execute("""SELECT source_id,exam_id,title,
+            document_url,landing_url,verification_status,source_kind,cycle_year
+            FROM syllabus_sources
+            WHERE verification_status IN ('official_publisher','official_gazette')
+            ORDER BY exam_id,cycle_year DESC,source_id""").fetchall()]
+        publishers = [dict(row) for row in connection.execute("""SELECT source_id,title,landing_url,exam_scope
+            FROM resource_sources WHERE enabled=1""").fetchall()]
+    registered = unmatched = 0
+    for source in sources:
+        try:
+            doc = urlparse(source["document_url"] or "")
+            landing = urlparse(source["landing_url"] or "")
+            if (doc.scheme != "https" or landing.scheme != "https" or not doc.hostname or
+                not landing.hostname or doc.hostname.lower() != landing.hostname.lower() or
+                doc.username or doc.password or doc.port not in (None,443)):
+                continue
+            publisher = next((item for item in publishers
+                if (urlparse(item["landing_url"] or "").hostname or "").lower() == doc.hostname.lower()),None)
+            if not publisher:
+                unmatched += 1
+                continue
+            exam_id = source["exam_id"]
+            if exam_id not in {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}:
+                continue
+            digest = hashlib.sha256(source["document_url"].encode("utf-8")).hexdigest()
+            with db.connect(database_path) as connection:
+                cursor = connection.execute("""INSERT INTO source_ingestion_documents(
+                    source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
+                    exam_ids_json,topic_ids_json,classification_confidence,classification_status,
+                    rights_status,content_hash,fetched_at,extraction_status,ocr_status,
+                    content_type,document_kind)
+                    VALUES(?,?,?,?,?,'','[]',?,'[]',0,'metadata_only','link_only',?,
+                           ?,'metadata_only','pending_rights_check','application/pdf','pdf_reference')
+                    ON CONFLICT(source_id,document_url) DO NOTHING""",
+                    (publisher["source_id"],source["document_url"],source["title"],
+                     publisher["title"],source["title"],json.dumps([exam_id]),digest,now_iso()))
+                registered += max(0,cursor.rowcount)
+        except (TypeError,ValueError,KeyError):
+            continue
+    return {"official_sources_seen":len(sources),"references_registered":registered,
+            "sources_without_publisher":unmatched}
+
+
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
                            batch_size: int = 30, sitemap_discoverer=None) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     from app.source_document_pipeline import ensure_source_pdf_schema
     ensure_source_pdf_schema(database_path)
+    syllabus_refs = sync_official_syllabus_document_references(database_path)
     started = now_iso()
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
@@ -596,8 +653,9 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                      failures, error))
     return {"status": "completed_with_warnings" if failed else "completed",
             "sources_checked": checked, "sources_succeeded": succeeded,
-            "sources_failed": failed, "documents_indexable": records, "errors": errors,
-            "started_at": started}
+            "sources_failed": failed, "documents_indexable": records,
+            "official_syllabus_references_registered": syllabus_refs["references_registered"],
+            "errors": errors, "started_at": started}
 
 
 def source_acquisition_status(database_path: str) -> dict:
