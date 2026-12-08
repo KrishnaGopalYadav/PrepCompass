@@ -440,12 +440,15 @@ export const getBaseMaterialCatalog = (examId?:string, domainId?:string, query?:
 };
 export const getBaseMaterialCoverage = () => request<any>("/api/materials/coverage");
 export type MaterialAcquisitionStatus = {
-  documents_indexed:number; automatically_classified:number; metadata_only:number;
-  link_only_rights_records:number;
+  documents_total:number; extracted_html:number; automatically_classified:number;
+  metadata_only:number; pdf_references:number; awaiting_automatic_classification:number;
+  low_confidence_queued_for_retry:number; link_only_rights_records:number;
+  status_breakdown:Record<string,Record<string,number>>;
   sources:{source_id:string;title:string;authority_level:string;status:string;
-    last_success_at:string|null;next_attempt_at:string|null;failure_count:number;
-    last_error:string;documents_seen:number}[];
-  workflow:{discovery:string;extraction:string;classification:string;rights:string;candidate_manual_tagging:boolean};
+    last_attempt_at:string|null;last_success_at:string|null;next_attempt_at:string|null;
+    failure_count:number;last_error:string;documents_seen:number}[];
+  workflow:{discovery:string;extraction:string;pdfs:string;classification:string;
+    low_confidence:string;candidate_manual_tagging:boolean};
   notice:string;
 };
 export const getMaterialAcquisitionStatus = () =>
