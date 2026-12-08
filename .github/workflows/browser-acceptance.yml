@@ -44,7 +44,7 @@ jobs:
           done
       - name: Run real-browser candidate journey
         env:
-          PREPCOMPASS_BASE_URL: http://127.0.0.1:3011
+          PREPCOMPASS_BASE_URL: http://localhost:3011
         run: python -m pytest backend/tests/e2e -q
       - name: Capture service logs on failure
         if: failure()
