@@ -268,6 +268,7 @@ def seed_taxonomy_crosswalks(database_path: str) -> dict:
         conn.execute("DELETE FROM syllabus_crosswalks WHERE relation='shared_taxonomy_topic'")
         inserted = 0
         for topic_id, nodes in grouped.items():
+            nodes.sort(key=lambda item: item[0])
             for index, (source_id, source_exam) in enumerate(nodes):
                 for target_id, target_exam in nodes[index+1:]:
                     if source_exam == target_exam:
