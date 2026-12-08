@@ -1,6 +1,6 @@
 # PrepCompass AI Knowledge, RAG, Adaptive Learning and GS Content Engine
 
-**Status:** Architecture proposal and implementation blueprint  
+**Status:** Product north star and evolving architecture baseline; distinguishes implemented capabilities from target-state design  
 **Target examinations:** UPSC CSE, UPSC IFoS, UPPSC PCS and UPPSC ACF/RFO  
 **Initial language:** English  
 **Initial deployment:** Local-first Docker Compose on the user's Mac; later portable to a hosted multi-user deployment  
@@ -34,15 +34,17 @@ PrepCompass will evolve from a planner and study tracker into an evidence-ground
 
 ### 3.1 Components
 
+**Implementation-status rule:** the table below describes target responsibilities. A design row is not proof that its full capability is deployed. See AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md for the as-built/target-state matrix and explicit gaps.
+
 | Component | Responsibility | Initial implementation |
 |---|---|---|
 | Source registry | Approved publishers, URLs, schedules, trust levels and exam tags | SQLite tables + admin configuration |
 | Ingestion connectors | Fetch pages, feeds, PDFs and official question papers | Python connectors using httpx, BeautifulSoup/trafilatura and PDF extraction |
 | Document processor | Extract text, page/section locators, metadata, checksum and language | PyMuPDF or pypdf; HTML parser; normalisation |
 | Validation and deduplication | Detect duplicates, stale copies, source changes and suspicious inputs | SHA-256, canonical URL, publisher rules and review state |
-| Knowledge metadata store | Source/document/chunk/version provenance and publication records | Existing SQLite database initially |
-| Lexical retrieval | Exact terms, names, dates, acts, schemes and paper references | SQLite FTS5 |
-| Vector retrieval | Semantic retrieval across document chunks | Qdrant local Docker service |
+| Knowledge metadata store | Source/document/chunk/version provenance and publication records | PostgreSQL 16 is the Docker Compose default via DATABASE_URL; SQLite compatibility remains configured via DATABASE_PATH for legacy/lightweight/test paths. Verify module-by-module backend parity before claiming all data paths are PostgreSQL-native. |
+| Lexical retrieval | Exact terms, names, dates, acts, schemes and paper references | SQLite FTS5 in the lexical implementation; PostgreSQL-native full-text search or a database-neutral search adapter is required for a fully PostgreSQL-native production path. |
+| Vector retrieval | Semantic retrieval across document chunks | Optional semantic retrieval/embedding path is present behind the RAG layer; Qdrant remains a target option, not an assumed deployed dependency. |
 | Embeddings | Convert chunks and queries to vectors | Ollama local embedding model (e.g. nomic-embed-text), behind an interface |
 | RAG orchestration | Filter by exam/cycle/topic/source trust, retrieve, rerank and construct cited prompts | Python service layer; lexical + vector hybrid retrieval |
 | AI generation | Grounded JSON/text generation and question generation | Existing Gemini/Groq/Ollama provider adapter; no paid-provider fallback |
@@ -53,12 +55,14 @@ PrepCompass will evolve from a planner and study tracker into an evidence-ground
 
 ### 3.2 Local-first topology
 
+**Database clarification (2026-12-08):** Docker Compose provisions PostgreSQL 16 and sets DATABASE_URL for the API and worker. It also retains DATABASE_PATH and a mounted backend/data directory for SQLite-compatible modules/data. The architecture must treat PostgreSQL as the intended shared runtime database, SQLite as compatibility/test/legacy support, and explicitly track any module still bound directly to SQLite. Do not assume setting DATABASE_URL alone migrated every repository query, FTS index, migration, or worker transaction.
+
 - FastAPI remains the authenticated API.
-- SQLite remains the system of record for accounts, source metadata, jobs, content editions, user performance and audit history.
-- Qdrant is a separate persistent Docker service for vector indexes. It is rebuildable from source documents and chunk metadata.
+- PostgreSQL is the intended shared system of record in Docker Compose. SQLite remains a compatibility path for existing modules, lightweight tests and legacy data until each domain is migrated and parity-tested.
+- A vector store is an optional, rebuildable retrieval index. Do not make Qdrant a hard dependency until operationally provisioned and evaluated; source documents and metadata remain authoritative.
 - Ollama provides local embeddings and optional local generation. Existing Gemini/Groq free-tier provider configuration remains available for generation, subject to current provider quotas and terms.
 - A separate worker container runs scheduled ingestion and publication. It shares the SQLite data volume and Qdrant network.
-- Do not run multiple scheduler replicas against SQLite. A hosted multi-instance deployment should move to PostgreSQL, use a distributed job queue/lease mechanism and managed vector storage.
+- Do not run multiple scheduler replicas against SQLite. A hosted multi-instance deployment must use PostgreSQL-native transactions, a distributed job queue/lease mechanism and managed or durable vector storage where enabled.
 
 ### 3.3 Retrieval flow
 
@@ -345,3 +349,42 @@ Do not try to build every connector, every PYQ year and every magazine at once. 
 **official source registry → one official PDF/page → versioned extraction → chunk + FTS5/vector index → cited RAG answer → one generated original practice question → user feedback stored.**
 
 Once this works with reliable provenance, expand source coverage and schedule daily ingestion. This prevents a large but untrustworthy corpus from becoming the foundation of the product.
+
+
+## 14. Agentic AI product design — approved direction (2026-12-08)
+
+PrepCompass is designed as an evidence-grounded, multi-agent preparation operating system, not a chatbot with a calendar. Specialised agents perform bounded research, classification, learning, assessment and planning tasks. A central orchestration layer will coordinate them through explicit contracts, persisted runs, evidence gates and approval policies.
+
+The detailed rationale, agent catalogue, data stores, run lifecycle, permissions, failure handling, evaluation plan and phased implementation are maintained in [Agentic AI Product and Architecture Design — 8 December 2026](AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md).
+
+### 14.1 Agentic principles
+
+- Agents are specialised services with narrow responsibilities, not unconstrained autonomous personas.
+- The orchestrator owns sequencing, dependencies, retries, idempotency, cancellation, budgets and auditability.
+- Existing Python modules remain the domain tools; the orchestrator should wrap and coordinate them rather than rewrite functioning business logic.
+- All external facts must be grounded in source records with provenance, timestamps and verification state.
+- AI proposes classifications, summaries, mappings and plan changes; deterministic validators enforce schema, source evidence, user scope and scheduling constraints.
+- A confidence score is meaningful only when calibrated against a labelled evaluation set. Until then, use explicit states such as high/medium/low or needs_review rather than false precision.
+- Candidate actions should be minimal: select exams and attempt years, enter availability/preferences, log study, attempt assessments and approve consequential plan changes. Routine source/PYQ/topic classification is automated.
+- No paid model fallback. Provider failure must degrade to deterministic processing, queue/retry, or an explicit unavailable/needs-review state.
+- Personal learning data is tenant-scoped and must not be used to train shared models without explicit opt-in.
+
+### 14.2 Agent roster
+
+The initial specialist roster is: Exam Intelligence; Syllabus Intelligence; PYQ Research and Classification; Study Material Research; Current Affairs Research; Knowledge/RAG Study Assistant; Assessment Designer and Evaluator; Learner Analyst and Adaptive Planner. The Knowledge Quality and Verification Agent and the central Supervisor/Orchestrator are cross-cutting target capabilities. Their existence as design roles must not be confused with fully implemented autonomous agents.
+
+### 14.3 Database and search boundaries
+
+PostgreSQL is the intended Docker runtime system of record (DATABASE_URL, PostgreSQL 16). SQLite remains a compatibility/test/legacy path (DATABASE_PATH). Existing SQLite FTS5 lexical retrieval is not automatically portable to PostgreSQL; implement a PostgreSQL search adapter or deliberately retain a supported hybrid search service. Embeddings/vector indexes are derived and rebuildable, never the authoritative copy of source content. The agent run ledger, decisions, events and approval records must live in the transactional relational database.
+
+### 14.4 Agent autonomy and approval
+
+- Read-only: discover, fetch within allowlists, inspect, retrieve, analyse and calculate.
+- Propose: create staged metadata, mappings, notes, questions, recommendations and draft editions.
+- Bounded automatic writes: idempotent, reversible updates to staging/index/derived data after validation.
+- Human approval required: rights/licence determinations, official syllabus promotion, exam-date confirmation when ambiguous, official answer-key status, high-impact factual corrections, publication of sensitive content and material candidate-plan changes.
+- Never allow an agent to submit exam applications, pay fees, sign legal declarations or make other consequential external commitments without a separately designed explicit user-confirmation workflow.
+
+### 14.5 Non-goals
+
+The system will not claim that an AI model independently verifies official truth, that all sources are legally reusable, that every paper has been acquired, that semantic retrieval is always enabled, or that a candidate is exam-ready from study hours alone. It will not silently replace official exam-cycle data or erase study history.
