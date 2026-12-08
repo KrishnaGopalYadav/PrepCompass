@@ -50,7 +50,7 @@ from app.study_support import build_study_pack, score_practice_test, ensure_stud
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
 from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage, auto_map_syllabus_nodes
 from app.ai_question_classifier import classify_document_questions_with_ai
-from app.source_acquisition import ensure_source_acquisition_schema
+from app.source_acquisition import ensure_source_acquisition_schema, source_acquisition_status
 from app.topic_materials import ensure_topic_material_schema, list_generated_topic_materials
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
@@ -1129,34 +1129,8 @@ def base_material_catalog_coverage(user=Depends(current_user)):
 
 @app.get("/api/materials/acquisition-status")
 def material_acquisition_status(user=Depends(current_user)):
-    """Expose the live, automatic source acquisition and classification pipeline state."""
-    with db_connection() as connection:
-        totals = connection.execute("""SELECT COUNT(*) AS documents,
-            SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS classified,
-            SUM(CASE WHEN classification_status='metadata_only' THEN 1 ELSE 0 END) AS metadata_only,
-            SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
-            FROM source_ingestion_documents""").fetchone()
-        sources = connection.execute("""SELECT s.source_id,s.title,s.authority_level,
-            COALESCE(st.status,'pending') AS status,st.last_success_at,st.next_attempt_at,
-            COALESCE(st.failure_count,0) AS failure_count,COALESCE(st.last_error,'') AS last_error,
-            COALESCE(st.documents_seen,0) AS documents_seen
-            FROM resource_sources s LEFT JOIN source_ingestion_state st ON st.source_id=s.source_id
-            WHERE s.enabled=1 ORDER BY s.authority_level,s.title""").fetchall()
-    return {
-        "documents_indexed": int(totals["documents"] or 0),
-        "automatically_classified": int(totals["classified"] or 0),
-        "metadata_only": int(totals["metadata_only"] or 0),
-        "link_only_rights_records": int(totals["link_only"] or 0),
-        "sources": [dict(row) for row in sources],
-        "workflow": {
-            "discovery": "scheduled",
-            "extraction": "bounded_html_excerpt_and_link_metadata",
-            "classification": "automatic_taxonomy_crosswalk",
-            "rights": "link_only_until_reuse_is_authorised",
-            "candidate_manual_tagging": False
-        },
-        "notice": "PrepCompass refreshes registered publisher sources automatically. It stores bounded source excerpts and provenance, not unauthorised copies of books or PDFs. Linked files remain publisher-hosted unless their reuse rights permit ingestion."
-    }
+    """Expose the same authoritative acquisition metrics used by the background worker."""
+    return source_acquisition_status(DATABASE_PATH)
 
 
 @app.get("/api/materials/generated")
