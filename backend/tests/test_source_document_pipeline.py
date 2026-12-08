@@ -135,7 +135,11 @@ def test_reuse_policy_controls_html_indexing_and_revocation_purges_excerpt(tmp_p
             'Forest Act','India Code','Copyrighted source excerpt for indexing after rights verification.',
             '["upsc_ifos"]','["ifos.forestry.forest_law"]',0.9,'auto_classified','link_only',
             'html-hash','2026-12-08','extracted_html','text/html','publisher_page')""")
-    result = apply_reuse_policy(path, policy())
+    html_policy = {"indiacode":{"rights_status":"licensed",
+        "rights_basis":"Explicit reuse permission verified for this HTML document.",
+        "license_url":"https://www.indiacode.nic.in/terms",
+        "document_url_prefixes":["https://www.indiacode.nic.in/open/forest-act.html"]}}
+    result = apply_reuse_policy(path, html_policy)
     assert result["documents_rights_enabled"] == 1
     with db.connect(path) as connection:
         row = connection.execute("""SELECT rights_status,extraction_status,excerpt_text
