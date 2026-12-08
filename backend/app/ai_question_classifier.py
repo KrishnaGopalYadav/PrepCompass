@@ -6,6 +6,7 @@ paper completeness, answer keys, or copying rights.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,9 @@ def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: 
         confidence = 0.0
     validate_topic_ids(topic_ids)
     subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unmapped — automatic classification"
+    paper_code = str(document.get("paper_code") or "").upper().strip()
+    paper_code = re.sub(r"[^A-Z0-9]+", "-", paper_code).strip("-")
+    paper_code = re.sub(r"^GS-?(\\d+)$", r"GS-\\1", paper_code)
     context = {
         "classifier": "deterministic_keyword_fallback",
         "classifier_version": "pyq-keyword-crosswalk-v1",
@@ -63,7 +67,7 @@ def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: 
                      if topic_ids else "No sufficiently strong taxonomy match; retained as automatically unmapped.",
         "fallback_reason": reason,
         "exam_id": document["exam_id"], "cycle_year": document["cycle_year"],
-        "stage": document["stage"], "paper_code": document["paper_code"],
+        "stage": document["stage"], "paper_code": paper_code or None,
         "review_required": True,
     }
     connection.execute(
