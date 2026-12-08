@@ -99,3 +99,36 @@ def test_generate_json_never_uses_unconfigured_or_paid_provider(monkeypatch):
 
     with pytest.raises(ai_provider.AIProviderNotConfigured):
         asyncio.run(ai_provider.generate_json(instructions="x", input_data={}))
+
+
+def test_generate_json_reports_http_status_without_response_body(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDERS", "groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
+    async def fail_with_quota(*_args, **_kwargs):
+        request = httpx.Request("POST", "https://provider.example.test/generate")
+        response = httpx.Response(429, request=request, text="private provider response body")
+        raise httpx.HTTPStatusError("rate limited", request=request, response=response)
+
+    monkeypatch.setattr(ai_provider, "_generate_gemini", fail_with_quota)
+    monkeypatch.setattr(ai_provider, "_generate_openai_compatible", fail_with_quota)
+
+    with pytest.raises(ai_provider.AIProviderError) as error:
+        asyncio.run(ai_provider.generate_json(
+            instructions="Return JSON.",
+            input_data={"test": True},
+            max_output_tokens=200,
+        ))
+
+    message = str(error.value)
+    assert "gemini:HTTPStatusError:429" in message
+    assert "groq:HTTPStatusError:429" in message
+    assert "private provider response body" not in message
+    assert "test-gemini-key" not in message
+    assert "test-groq-key" not in message
