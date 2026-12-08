@@ -65,7 +65,6 @@ def test_core_routes_render_at_mobile_width(browser_page, path, heading):
     page.set_viewport_size({"width": 390, "height": 844})
     # Route guards are expected to send an unauthenticated browser to login.
     page.goto(f"{BASE_URL}/login", wait_until="networkidle")
-    page.get_by_role("button", name="Create my account").click()
     page.get_by_placeholder("Your name").fill("Mobile Candidate")
     page.get_by_placeholder("you@example.com").fill(f"mobile-{uuid.uuid4().hex[:10]}@example.test")
     page.get_by_placeholder("At least 10 characters").fill("mobile-acceptance-password")
