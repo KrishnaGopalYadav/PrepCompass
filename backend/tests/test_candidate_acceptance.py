@@ -174,6 +174,7 @@ def test_candidate_content_catalog_is_prepopulated_and_exam_scoped(tmp_path, mon
     main.seed_syllabus_catalog(str(database))
     main.seed_syllabus_expansions(str(database))
     main.auto_map_syllabus_nodes(str(database))
+    main.ensure_resource_schema(str(database))
     main.ensure_syllabus_resource_schema(str(database))
     main.ensure_exam_content_schema(str(database))
     client = TestClient(main.app)
