@@ -622,9 +622,21 @@ def source_acquisition_status(database_path: str) -> dict:
         classification_due = int(connection.execute(
             """SELECT COUNT(*) FROM source_ingestion_documents
                WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
-                 AND length(trim(excerpt_text))>=250
+                 AND (length(trim(excerpt_text))>=250 OR EXISTS (
+                       SELECT 1 FROM source_document_pages p
+                       WHERE p.document_id=source_ingestion_documents.id
+                         AND length(trim(p.text_content))>=250
+                     ))
                  AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)""",
             (now_iso(),)
+        ).fetchone()[0])
+        pdf_page_text_waiting = int(connection.execute(
+            """SELECT COUNT(DISTINCT d.id) FROM source_ingestion_documents d
+               WHERE d.extraction_status='extracted_pdf'
+                 AND d.rights_status IN ('licensed','public_domain')
+                 AND d.classification_status IN ('metadata_only','needs_auto_reprocess')
+                 AND EXISTS (SELECT 1 FROM source_document_pages p
+                             WHERE p.document_id=d.id AND length(trim(p.text_content))>=250)"""
         ).fetchone()[0])
         version_count = int(connection.execute(
             "SELECT COUNT(*) FROM source_ingestion_document_versions"
@@ -664,6 +676,7 @@ def source_acquisition_status(database_path: str) -> dict:
         "classification_attempts_total": classification_attempts,
         "classification_retries_scheduled": classification_retries,
         "classification_records_due": classification_due,
+        "pdf_page_documents_waiting_for_classification": pdf_page_text_waiting,
         "link_only_rights_records": int(totals["link_only"] or 0),
         "status_breakdown": statuses,
         "sources": sources,
