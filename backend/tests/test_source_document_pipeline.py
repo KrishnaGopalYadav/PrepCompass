@@ -121,3 +121,29 @@ def test_source_refresh_does_not_demote_an_extracted_rights_cleared_pdf(tmp_path
             FROM source_ingestion_documents WHERE document_url='https://www.indiacode.nic.in/open/forest-law.pdf'""").fetchone()
     assert row[0] == "licensed" and row[1] == "extracted_pdf"
     assert row[2] == "existing-pdf-hash" and row[3] == str(storage)
+
+
+def test_reuse_policy_controls_html_indexing_and_revocation_purges_excerpt(tmp_path):
+    from app.source_document_pipeline import apply_reuse_policy
+    path = setup(tmp_path / "source-html-rights.db")
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind)
+            VALUES('indiacode','https://www.indiacode.nic.in/open/forest-act.html',
+            'Forest Act','India Code','Copyrighted source excerpt for indexing after rights verification.',
+            '["upsc_ifos"]','["ifos.forestry.forest_law"]',0.9,'auto_classified','link_only',
+            'html-hash','2026-12-08','extracted_html','text/html','publisher_page')""")
+    result = apply_reuse_policy(path, policy())
+    assert result["documents_rights_enabled"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT rights_status,extraction_status,excerpt_text
+            FROM source_ingestion_documents WHERE document_kind='publisher_page'""").fetchone()
+    assert row[0] == "licensed" and row[1] == "extracted_html" and row[2]
+    revoked = apply_reuse_policy(path, {})
+    assert revoked["documents_rights_revoked"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT rights_status,extraction_status,excerpt_text
+            FROM source_ingestion_documents WHERE document_kind='publisher_page'""").fetchone()
+    assert row[0] == "link_only" and row[1] == "metadata_only" and row[2] == ""
