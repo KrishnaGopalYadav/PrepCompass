@@ -290,7 +290,7 @@ def test_pdf_pipeline_classifies_newly_extracted_pages_before_rag_refresh():
     def acquire(path):
         calls.append(("acquire",path))
         return {"pdfs_downloaded":2,"rights_policy":{"documents_rights_enabled":2,"documents_rights_revoked":0}}
-    def classify(path):
+    async def classify(path):
         calls.append(("classify",path))
         return {"status":"completed","documents_classified":2,"provider_failures":0}
     def refresh(path):
