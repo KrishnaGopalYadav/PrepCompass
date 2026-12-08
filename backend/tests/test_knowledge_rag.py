@@ -111,11 +111,24 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
              "auto_classified", "link_only", "source-hash",
              "2026-12-04T00:00:00+00:00", 200, "extracted_html", "text/html", "publisher_page"),
         )
+        db.execute(
+            """INSERT INTO source_ingestion_documents(
+                source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
+                exam_ids_json,topic_ids_json,classification_confidence,classification_status,
+                rights_status,content_hash,fetched_at,http_status,extraction_status,content_type,document_kind)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("indiacode", "https://www.indiacode.nic.in/constitution-open",
+             "Constitution of India — licensed edition", "India Code", "Constitution of India",
+             "Licensed source text: equality before law and constitutional remedies.",
+             "[]", '["upsc_cse"]', '["gs.polity_governance.constitution"]', 0.96,
+             "auto_classified", "licensed", "licensed-source-hash",
+             "2026-12-04T00:00:00+00:00", 200, "extracted_html", "text/html", "publisher_page"),
+        )
     first = rebuild_knowledge_index(path, 1)
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
-    assert second["source_counts"]["official_source_materials"] == 0
+    assert second["source_counts"]["official_source_materials"] == 1
     assert second["source_counts"]["official_source_references"] == 1
     assert second["source_counts"]["pyq_paper_catalog"] > 0
     assert second["source_counts"]["syllabus"] == 1
@@ -137,7 +150,12 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     )
     assert link_only_reference["source_url"] == "https://www.indiacode.nic.in/constitution"
     assert "No document text has been extracted" in link_only_reference["text_content"]
-    assert not any(item["source_type"] == "official_source_material" for item in source_results)
+    licensed_material = next(
+        item for item in source_results
+        if item["source_type"] == "official_source_material"
+        and item["source_url"] == "https://www.indiacode.nic.in/constitution-open"
+    )
+    assert "Licensed source text" in licensed_material["text_content"]
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
     assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1
