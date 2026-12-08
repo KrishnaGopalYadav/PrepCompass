@@ -208,3 +208,5 @@ def test_changed_publisher_document_preserves_previous_extracted_version(tmp_pat
     assert status["documents_total"] >= 1
     assert status["document_versions_preserved"] == 1
     assert status["extracted_html"] >= 1
+    assert status["rights_eligible_html"] == 0
+    assert status["extracted_link_only_html"] >= 1
