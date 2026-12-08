@@ -414,6 +414,9 @@ def source_acquisition_status(database_path: str) -> dict:
             SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
             SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
             FROM source_ingestion_documents""").fetchone()
+        version_count = int(connection.execute(
+            "SELECT COUNT(*) FROM source_ingestion_document_versions"
+        ).fetchone()[0])
         statuses = {}
         for field in ("extraction_status", "classification_status", "ocr_status", "document_kind"):
             statuses[field] = {
@@ -432,6 +435,7 @@ def source_acquisition_status(database_path: str) -> dict:
             WHERE s.enabled=1 ORDER BY s.authority_level,s.title""").fetchall()]
     return {
         "documents_total": int(totals["documents"] or 0),
+        "document_versions_preserved": version_count,
         "extracted_html": int(totals["extracted_html"] or 0),
         "metadata_only": int(totals["metadata_only"] or 0),
         "pdf_references": int(totals["pdf_references"] or 0),

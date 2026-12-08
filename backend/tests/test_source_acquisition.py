@@ -203,3 +203,8 @@ def test_changed_publisher_document_preserves_previous_extracted_version(tmp_pat
     assert history[0][0] == 1
     assert "biodiversity conservation" in history[0][2].lower()
     assert history[0][3] != current[2]
+    from app.source_acquisition import source_acquisition_status
+    status = source_acquisition_status(path)
+    assert status["documents_total"] >= 1
+    assert status["document_versions_preserved"] == 1
+    assert status["extracted_html"] >= 1
