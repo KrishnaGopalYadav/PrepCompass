@@ -387,10 +387,17 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
     if confidence < 0.55:
         topics = []
     previous = connection.execute("""SELECT id,title,excerpt_text,links_json,content_hash,
-        extraction_status,content_type,document_kind,http_status
+        extraction_status,content_type,document_kind,http_status,document_hash,storage_path,
+        page_count,ocr_status,rights_status
         FROM source_ingestion_documents WHERE source_id=? AND document_url=?""",
         (source["source_id"],url)).fetchone()
     digest = hashlib.sha256((title + "\n" + excerpt).encode("utf-8")).hexdigest()
+    effective_extraction_status = extraction_status
+    effective_ocr_status = "not_applicable" if content_type.startswith("text/") else "pending_rights_check"
+    if (document_kind == "pdf_reference" and previous and previous[9] and
+            previous[13] in {"licensed","public_domain"}):
+        effective_extraction_status = "extracted_pdf"
+        effective_ocr_status = previous[12] or "not_required"
     connection.execute("""INSERT INTO source_ingestion_documents(
         source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
         exam_ids_json,topic_ids_json,classification_confidence,classification_status,
@@ -413,9 +420,8 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
         (source["source_id"], url, title[:500], source["title"], title[:500], excerpt[:EXCERPT_CHARS],
          json.dumps(links[:MAX_LINKS_PER_SOURCE], ensure_ascii=False), json.dumps(exams),
          json.dumps(topics), confidence, "auto_classified" if topics else "metadata_only",
-         "link_only", digest, now_iso(), status_code, extraction_status,
-         "not_applicable" if content_type.startswith("text/") else "pending_rights_check",
-         content_type, document_kind))
+         "link_only", digest, now_iso(), status_code, effective_extraction_status,
+         effective_ocr_status, content_type, document_kind))
     # Preserve the prior representation before the upsert replaces it.
     if previous and previous[4] != digest:
         version = connection.execute(

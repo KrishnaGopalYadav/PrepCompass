@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
 from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index, retrieve_knowledge
 from app.source_acquisition import ensure_source_acquisition_schema
+from app.source_document_pipeline import ensure_source_pdf_schema
 
 
 def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
@@ -96,6 +97,7 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
         """)
     ensure_knowledge_schema(path)
     ensure_source_acquisition_schema(path)
+    ensure_source_pdf_schema(path)
     with sqlite3.connect(path) as db:
         db.execute(
             """INSERT INTO source_ingestion_documents(
@@ -124,6 +126,22 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
              "auto_classified", "licensed", "licensed-source-hash",
              "2026-12-04T00:00:00+00:00", 200, "extracted_html", "text/html", "publisher_page"),
         )
+    with sqlite3.connect(path) as db:
+        pdf_cursor = db.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind,document_hash,page_count)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("indiacode","https://www.indiacode.nic.in/open/constitution.pdf","Open Constitution",
+             "India Code","", '["upsc_cse"]','["gs.polity_governance.constitution"]',0.98,
+             "auto_classified","licensed","pdf-meta-hash","2026-12-08","extracted_pdf",
+             "application/pdf","pdf_reference","pdf-binary-hash",1))
+        pdf_id = pdf_cursor.lastrowid
+        db.execute("""INSERT INTO source_document_pages(
+            document_id,page_number,text_content,text_hash,extraction_method,char_count)
+            VALUES(?,?,?,?,?,?)""",
+            (pdf_id,1,"Licensed official PDF page: The Constitution establishes fundamental rights, equality before law, constitutional remedies, Parliament and the federal structure.",
+             "pdf-page-hash","text",150))
     first = rebuild_knowledge_index(path, 1)
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
@@ -159,6 +177,9 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     resource_results = retrieve_knowledge(path, 1, "India Code statutory constitutional reference")
     assert any(item["source_type"] == "study_resource" for item in resource_results)
     assert second["source_counts"]["document_pages"] == 1
+    assert second["source_counts"]["official_pdf_pages"] >= 1
+    pdf_results = retrieve_knowledge(path, 1, "licensed official PDF fundamental rights equality before law")
+    assert any(item["source_type"] == "official_pdf_page" and item["page_number"] == 1 for item in pdf_results)
     assert second["source_counts"]["approved_pyq"] == 1
     assert second["source_counts"]["exam_notices"] == 1
     official_notice = retrieve_knowledge(path, 1, "UPSC CSE application deadline 2026")

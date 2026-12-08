@@ -161,7 +161,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_sources and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_sources])
         if stale_sources:
-            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type IN ('official_source_material','official_source_reference')")
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type IN ('official_source_material','official_source_reference','official_pdf_page')")
 
         stale_papers = [row[0] for row in db.execute(
             "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='pyq_paper_catalog'"
