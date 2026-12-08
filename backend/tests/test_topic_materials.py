@@ -66,3 +66,75 @@ def test_topic_note_generation_waits_for_independent_evidence(tmp_path, monkeypa
     with db.connect(path) as connection:
         state = connection.execute("SELECT status FROM topic_material_generation_state").fetchone()[0]
     assert state == "insufficient_evidence"
+
+
+
+def test_stale_topic_notes_are_removed_when_evidence_becomes_insufficient(tmp_path, monkeypatch):
+    import json
+    path = str(tmp_path / "stale-topic-notes.db")
+    materials.ensure_topic_material_schema(path)
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO topic_study_materials(
+            exam_id,topic_id,title,notes_markdown,citations_json,source_fingerprint,
+            confidence,provider,model,generated_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("upsc_cse","polity-constitution","Constitution","Old notes",
+             json.dumps([{"url":"https://old.gov.in/reference"}]),"old-fingerprint",
+             0.9,"ollama","test","2026-01-01","2026-01-01"))
+        connection.execute("""INSERT INTO topic_material_generation_state(
+            exam_id,topic_id,status,source_fingerprint,last_attempt_at,last_error)
+            VALUES(?,?,?,?,?,?)""",
+            ("upsc_cse","polity-constitution","generated","old-fingerprint","2026-01-01",""))
+    monkeypatch.setattr(materials,"retrieve_knowledge",lambda *args,**kwargs:[{
+        "id":2,"source_type":"official_source_material","title":"One source",
+        "source_label":"One publisher","source_url":"https://example.gov.in/new",
+        "text_content":"Only one source is available."
+    }])
+    async def should_not_generate(**kwargs):
+        raise AssertionError("AI generation must not run without enough evidence")
+    monkeypatch.setattr(materials,"generate_json",should_not_generate)
+    result=asyncio.run(materials.generate_topic_materials(
+        path,user_id=1,exam_ids=["upsc_cse"],batch_size=1
+    ))
+    assert result["insufficient_evidence"] == 1
+    with db.connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM topic_study_materials").fetchone()[0] == 0
+        state=connection.execute("SELECT status,source_fingerprint FROM topic_material_generation_state").fetchone()
+    assert state[0] == "insufficient_evidence"
+    assert state[1] != "old-fingerprint"
+
+
+def test_stale_topic_notes_are_removed_before_regeneration_attempt(tmp_path, monkeypatch):
+    import json
+    path = str(tmp_path / "stale-before-regeneration.db")
+    materials.ensure_topic_material_schema(path)
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO topic_study_materials(
+            exam_id,topic_id,title,notes_markdown,citations_json,source_fingerprint,
+            confidence,provider,model,generated_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            ("upsc_cse","polity-constitution","Constitution","Old notes",
+             json.dumps([{"url":"https://old.gov.in/reference"}]),"old-fingerprint",
+             0.9,"ollama","test","2026-01-01","2026-01-01"))
+        connection.execute("""INSERT INTO topic_material_generation_state(
+            exam_id,topic_id,status,source_fingerprint,last_attempt_at,last_error)
+            VALUES(?,?,?,?,?,?)""",
+            ("upsc_cse","polity-constitution","generated","old-fingerprint","2026-01-01",""))
+    evidence = [
+        {"id":11,"source_type":"official_source_material","title":"Official reference",
+         "source_label":"Publisher A","source_url":"https://a.gov.in/ref",
+         "text_content":"Evidence about this topic. " * 25},
+        {"id":12,"source_type":"syllabus","title":"Official syllabus",
+         "source_label":"Publisher B","source_url":"https://b.gov.in/syllabus",
+         "text_content":"Syllabus evidence about this topic. " * 25},
+    ]
+    monkeypatch.setattr(materials,"retrieve_knowledge",lambda *args,**kwargs:evidence)
+    async def fail_generation(**kwargs):
+        raise materials.AIProviderNotConfigured("No provider configured")
+    monkeypatch.setattr(materials,"generate_json",fail_generation)
+    result=asyncio.run(materials.generate_topic_materials(
+        path,user_id=1,exam_ids=["upsc_cse"],batch_size=1
+    ))
+    assert result["provider_failures"] == 1
+    with db.connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM topic_study_materials").fetchone()[0] == 0

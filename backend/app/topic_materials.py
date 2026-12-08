@@ -140,9 +140,21 @@ async def generate_topic_materials(database_path: str, user_id: int,
         if previous and previous[0] in {"generated","insufficient_evidence"} and previous[1] == fingerprint:
             skipped += 1
             continue
+        # Never keep displaying notes generated from a different evidence snapshot.
+        # Remove stale material before attempting regeneration, including provider failures.
+        if previous and previous[1] != fingerprint:
+            with db.connect(database_path) as connection:
+                connection.execute(
+                    "DELETE FROM topic_study_materials WHERE exam_id=? AND topic_id=?",
+                    (exam_id, topic_id),
+                )
         attempted_at = datetime.now(timezone.utc).isoformat()
         if len(distinct_urls) < 2 or total_chars < 900:
             with db.connect(database_path) as connection:
+                connection.execute(
+                    "DELETE FROM topic_study_materials WHERE exam_id=? AND topic_id=?",
+                    (exam_id, topic_id),
+                )
                 connection.execute("""INSERT INTO topic_material_generation_state(
                     exam_id,topic_id,status,source_fingerprint,last_attempt_at,last_error)
                     VALUES(?,?,?,?,?,'Not enough independent source evidence yet')
@@ -196,6 +208,10 @@ async def generate_topic_materials(database_path: str, user_id: int,
             cited_urls = {item["url"] for item in citations if item.get("url")}
             if insufficient_flag or len(notes) < 500 or confidence < 0.60 or len(cited_urls) < 2:
                 with db.connect(database_path) as connection:
+                    connection.execute(
+                        "DELETE FROM topic_study_materials WHERE exam_id=? AND topic_id=?",
+                        (exam_id, topic_id),
+                    )
                     connection.execute("""INSERT INTO topic_material_generation_state(
                         exam_id,topic_id,status,source_fingerprint,last_attempt_at,last_error)
                         VALUES(?,?,?,?,?,'AI output did not meet evidence and quality thresholds')
