@@ -52,8 +52,8 @@ from app.study_support import build_study_pack, score_practice_test, ensure_stud
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
 from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage, auto_map_syllabus_nodes
 from app.ai_question_classifier import classify_document_questions_with_ai
-from app.source_acquisition import ensure_source_acquisition_schema
-from app.source_document_pipeline import ensure_source_pdf_schema, source_acquisition_status
+from app.source_acquisition import ensure_source_acquisition_schema, source_acquisition_status
+from app.source_document_pipeline import ensure_source_pdf_schema
 from app.topic_materials import ensure_topic_material_schema, list_generated_topic_materials
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
