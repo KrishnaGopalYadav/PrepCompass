@@ -247,7 +247,7 @@ def seed_syllabus_catalog(database_path: str) -> None:
                   issuing_body=excluded.issuing_body,document_url=excluded.document_url,
                   landing_url=excluded.landing_url,publication_date=excluded.publication_date,
                   source_kind=excluded.source_kind,verification_status=excluded.verification_status,
-                  notes=excluded.notes"""
+                  notes=excluded.notes""",
                 (*[source[k] for k in ("source_id","exam_id","cycle_year","title","issuing_body","document_url","landing_url","publication_date","source_kind","verification_status","notes")], now),
             )
         source_for_exam = {s["exam_id"]: s["source_id"] for s in SOURCES}
@@ -273,7 +273,7 @@ def seed_syllabus_catalog(database_path: str) -> None:
                   exam_id=excluded.exam_id,source_id=excluded.source_id,parent_node_id=excluded.parent_node_id,
                   stage=excluded.stage,paper_code=excluded.paper_code,title=excluded.title,
                   description=excluded.description,sort_order=excluded.sort_order,
-                  node_type=excluded.node_type,source_locator=excluded.source_locator"""
+                  node_type=excluded.node_type,source_locator=excluded.source_locator""",
                 (node_id, exam_id, source_id, parent, stage, paper, title, description, order, node_type, source_locator),
             )
         optional_subjects = {
