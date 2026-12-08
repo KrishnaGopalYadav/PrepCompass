@@ -440,6 +440,8 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                            batch_size: int = 30) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
+    from app.source_document_pipeline import ensure_source_pdf_schema
+    ensure_source_pdf_schema(database_path)
     started = now_iso()
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
