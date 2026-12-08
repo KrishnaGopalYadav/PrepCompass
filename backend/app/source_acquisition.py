@@ -315,7 +315,7 @@ def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 8
             sitemap_url = line.split(":", 1)[1].strip()
             try:
                 parsed = urlparse(_safe_source_url(sitemap_url, expected_host))
-                if parsed.hostname and parsed.hostname.lower() == host:
+                if parsed.hostname and _publisher_hosts_match(parsed.hostname, host):
                     sitemap_urls.append(sitemap_url)
             except ValueError:
                 continue
@@ -347,7 +347,7 @@ def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 8
                     _safe_source_url(target, expected_host)
                 except ValueError:
                     continue
-                if (urlparse(target).hostname or "").lower() != host:
+                if not _publisher_hosts_match(urlparse(target).hostname or "", host):
                     continue
                 if target.lower().endswith(".xml") or "sitemap" in target.lower():
                     if target not in seen_sitemaps and target not in sitemap_urls and len(seen_sitemaps) + len(sitemap_urls) < 3:
