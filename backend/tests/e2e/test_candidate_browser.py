@@ -1,5 +1,4 @@
 import os
-import re
 import uuid
 
 import pytest
@@ -58,12 +57,12 @@ def test_candidate_registers_logs_study_and_sees_persisted_dashboard(browser_pag
     assert not page_errors, "Browser JavaScript errors: " + "; ".join(page_errors)
 
 
-@pytest.mark.parametrize("path,heading", [
-    ("/", "Overview"),
-    ("/planner", "Exam planner"),
-    ("/study-log", "Study log"),
+@pytest.mark.parametrize("path", [
+    "/",
+    "/planner",
+    "/study-log",
 ])
-def test_core_routes_render_at_mobile_width(browser_page, path, heading):
+def test_core_routes_render_at_mobile_width(browser_page, path):
     page = browser_page
     page.set_viewport_size({"width": 390, "height": 844})
     # Route guards are expected to send an unauthenticated browser to login.
@@ -72,7 +71,7 @@ def test_core_routes_render_at_mobile_width(browser_page, path, heading):
     page.get_by_placeholder("you@example.com").fill(f"mobile-{uuid.uuid4().hex[:10]}@example.com")
     page.get_by_placeholder("At least 10 characters").fill("mobile-acceptance-password")
     page.get_by_role("button", name="Create my account").click()
-    expect(page.get_by_role("heading", name=re.compile("Welcome back"))).to_be_visible(timeout=30_000)
+    expect(page).to_have_url(f"{BASE_URL}/", timeout=30_000)
 
     page.goto(f"{BASE_URL}{path}", wait_until="networkidle")
     expect(page.locator("h1").first).to_be_visible()
