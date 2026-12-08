@@ -163,3 +163,35 @@ def test_planner_and_study_records_do_not_cross_candidate_accounts(tmp_path, mon
     assert client.get("/api/planner/plan").json()["tasks"] == []
     assert client.get("/api/study-sessions").json() == []
     assert client.get("/api/dashboard").json()["total_sessions"] == 0
+
+
+
+def test_candidate_content_catalog_is_prepopulated_and_exam_scoped(tmp_path, monkeypatch):
+    database = tmp_path / "candidate-content.db"
+    monkeypatch.setattr(main, "DATABASE_PATH", str(database))
+    main.initialise_database()
+    main.ensure_syllabus_schema(str(database))
+    main.seed_syllabus_catalog(str(database))
+    main.seed_syllabus_expansions(str(database))
+    main.auto_map_syllabus_nodes(str(database))
+    main.ensure_syllabus_resource_schema(str(database))
+    main.ensure_exam_content_schema(str(database))
+    client = TestClient(main.app)
+    register(client, "content-candidate@example.com", "Content Candidate")
+
+    syllabus = client.get("/api/syllabus/catalog")
+    assert syllabus.status_code == 200, syllabus.text
+    items = syllabus.json()["items"]
+    assert items, "The candidate syllabus catalogue must not be empty"
+    exam_ids = {item["exam_id"] for item in items}
+    assert exam_ids == {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
+    assert all(item.get("source_id") and item.get("source_locator") for item in items)
+
+    references = client.get("/api/exams/references", params={"start_year": 2025, "end_year": 2026})
+    assert references.status_code == 200, references.text
+    report = references.json()
+    assert {row["exam_id"] for row in report["paper_coverage"]} == exam_ids
+    assert all(any(ref["exam_id"] == exam_id for ref in report["references"]) for exam_id in exam_ids)
+    # Unregistered years remain explicit gaps; the UI must not imply that a missing
+    # record means the commission did not publish a paper.
+    assert "does not mean the publisher has no paper" in report["notice"]
