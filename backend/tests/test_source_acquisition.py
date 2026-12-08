@@ -254,7 +254,10 @@ def test_sitemap_discovery_is_bounded_same_host_and_robots_aware(monkeypatch):
 
     landing = "https://www.fsi.nic.in/reports-publications"
     host = "www.fsi.nic.in"
-    robots = "User-agent: *\\nAllow: /\\nSitemap: https://www.fsi.nic.in/sitemap.xml\\n"
+    robots = """User-agent: *
+Allow: /
+Sitemap: https://www.fsi.nic.in/sitemap.xml
+"""
     monkeypatch.setattr(acquisition, "_safe_source_url", lambda url, expected: url)
     monkeypatch.setattr(acquisition, "_ROBOTS_CACHE", {
         host: (9999999999, robots)
