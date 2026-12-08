@@ -790,7 +790,7 @@ def source_acquisition_status(database_path: str) -> dict:
     }
 
 
-async def classify_source_documents_with_ai(database_path: str, limit: int = 24) -> dict:
+async def classify_source_documents_with_ai(database_path: str, limit: int = 24, batch_size: int = 2) -> dict:
     """Classify weak HTML excerpts and rights-cleared extracted PDF pages with free/local AI."""
     from app.source_document_pipeline import ensure_source_pdf_schema
     ensure_source_pdf_schema(database_path)
@@ -841,14 +841,17 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
     if not rows:
         return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
     processed = classified = failures = 0
-    for offset in range(0,len(rows),8):
-        batch = rows[offset:offset+8]
+    # Small prompts are more reliable on free-tier hosted inference and local models.
+    batch_size = max(1, min(4, int(batch_size)))
+    failure_examples: list[dict[str, Any]] = []
+    for offset in range(0, len(rows), batch_size):
+        batch = rows[offset:offset + batch_size]
         input_data = {
             "topic_catalogue": topic_catalog,
             "documents": [{
                 "document_id": int(row["id"]), "title": row["title"],
                 "publisher": row["publisher"], "exam_ids": json.loads(row["exam_ids_json"] or "[]"),
-                "excerpt": row["_classification_excerpt"][:3500],
+                "excerpt": row["_classification_excerpt"][:2500],
                 "evidence_basis": row["_classification_basis"],
             } for row in batch],
         }
@@ -860,7 +863,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
             "Never invent topic IDs or write study notes."
         )
         try:
-            response = await generate_json(instructions=instructions,input_data=input_data,max_output_tokens=2200)
+            response = await generate_json(instructions=instructions,input_data=input_data,max_output_tokens=1800)
             candidates = response.get("data",{}).get("classifications",[])
             by_id = {int(item["document_id"]):item for item in candidates
                      if isinstance(item,dict) and str(item.get("document_id","")).isdigit()}
@@ -899,19 +902,33 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24)
                          json.dumps(context),attempt,now_iso(),next_attempt,int(row["id"])))
                     processed += 1
                     classified += bool(topics)
-        except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError):
+        except (AIProviderNotConfigured, AIProviderError, ValueError, KeyError, TypeError) as exc:
             failures += len(batch)
+            # AIProviderError is already sanitised by ai_provider.py: it contains only
+            # provider names and exception classes, never credentials or request content.
+            safe_detail = str(exc)[:220] if isinstance(exc, (AIProviderError, AIProviderNotConfigured)) else ""
+            safe_error = type(exc).__name__ + (": " + safe_detail if safe_detail else "")
+            failure_examples.extend({
+                "document_id": int(row["id"]),
+                "source_id": str(row["source_id"]),
+                "error": safe_error,
+            } for row in batch[:3])
             with db.connect(database_path) as connection:
                 for row in batch:
                     attempt = int(row["classification_attempts"] or 0) + 1
-                    retry_hours = min(24 * 30, 2 ** min(attempt, 10))
-                    next_attempt = (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
+                    # Provider outages/quota errors are transient; do not push these
+                    # documents into the multi-day low-confidence retry schedule.
+                    retry_minutes = min(360, 15 * (2 ** min(attempt - 1, 5)))
+                    next_attempt = (datetime.now(timezone.utc) + timedelta(minutes=retry_minutes)).isoformat()
                     connection.execute("""UPDATE source_ingestion_documents
                         SET classification_attempts=?,classification_last_attempt_at=?,
-                            classification_next_attempt_at=?,last_error='Automatic classification provider unavailable'
-                        WHERE id=?""", (attempt,now_iso(),next_attempt,int(row["id"])))
+                            classification_next_attempt_at=?,last_error=?
+                        WHERE id=?""",
+                        (attempt, now_iso(), next_attempt, safe_error[:300], int(row["id"])))
     return {"status":"completed_with_warnings" if failures else "completed",
             "documents_processed":processed,"documents_classified":classified,
             "provider_failures":failures,
+            "failure_examples":failure_examples[:8],
+            "batch_size":batch_size,
             "low_confidence_queued":max(0,processed-classified),
-            "retry_policy":"exponential_backoff_capped_at_30_days"}
+            "retry_policy":"provider_failures_15m_to_6h; low_confidence_exponential_up_to_30d"}
