@@ -163,7 +163,7 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                             reason="ai_low_confidence_or_no_topic"
                         )
                         processed += 1
-                        classified += bool(fallback_mapped)
+                        fallback_classified += bool(fallback_mapped)
                         continue
                     validate_topic_ids(topic_ids)
                     subject = subject_for_topic(topic_ids[0]) if topic_ids else "Needs classification"
