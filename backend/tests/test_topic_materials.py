@@ -137,6 +137,11 @@ def test_stale_topic_notes_are_removed_before_regeneration_attempt(tmp_path, mon
          "source_label":"Publisher B","source_url":"https://b.gov.in/syllabus",
          "text_content":"Syllabus evidence about this topic. " * 25},
     ]
+    monkeypatch.setattr(materials,"list_base_materials",lambda **kwargs:{"items":[{
+        "topic_id":"polity-constitution","exam_ids":["upsc_cse"],"title":"Constitution",
+        "domain":"Polity","learning_objectives":["Constitutional rights"],
+        "study_sequence":[],"checklist":[],"practice_plan":{}
+    }]})
     monkeypatch.setattr(materials,"retrieve_knowledge",lambda *args,**kwargs:evidence)
     async def fail_generation(**kwargs):
         raise materials.AIProviderNotConfigured("No provider configured")
