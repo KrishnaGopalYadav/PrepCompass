@@ -27,6 +27,7 @@ from app.diagnostics_engine import (
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog, syllabus_coverage_report
 from app.syllabus_intelligence import syllabus_content_coverage_report
+from app.syllabus_source_monitor import ensure_syllabus_monitor_schema, list_syllabus_source_events
 from app.syllabus_expansion import seed_syllabus_expansions
 from app.syllabus_resources import ensure_syllabus_resource_schema, list_node_resources
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
@@ -180,6 +181,7 @@ def initialise_database():
 initialise_database()
 ensure_planning_schema(DATABASE_PATH)
 ensure_syllabus_schema(DATABASE_PATH)
+ensure_syllabus_monitor_schema(DATABASE_PATH)
 seed_syllabus_catalog(DATABASE_PATH)
 seed_syllabus_expansions(DATABASE_PATH)
 auto_map_syllabus_nodes(DATABASE_PATH)
@@ -594,6 +596,13 @@ def syllabus_content_coverage(target_year: int = 2028, exam_id: Optional[str] = 
     if not 1 <= limit <= 2000:
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 2000")
     return syllabus_content_coverage_report(DATABASE_PATH, target_year, exam_id, limit)
+
+
+@app.get("/api/syllabus/source-updates")
+def syllabus_source_updates(limit: int = 100, user=Depends(current_user)):
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
+    return {"items": list_syllabus_source_events(DATABASE_PATH, limit)}
 
 
 @app.get("/api/syllabus/catalog")
