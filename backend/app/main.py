@@ -26,6 +26,7 @@ from app.diagnostics_engine import (
     save_diagnostic,
 )
 from app.syllabus_catalog import ensure_syllabus_schema, seed_syllabus_catalog, syllabus_coverage_report
+from app.syllabus_intelligence import syllabus_content_coverage_report
 from app.syllabus_expansion import seed_syllabus_expansions
 from app.syllabus_resources import ensure_syllabus_resource_schema, list_node_resources
 from app.resource_catalog import (ensure_resource_schema, list_sources, list_pyq_collections, record_discovered_pdf_links, list_discovered_pdf_links)
@@ -580,6 +581,19 @@ def syllabus_coverage(target_year: int = 2028, user=Depends(current_user)):
     if target_year < 2026 or target_year > 2035:
         raise HTTPException(status_code=422, detail="Target year must be between 2026 and 2035")
     return syllabus_coverage_report(DATABASE_PATH, target_year)
+
+
+@app.get("/api/syllabus/content-coverage")
+def syllabus_content_coverage(target_year: int = 2028, exam_id: Optional[str] = None,
+                              limit: int = 500, user=Depends(current_user)):
+    """Audit syllabus nodes against acquired sources, indexed evidence, notes and PYQs."""
+    if target_year < 2026 or target_year > 2035:
+        raise HTTPException(status_code=422, detail="Target year must be between 2026 and 2035")
+    if exam_id and exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Unsupported exam_id")
+    if not 1 <= limit <= 2000:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 2000")
+    return syllabus_content_coverage_report(DATABASE_PATH, target_year, exam_id, limit)
 
 
 @app.get("/api/syllabus/catalog")
