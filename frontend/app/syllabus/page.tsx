@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { AlertTriangle, ArrowLeft, BookOpen, ExternalLink, FileCheck2, Filter, Info, Loader2, Save, ShieldCheck } from "lucide-react";
-import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getSyllabusCoverage, getSyllabusContentCoverage, getSyllabusSourceUpdates, getExamReferenceCatalog,
-  ExamPaperCoverageReport, SyllabusCoverageResponse, SyllabusContentCoverageResponse, SyllabusSourceUpdate,
+import { getCurrentUser, getOptionalSubjects, getPlannerOverview, getSyllabusCatalog, getSyllabusCoverage, getSyllabusContentCoverage, getSyllabusSourceUpdates, getSyllabusChangeProposals, getExamReferenceCatalog,
+  ExamPaperCoverageReport, SyllabusCoverageResponse, SyllabusContentCoverageResponse, SyllabusSourceUpdate, SyllabusChangeProposal,
   OptionalSubjectResponse, SyllabusNode, User, saveOptionalSubjects } from "@/lib/api";
 
 const exams = [
@@ -26,6 +26,7 @@ export default function SyllabusPage() {
   const [syllabusCoverage, setSyllabusCoverage] = useState<SyllabusCoverageResponse | null>(null);
   const [contentCoverage, setContentCoverage] = useState<SyllabusContentCoverageResponse | null>(null);
   const [sourceUpdates, setSourceUpdates] = useState<SyllabusSourceUpdate[]>([]);
+  const [changeProposals, setChangeProposals] = useState<SyllabusChangeProposal[]>([]);
   const [coverageNotice, setCoverageNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -43,13 +44,14 @@ export default function SyllabusPage() {
   const load = useCallback(async () => {
     setCatalogLoading(true); setError(""); setSuccess("");
     try {
-      const [catalog, overview, references, coverage, evidenceCoverage, updateEvents] = await Promise.all([
+      const [catalog, overview, references, coverage, evidenceCoverage, updateEvents, proposals] = await Promise.all([
         getSyllabusCatalog({ exam_id: examId, stage: stage === "all" ? undefined : stage }),
         getPlannerOverview(),
         getExamReferenceCatalog(),
         getSyllabusCoverage(2028),
         getSyllabusContentCoverage(2028, examId, 2000),
         getSyllabusSourceUpdates(100),
+        getSyllabusChangeProposals(100),
       ]);
       setItems(catalog.items);
       setNotice(catalog.notice);
@@ -57,6 +59,7 @@ export default function SyllabusPage() {
       setSyllabusCoverage(coverage);
       setContentCoverage(evidenceCoverage);
       setSourceUpdates(updateEvents.items || []);
+      setChangeProposals(proposals.items || []);
       setCoverageNotice(references.notice || "");
       const target = overview.exam_targets.some(t => t.exam_id === examId);
       setIsTarget(target);
@@ -208,6 +211,15 @@ export default function SyllabusPage() {
               <td>{new Date(item.checked_at).toLocaleString()}</td>
             </tr>)}</tbody>
           </table></div>}
+        <details style={{ marginTop: 14 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Content-change proposals ({changeProposals.filter(item=>item.exam_id===examId).length})</summary>
+          <p className="pc-stat-note">Proposals are generated only from versioned, rights-cleared official PDF text. AI suggestions are not applied to the syllabus automatically.</p>
+          {changeProposals.filter(item=>item.exam_id===examId).slice(0,8).map(item=><div key={item.id} className="pc-list-row" style={{ padding: "10px 0" }}>
+            <div><b>{item.source_title}</b><div className="pc-stat-note">{item.summary || "Official source text changed; analysis pending."}</div>
+              {(item.proposal?.changes || []).slice(0,5).map((change,index)=><div key={index} className="pc-stat-note">{change.change_type}: {change.official_heading} · {change.matched_node_ids.length} mapped syllabus nodes</div>)}
+            </div><span className="pc-status-pill">{item.status.replaceAll("_"," ")} · {Math.round(item.confidence*100)}%</span>
+          </div>)}
+        </details>
       </section>
       {(() => {
         const coverage = paperCoverage.find(item => item.exam_id === examId);

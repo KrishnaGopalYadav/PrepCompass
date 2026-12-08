@@ -503,3 +503,11 @@ export const getGeneratedTopicMaterials = (examId?:string, limit=500) => {
 
 export const autoClassifyPyqQuestions = (documentId:number) =>
   request<any>(`/api/resources/questions/auto-classify?document_id=${documentId}`,{method:"POST"});
+
+export type SyllabusChangeProposal = {
+  id:number;source_id:string;exam_id:string;cycle_year:number;source_title:string;document_url:string;
+  verification_status:string;status:string;summary:string;confidence:number;detected_at:string;
+  proposal:{changes?:{change_type:string;official_heading:string;matched_node_ids:string[];rationale:string}[]};
+};
+export const getSyllabusChangeProposals = (limit=100) =>
+  request<{items:SyllabusChangeProposal[]}>(`/api/syllabus/change-proposals?limit=${limit}`);
