@@ -138,3 +138,33 @@ The authenticated endpoint `GET /api/syllabus/pyq-coverage` reconciles taxonomy-
 - This is evidence that the 2025 ACF/RFO recruitment cycle continued into the 2026 examination calendar; it is **not** evidence of a new 2026 ACF/RFO recruitment notification or a replacement syllabus.
 - Keep the 2025 ACF/RFO syllabus and optional-subject structure tied to the 2025 advertisement. The PCS A-1/E-1/2026 notice is a separate PCS-only baseline and must not be applied to ACF/RFO.
 - The detailed ACF/RFO 2025 advertisement copy remains mirrored; the official calendar confirms the cycle and exam scheduling, not the detailed syllabus text.
+
+
+## Automatic syllabus source monitoring and version history
+
+The catalogue now records immutable, content-hashed catalogue snapshots after the
+hierarchy and taxonomy crosswalks have been seeded. Re-running the seed is idempotent;
+a changed source record or hierarchy creates a new version rather than replacing the
+previous snapshot. These are catalogue snapshots, not a claim that the source PDF
+itself has been downloaded or fully transcribed.
+
+The background worker checks HTTP metadata for official-publisher syllabus documents
+on a daily cadence. ETag, Last-Modified, Content-Length and content type are retained
+as check events. A changed fingerprint is surfaced at `GET /api/syllabus/source-updates`
+and in the Syllabus page. Mirrored UPPSC documents are excluded from the official
+publisher monitor. Header changes are evidence of a possible revision, not proof of
+a syllabus change; the syllabus is never rewritten from headers alone.
+
+The editorial hierarchy now includes additional PCS 2025 Mains GS I–VI subdivisions
+and common 2025 PCS/ACF-RFO preliminary subdivisions. These are clearly labelled
+editorial study subdivisions. They are not presented as verbatim official subclauses.
+The 2026 PCS source and 2025 UPPSC source cycles remain distinct.
+
+## Remaining source-verification boundaries
+
+The repository still does not claim that every optional-subject paper for CSE, IFoS
+and ACF/RFO has been transcribed into every atomic subtopic. In particular, specialist
+optional syllabi must be imported from and checked against the applicable official
+notification before being treated as complete. UPPSC's mirrored 2025 copy still needs
+Commission-hosted confirmation. A 2028 syllabus is not assumed until the 2028 notice
+is published and verified.
