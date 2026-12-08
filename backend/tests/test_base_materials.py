@@ -108,7 +108,9 @@ def test_exam_assessment_blueprints_are_returned_with_cycle_safety():
         assert blueprint["exam_id"] == exam_id
         actual = {item["id"] for item in blueprint["test_blueprints"]}
         assert expected_ids <= actual
-        assert "active" in blueprint["pattern_policy"].lower() or "exact" in blueprint["pattern_policy"].lower()
+        policy = blueprint["pattern_policy"].lower()
+        assert any(term in policy for term in ("notification", "advertisement"))
+        assert any(term in policy for term in ("syllabus", "optional subjects", "paper structure"))
 
 
 def test_new_specialist_and_state_sources_are_attached_to_learning_domains():
