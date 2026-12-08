@@ -168,7 +168,8 @@ export const getSyllabusContentCoverage = (targetYear=2028,examId?:string,limit=
 export type SyllabusSourceUpdate = {
   id:number;source_id:string;exam_id:string;cycle_year:number;source_title:string;
   document_url:string;verification_status:string;checked_at:string;check_status:string;
-  http_status:number|null;change_detected:boolean;etag:string|null;last_modified:string|null;
+  http_status:number|null;change_detected:boolean;current_fingerprint:string|null;
+  etag:string|null;last_modified:string|null;
   content_length:string|null;error:string;
 };
 export const getSyllabusSourceUpdates = (limit=100) =>
