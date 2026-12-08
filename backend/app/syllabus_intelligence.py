@@ -110,7 +110,8 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
         indexed = [chunk for chunk in indexed if not chunk.get("exam_id") or chunk.get("exam_id") == node["exam_id"]]
         note_exists = bool(topic and (node["exam_id"], topic) in notes)
         pyq_count = pyqs_by_topic[(node["exam_id"], topic)] if topic else 0
-        eligible_docs = [doc for doc in docs if doc.get("rights_status") in {"licensed", "public_domain"}]
+        extracted_docs = [doc for doc in docs if doc.get("extraction_status") == "extracted_html"]
+        eligible_docs = [doc for doc in extracted_docs if doc.get("rights_status") in {"licensed", "public_domain"}]
         if not topic:
             state = "taxonomy_mapping_missing"
         elif note_exists:
@@ -126,12 +127,12 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
         else:
             state = "no_source_mapping"
         priority = (
+            10 if note_exists else
             100 if not topic else
             95 if not links else
             90 if not docs else
             85 if not eligible_docs else
-            75 if not indexed else
-            65 if not note_exists else 10
+            75 if not indexed else 65
         )
         if pyq_count:
             priority = min(100, priority + min(10, pyq_count))
@@ -140,7 +141,8 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
             "taxonomy_mapped": bool(topic),
             "mapped_sources": links,
             "mapped_source_count": len(links),
-            "acquired_source_documents": len(docs),
+            "discovered_source_documents": len(docs),
+            "extracted_source_documents": len(extracted_docs),
             "rights_eligible_documents": len(eligible_docs),
             "indexed_evidence_chunks": len(indexed),
             "generated_learning_material": note_exists,
@@ -163,7 +165,8 @@ def syllabus_content_coverage_report(database_path: str, target_year: int = 2028
             "learning_units": len(leaf_rows),
             "taxonomy_mapped_units": sum(bool(item["taxonomy_mapped"]) for item in leaf_rows),
             "units_with_source_mappings": sum(bool(item["mapped_source_count"]) for item in leaf_rows),
-            "units_with_acquired_documents": sum(bool(item["acquired_source_documents"]) for item in leaf_rows),
+            "units_with_discovered_documents": sum(bool(item["discovered_source_documents"]) for item in leaf_rows),
+            "units_with_extracted_documents": sum(bool(item["extracted_source_documents"]) for item in leaf_rows),
             "units_with_indexed_evidence": sum(bool(item["indexed_evidence_chunks"]) for item in leaf_rows),
             "units_with_generated_material": sum(bool(item["generated_learning_material"]) for item in leaf_rows),
             "units_with_mapped_pyqs": sum(bool(item["mapped_pyq_question_count"]) for item in leaf_rows),

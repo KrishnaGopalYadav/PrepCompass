@@ -50,7 +50,8 @@ def test_content_coverage_distinguishes_links_references_index_and_notes(tmp_pat
     report = syllabus_content_coverage_report(path, 2028, "upsc_cse")
     item = next(x for x in report["items"] if x["node_id"] == "cse-pre-polity-constitution")
     assert item["coverage_status"] == "publisher_reference_only"
-    assert item["acquired_source_documents"] == 1
+    assert item["discovered_source_documents"] == 1
+    assert item["extracted_source_documents"] == 1
     assert item["rights_eligible_documents"] == 0
     assert item["mapped_source_count"] > 0
     assert report["semantics"]["link_is_not_content"] is True
