@@ -13,6 +13,9 @@ import os
 from datetime import date
 from pathlib import Path
 from typing import Any
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db
 from app.archive_backfill import archive_coverage_report
