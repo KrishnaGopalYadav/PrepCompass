@@ -202,7 +202,7 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                         reason=type(exc).__name__
                     )
                     processed += 1
-                    classified += bool(fallback_mapped)
+                    fallback_classified += bool(fallback_mapped)
     return {
         "document_id": document_id, "processed": processed,
         "ai_classified": ai_classified, "fallback_classified": fallback_classified,
