@@ -9,7 +9,7 @@ sync_playwright = playwright_api.sync_playwright
 expect = playwright_api.expect
 
 
-BASE_URL = os.getenv("PREPCOMPASS_BASE_URL", "http://127.0.0.1:3011").rstrip("/")
+BASE_URL = os.getenv("PREPCOMPASS_BASE_URL", "http://localhost:3011").rstrip("/")
 
 
 @pytest.fixture
