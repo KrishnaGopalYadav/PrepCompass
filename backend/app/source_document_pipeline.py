@@ -257,9 +257,6 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
     processed = downloaded = pages_saved = failures = skipped = 0
     errors = []
     for doc in docs:
-        if doc.get("document_hash") and doc.get("extraction_status") == "extracted_pdf":
-            skipped += 1
-            continue
         processed += 1
         try:
             host = (urlparse(doc["landing_url"] or "").hostname or "").lower()

@@ -694,7 +694,7 @@ def main():
         if now >= next_source_pdf_acquisition:
             pdf_result = run_authorised_pdf_acquisition(DATABASE)
             print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
-            if pdf_result.get("pdfs_downloaded", 0):
+            if pdf_result.get("pdfs_downloaded", 0) or pdf_result.get("rights_policy", {}).get("documents_rights_revoked", 0):
                 knowledge_result = run_knowledge_refresh(DATABASE)
                 print(f"Grounded RAG refresh after official PDF extraction: {knowledge_result}", flush=True)
             next_source_pdf_acquisition = time.monotonic() + SOURCE_PDF_ACQUISITION_INTERVAL
