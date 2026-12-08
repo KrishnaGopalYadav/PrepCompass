@@ -301,3 +301,39 @@ def test_source_reacquisition_clears_obsolete_classification_retry(tmp_path):
     assert row[0] in {"auto_classified","metadata_only"}
     if row[0] == "auto_classified":
         assert row[1] is None
+
+
+
+def test_sitemap_discovered_extensionless_pages_are_fetched_and_classified(tmp_path):
+    import json
+    from app import db
+
+    path = str(tmp_path / "sitemap-discovery.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    landing = """<html><body><h1>Official publications portal</h1>
+    <p>Official publisher portal for public reports, forest policy, conservation,
+    governance, research, annual publications and public data.</p></body></html>"""
+    publication = """<html><body><h1>Forest report 2026</h1>
+    <p>This report provides forest conservation, biodiversity monitoring, forest
+    management, ecological restoration, protected area planning, wildlife habitat
+    management, climate resilience and forest governance evidence for public policy.</p>
+    <p>It describes national forest inventory, community participation and ecosystem
+    restoration programmes with monitoring methods and implementation priorities.</p></body></html>"""
+    target = "https://fsi.nic.in/archive/2026/document?id=forest-report"
+
+    def fetch(url):
+        return (publication if url == target else landing, 200)
+
+    result = run_source_acquisition(
+        path, fetcher=fetch, source_ids=["fsi-isfr"],
+        sitemap_discoverer=lambda landing_url, host, limit: [target],
+    )
+    assert result["sources_succeeded"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT document_url,excerpt_text,extraction_status,document_kind
+            FROM source_ingestion_documents WHERE document_url=?""", (target,)).fetchone()
+    assert row is not None
+    assert "biodiversity monitoring" in row[1].lower()
+    assert row[2] == "extracted_html"
+    assert row[3] == "linked_publication"

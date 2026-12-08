@@ -437,7 +437,7 @@ def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
 
 
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
-                           batch_size: int = 30) -> dict:
+                           batch_size: int = 30, sitemap_discoverer=None) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     from app.source_document_pipeline import ensure_source_pdf_schema
@@ -490,13 +490,17 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                 clean_links.append({"label": label, "url": target})
             # Augment page links with the publisher's declared sitemap, but keep
             # all candidates on the registered host and within a strict per-source cap.
-            if not fetcher:
-                for sitemap_target in _publisher_sitemap_urls(source["landing_url"], host, limit=80):
+            # Sitemap entries are first-class crawl candidates, not merely extra
+            # anchors. Keep their origin marker so extensionless and opaque CMS URLs
+            # are still fetched (subject to the same-host, robots and page-count limits).
+            if sitemap_discoverer is not None or not fetcher:
+                discover_sitemap = sitemap_discoverer or _publisher_sitemap_urls
+                for sitemap_target in discover_sitemap(source["landing_url"], host, limit=80):
                     if sitemap_target == source["landing_url"] or any(item["url"] == sitemap_target for item in clean_links):
                         continue
                     path_label = urlparse(sitemap_target).path.rsplit("/", 1)[-1]
                     label = re.sub(r"[-_]+", " ", path_label.rsplit(".", 1)[0]).strip() or "Official publication"
-                    clean_links.append({"label": label[:300], "url": sitemap_target})
+                    clean_links.append({"label": label[:300], "url": sitemap_target, "sitemap_discovered": True})
                     if len(clean_links) >= MAX_LINKS_PER_SOURCE:
                         break
             clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
@@ -508,7 +512,10 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                 extracted_html = 0
                 for link in clean_links:
                     label = link["label"]
-                    if not re.search(r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data|guideline|manual|strategy|plan|policy|scheme|programme|program|budget|statistics|research", label, re.I):
+                    if not link.get("sitemap_discovered") and not re.search(
+                        r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data|guideline|manual|strategy|plan|policy|scheme|programme|program|budget|statistics|research",
+                        label, re.I
+                    ):
                         continue
                     target = link["url"]
                     target_parsed = urlparse(target)
