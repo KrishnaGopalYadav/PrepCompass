@@ -158,6 +158,7 @@ def test_www_and_apex_publisher_hosts_are_accepted_as_same_publisher(tmp_path, m
     import app.source_document_pipeline as pipeline
     path = setup(tmp_path / "source-pdf-www-host.db")
     with db.connect(path) as connection:
+        connection.execute("UPDATE resource_sources SET landing_url='https://indiacode.nic.in/' WHERE source_id='indiacode'")
         connection.execute("""UPDATE source_ingestion_documents SET
             document_url='https://www.indiacode.nic.in/open/forest-law.pdf'
             WHERE source_id='indiacode'""")
