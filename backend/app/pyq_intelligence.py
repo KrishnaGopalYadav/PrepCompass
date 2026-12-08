@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlparse
 
+from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
+
 
 EXAM_IDS = {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}
 
@@ -106,4 +108,112 @@ def infer_paper_metadata(source_id: str, document_url: str, link_text: str = "")
         "confidence": 0.9 if link_text and year and paper_code else 0.78,
         "classification_status": "auto_classified_pending_review",
         "rights_status": "permission_pending",
+    }
+
+
+
+async def infer_paper_metadata_with_ai(source_id: str, document_url: str,
+                                       link_text: str = "") -> dict | None:
+    """Use configured free/local AI to interpret ambiguous official paper labels.
+
+    Every output dimension is checked against explicit link/URL evidence before it
+    can become a candidate mapping. AI is never allowed to invent a year, exam,
+    stage or paper code from model knowledge.
+    """
+    evidence = _normalise(" ".join((link_text, urlparse(document_url).path, document_url)))
+    if source_id.startswith("uppsc"):
+        allowed_exams = ["uppsc_pcs", "uppsc_acf_rfo"]
+    elif source_id.startswith("upsc"):
+        allowed_exams = ["upsc_cse", "upsc_ifos"]
+    else:
+        return None
+
+    year_match = re.search(r"\\b(20(?:0\\d|1\\d|2\\d|3\\d))\\b", evidence)
+    if not year_match:
+        year_match = re.search(r"\\bcsp\\s*[-_/ ]\\s*(\\d{2})\\b", evidence)
+    explicit_year = (int(year_match.group(1)) if year_match and len(year_match.group(1)) == 4
+                     else 2000 + int(year_match.group(1)) if year_match else None)
+    if explicit_year is None:
+        return None
+
+    stage_evidence = {
+        "preliminary": bool(re.search(r"\\b(preliminary|prelims|prelim|csp)\\b", evidence)),
+        "mains": bool(re.search(r"\\b(mains|main examination|main exam|written examination)\\b", evidence)),
+        "interview": bool(re.search(r"\\b(interview|personality test)\\b", evidence)),
+    }
+    exam_evidence = {
+        "upsc_cse": bool(re.search(r"\\b(cse|civil services|csp)\\b", evidence)),
+        "upsc_ifos": bool(re.search(r"\\b(ifos|indian forest service|forest service)\\b", evidence)),
+        "uppsc_pcs": bool(re.search(r"\\b(pcs|combined state|upper subordinate)\\b", evidence)),
+        "uppsc_acf_rfo": bool(re.search(r"\\b(acf|rfo|assistant conservator|range forest officer)\\b", evidence)),
+    }
+    allowed_exams = [exam for exam in allowed_exams if exam_evidence.get(exam)]
+    allowed_stages = [stage for stage, present in stage_evidence.items() if present]
+    if not allowed_exams or not allowed_stages:
+        return None
+
+    response = await generate_json(
+        instructions=(
+            "Interpret the official exam-paper link label using only the supplied evidence. "
+            "Return exam_id, cycle_year, stage, paper_code, title, language, confidence. "
+            "Choose only among allowed_exam_ids and allowed_stages. Do not infer missing facts. "
+            "The year, exam name, stage and paper identifier must be explicit in the evidence. "
+            "If paper identity is ambiguous, return null for paper_code. Return JSON only."
+        ),
+        input_data={
+            "source_id": source_id, "document_url": document_url,
+            "visible_link_text": link_text[:500], "normalized_evidence": evidence[:1200],
+            "allowed_exam_ids": allowed_exams, "allowed_stages": allowed_stages,
+            "explicit_cycle_year": explicit_year,
+        },
+        max_output_tokens=1200,
+    )
+    data = response.get("data", {})
+    exam_id = data.get("exam_id")
+    stage = data.get("stage")
+    paper_code = str(data.get("paper_code") or "").strip().upper()
+    if (exam_id not in allowed_exams or stage not in allowed_stages
+            or data.get("cycle_year") != explicit_year or not paper_code):
+        return None
+
+    paper_evidence = False
+    if paper_code == "CSAT":
+        paper_evidence = bool(re.search(r"\\b(csat|civil services aptitude test)\\b", evidence))
+    elif paper_code.startswith("GS-"):
+        paper_no = paper_code[3:]
+        paper_evidence = paper_no in {"I", "II", "III", "IV", "V", "VI"} and bool(
+            re.search(rf"\\b(general studies|gs)\\s*(paper\\s*)?{paper_no.lower()}\\b", evidence)
+        )
+    elif paper_code in {"ESSAY", "GENERAL-ENGLISH", "GENERAL-KNOWLEDGE"}:
+        token = {"ESSAY":"essay","GENERAL-ENGLISH":"general english",
+                 "GENERAL-KNOWLEDGE":"general knowledge"}[paper_code]
+        paper_evidence = token in evidence
+    else:
+        optional_match = re.fullmatch(r"([A-Z-]+)-(I|II)", paper_code)
+        if optional_match:
+            subject = optional_match.group(1).lower().replace("-", " ")
+            roman = optional_match.group(2).lower()
+            paper_evidence = subject in evidence and bool(
+                re.search(rf"\\bpaper\\s*{roman}\\b", evidence)
+            )
+    if not paper_evidence:
+        return None
+
+    try:
+        confidence = max(0.0, min(0.92, float(data.get("confidence", 0) or 0)))
+    except (TypeError, ValueError):
+        return None
+    if confidence < 0.85:
+        return None
+    title = re.sub(r"\\s+", " ", str(data.get("title") or link_text)).strip()[:240]
+    if len(title) < 5:
+        return None
+    language = str(data.get("language") or "en").lower()
+    if language not in {"en", "hi"}:
+        language = "en"
+    return {
+        "exam_ids": [exam_id], "cycle_year": explicit_year, "stage": stage,
+        "paper_code": paper_code, "title": title, "language": language,
+        "confidence": confidence, "classification_status": "auto_classified_pending_review",
+        "rights_status": "permission_pending", "inference_method": "free_local_ai_evidence_validated",
     }

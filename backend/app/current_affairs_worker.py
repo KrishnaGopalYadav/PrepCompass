@@ -26,7 +26,7 @@ from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index
 from app.resource_catalog import (ensure_resource_schema, list_sources as list_resource_sources,
                                   record_discovered_pdf_links)
 from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
-from app.pyq_intelligence import infer_paper_metadata
+from app.pyq_intelligence import infer_paper_metadata, infer_paper_metadata_with_ai
 from app.source_acquisition import (ensure_source_acquisition_schema, run_source_acquisition,
                                     classify_source_documents_with_ai)
 from app.source_document_pipeline import ensure_source_pdf_schema, run_authorised_pdf_acquisition
@@ -230,6 +230,7 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
     discover = discoverer or discover_pdf_link_details
     save_links = record_links_fn or record_discovered_pdf_links
     infer = inferer or infer_paper_metadata
+    infer_ai = ai_inferer or infer_paper_metadata_with_ai
     save_job = record_fn or record_job
     discovered = inserted = checked = failed = 0
     errors = []
@@ -248,6 +249,13 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
                 inserted += sum(1 for row in rows if row.get("review_status") == "pending_mapping" and row.get("discovery_count") == 1)
                 for candidate in details:
                     metadata = infer(source_id, candidate["url"], candidate.get("label", ""))
+                    if not metadata or float(metadata.get("confidence", 0) or 0) < 0.78:
+                        try:
+                            metadata = asyncio.run(infer_ai(
+                                source_id, candidate["url"], candidate.get("label", "")
+                            ))
+                        except Exception:
+                            metadata = metadata if metadata and float(metadata.get("confidence", 0) or 0) >= 0.78 else None
                     if not metadata:
                         continue
                     try:

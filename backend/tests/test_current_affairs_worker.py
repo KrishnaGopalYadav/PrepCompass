@@ -321,3 +321,37 @@ def test_pdf_pipeline_refreshes_rag_when_reuse_rights_are_revoked():
     assert calls == ["refresh"]
     assert result["pdf_classification"] is None
     assert result["knowledge_refresh"]["status"] == "completed"
+
+
+
+def test_pyq_discovery_uses_validated_free_ai_for_ambiguous_official_labels(tmp_path, monkeypatch):
+    import app.current_affairs_worker as worker
+    from app import db
+    from app.resource_catalog import ensure_resource_schema
+    path = str(tmp_path / "pyq-ai-inference.db")
+    ensure_resource_schema(path)
+    monkeypatch.setattr(worker, "list_resource_sources", lambda _path: [{
+        "source_id": "upsc-pyq-current", "enabled": 1,
+        "landing_url": "https://www.upsc.gov.in/exam-documents/question-papers/",
+    }])
+    result = worker.run_pyq_source_discovery(
+        path,
+        fetcher=lambda *_args: "<html>official listing</html>",
+        discoverer=lambda *_args: [{
+            "url": "https://www.upsc.gov.in/files/2026-csp-preliminary-general-studies-paper-i.pdf",
+            "label": "CSP 2026 Preliminary General Studies Paper I",
+        }],
+        inferer=lambda *_args: None,
+        ai_inferer=lambda *_args: {
+            "exam_ids": ["upsc_cse"], "cycle_year": 2026, "stage": "preliminary",
+            "paper_code": "GS-I", "title": "CSP 2026 Preliminary General Studies Paper I",
+            "language": "en", "confidence": 0.91,
+        },
+        record_fn=lambda *_args: None,
+    )
+    assert result["pdf_links_discovered"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT metadata_status,inferred_exam_ids_json,inference_confidence FROM discovered_pdf_links").fetchone()
+    assert row[0] == "suggested"
+    assert row[1] == '["upsc_cse"]'
+    assert row[2] == 0.91
