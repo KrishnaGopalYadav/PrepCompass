@@ -5,7 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.current_affairs_worker import (archive_window, run_archive_poll, run_relevance_refresh,
-                                        run_pending_pyq_classification, run_auto_map_pyq_candidates)
+                                        run_pending_pyq_classification, run_auto_map_pyq_candidates,
+                                        run_pyq_classification_cycle)
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -254,3 +255,29 @@ def test_high_confidence_official_paper_metadata_maps_for_all_users(tmp_path):
     assert document == ("link_only", None)
     assert mappings == (1, "auto_classified", "link_only")
     assert candidate_status == "auto_classified"
+
+
+
+def test_pyq_classification_refreshes_rag_only_when_questions_were_classified():
+    calls = []
+    classified = {"questions_classified": 4, "status": "completed"}
+    refreshed = {"status": "completed", "users_refreshed": 2, "indexed_chunks": 120}
+    result = run_pyq_classification_cycle(
+        "db.sqlite",
+        classification_fn=lambda path: (calls.append(("classify", path)) or classified),
+        refresh_fn=lambda path: (calls.append(("refresh", path)) or refreshed),
+    )
+    assert result == {"classification": classified, "knowledge_refresh": refreshed}
+    assert calls == [("classify", "db.sqlite"), ("refresh", "db.sqlite")]
+
+
+def test_pyq_classification_does_not_rebuild_rag_when_no_question_mapping_changed():
+    calls = []
+    classified = {"questions_classified": 0, "status": "completed"}
+    result = run_pyq_classification_cycle(
+        "db.sqlite",
+        classification_fn=lambda path: classified,
+        refresh_fn=lambda path: calls.append(("refresh", path)),
+    )
+    assert result == {"classification": classified, "knowledge_refresh": None}
+    assert calls == []

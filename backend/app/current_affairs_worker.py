@@ -378,6 +378,19 @@ def run_pending_pyq_classification(database_path: str = DATABASE,
             "errors": errors[:30]}
 
 
+
+def run_pyq_classification_cycle(database_path: str = DATABASE,
+                                 classification_fn: Callable | None = None,
+                                 refresh_fn: Callable | None = None) -> dict:
+    """Classify pending PYQs and immediately refresh every user's RAG index when mappings change."""
+    classify = classification_fn or run_pending_pyq_classification
+    refresh = refresh_fn or run_knowledge_refresh
+    result = classify(database_path)
+    refreshed = None
+    if int(result.get("questions_classified", 0)) > 0:
+        refreshed = refresh(database_path)
+    return {"classification": result, "knowledge_refresh": refreshed}
+
 def run_auto_map_pyq_candidates(database_path: str = DATABASE,
                               confidence_threshold: float = 0.90) -> dict:
     """Create shared link-only PYQ records from high-confidence official link evidence."""
@@ -616,8 +629,11 @@ def main():
     print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
     print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
-    classification_result = run_pending_pyq_classification(DATABASE)
+    classification_cycle = run_pyq_classification_cycle(DATABASE)
+    classification_result = classification_cycle["classification"]
     print(f"Automatic PYQ classification: {classification_result}", flush=True)
+    if classification_cycle["knowledge_refresh"] is not None:
+        print(f"Grounded RAG refresh after PYQ classification: {classification_cycle['knowledge_refresh']}", flush=True)
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
     next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
     next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
@@ -679,8 +695,11 @@ def main():
                 print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
             next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
         if now >= next_auto_classification:
-            classification_result = run_pending_pyq_classification(DATABASE)
+            classification_cycle = run_pyq_classification_cycle(DATABASE)
+            classification_result = classification_cycle["classification"]
             print(f"Automatic PYQ classification: {classification_result}", flush=True)
+            if classification_cycle["knowledge_refresh"] is not None:
+                print(f"Grounded RAG refresh after PYQ classification: {classification_cycle['knowledge_refresh']}", flush=True)
             next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
         if now >= next_topic_material_generation:
             topic_material_result = run_topic_material_generation(DATABASE)
