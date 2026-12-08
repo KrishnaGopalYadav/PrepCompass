@@ -17,6 +17,7 @@ import socket
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse, urldefrag
 
