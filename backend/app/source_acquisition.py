@@ -286,7 +286,9 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
             with db.connect(database_path) as connection:
                 _record_page(connection, source, source["landing_url"], page_title,
-                             excerpt, clean_links, status_code)
+                             excerpt, clean_links, status_code,
+                             extraction_status="extracted_html", content_type="text/html",
+                             document_kind="publisher_landing_page")
                 extracted_html = 0
                 for link in clean_links:
                     label = link["label"]

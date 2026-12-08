@@ -101,21 +101,22 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
             """INSERT INTO source_ingestion_documents(
                 source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
                 exam_ids_json,topic_ids_json,classification_confidence,classification_status,
-                rights_status,content_hash,fetched_at,http_status)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                rights_status,content_hash,fetched_at,http_status,extraction_status,content_type,document_kind)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             ("indiacode", "https://www.indiacode.nic.in/constitution",
              "Constitution of India", "India Code", "Constitution of India",
              "The Constitution of India guarantees equality before law, fundamental rights, "
              "constitutional remedies and parliamentary government.", "[]",
              '["upsc_cse"]', '["gs.polity_governance.constitution"]', 0.92,
              "auto_classified", "link_only", "source-hash",
-             "2026-12-04T00:00:00+00:00", 200),
+             "2026-12-04T00:00:00+00:00", 200, "extracted_html", "text/html", "publisher_page"),
         )
     first = rebuild_knowledge_index(path, 1)
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
     assert second["source_counts"]["official_source_materials"] > 0
+    assert second["source_counts"]["official_source_references"] == 0
     assert second["source_counts"]["pyq_paper_catalog"] > 0
     assert second["source_counts"]["syllabus"] == 1
     assert second["source_counts"]["study_resources"] == 1
@@ -233,3 +234,34 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     assert rejected.json()["answer_mode"] == "source_extracts"
     assert rejected.json()["answer"] != "Unsupported answer"
     assert all(item["chunk_id"] != 999999 for item in rejected.json()["citations"])
+
+
+def test_link_only_pdf_reference_is_searchable_but_not_treated_as_study_evidence(tmp_path):
+    import sqlite3
+    from app.resource_catalog import ensure_resource_schema
+    from app.source_acquisition import ensure_source_acquisition_schema
+    from app.knowledge_rag import ensure_knowledge_schema, rebuild_knowledge_index, retrieve_knowledge
+
+    path = str(tmp_path / "reference-only-rag.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO users(id) VALUES(1)")
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            extraction_status,content_type,document_kind)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("fsi-isfr","https://fsi.nic.in/forest-report.pdf","India State of Forest Report PDF",
+             "Forest Survey of India","Annual report PDF", '["upsc_ifos"]', '["ifos.forestry"]',
+             0.0,"metadata_only","link_only","pdf-ref-hash","2026-12-08",
+             "metadata_only","application/pdf","pdf_reference"))
+    ensure_knowledge_schema(path)
+    indexed = rebuild_knowledge_index(path,1)
+    assert indexed["source_counts"]["official_source_references"] == 1
+    assert indexed["source_counts"]["official_source_materials"] == 0
+    results = retrieve_knowledge(path,1,"India State of Forest Report PDF",exam_id="upsc_ifos")
+    reference = next(item for item in results if item["source_type"]=="official_source_reference")
+    assert "No document text has been extracted" in reference["text_content"]
+    assert reference["url"] == "https://fsi.nic.in/forest-report.pdf"
