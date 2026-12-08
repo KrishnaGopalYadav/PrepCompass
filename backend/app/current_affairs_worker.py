@@ -29,6 +29,7 @@ from app.pyq_acquisition import SOURCE_HOSTS, discover_pdf_link_details
 from app.pyq_intelligence import infer_paper_metadata
 from app.source_acquisition import (ensure_source_acquisition_schema, run_source_acquisition,
                                     classify_source_documents_with_ai)
+from app.source_document_pipeline import ensure_source_pdf_schema, run_authorised_pdf_acquisition
 from app.syllabus_source_monitor import ensure_syllabus_monitor_schema, run_syllabus_source_checks
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.topic_materials import ensure_topic_material_schema, generate_topic_materials
@@ -66,6 +67,7 @@ SOURCE_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_ACQUISITION_SECOND
 AUTO_CLASSIFICATION_INTERVAL = max(900, int(os.getenv("PYQ_AUTO_CLASSIFICATION_SECONDS", "3600")))
 TOPIC_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("TOPIC_MATERIAL_GENERATION_SECONDS", "21600")))
 SYLLABUS_SOURCE_CHECK_INTERVAL = max(3600, int(os.getenv("SYLLABUS_SOURCE_CHECK_SECONDS", "86400")))
+SOURCE_PDF_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_PDF_ACQUISITION_SECONDS", "21600")))
 NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
 NOTIFICATION_INTELLIGENCE_INTERVAL = max(900, int(os.getenv("NOTIFICATION_INTELLIGENCE_SECONDS", "900")) )
 try:
@@ -608,6 +610,7 @@ def main():
     ensure_stage2_schema(DATABASE)
     ensure_document_pipeline_schema(DATABASE)
     ensure_source_acquisition_schema(DATABASE)
+    ensure_source_pdf_schema(DATABASE)
     ensure_syllabus_monitor_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     ensure_topic_material_schema(DATABASE)
@@ -630,6 +633,8 @@ def main():
     print(f"Official study-source acquisition: {source_result}", flush=True)
     source_ai_result = run_source_ai_classification(DATABASE)
     print(f"Automatic AI source classification: {source_ai_result}", flush=True)
+    pdf_result = run_authorised_pdf_acquisition(DATABASE)
+    print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
     knowledge_result = run_knowledge_refresh(DATABASE)
     print(f"Grounded RAG index after source acquisition: {knowledge_result}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
@@ -641,6 +646,7 @@ def main():
         print(f"Grounded RAG refresh after PYQ classification: {classification_cycle['knowledge_refresh']}", flush=True)
     next_exam_monitor = time.monotonic() + EXAM_MONITOR_INTERVAL
     next_syllabus_source_check = time.monotonic() + SYLLABUS_SOURCE_CHECK_INTERVAL
+    next_source_pdf_acquisition = time.monotonic() + SOURCE_PDF_ACQUISITION_INTERVAL
     next_knowledge_refresh = time.monotonic() + KNOWLEDGE_REFRESH_INTERVAL
     next_pyq_discovery = time.monotonic() + PYQ_DISCOVERY_INTERVAL
     next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
@@ -685,6 +691,13 @@ def main():
             syllabus_source_result = run_syllabus_source_checks(DATABASE)
             print(f"Official syllabus-source change monitor: {syllabus_source_result}", flush=True)
             next_syllabus_source_check = time.monotonic() + SYLLABUS_SOURCE_CHECK_INTERVAL
+        if now >= next_source_pdf_acquisition:
+            pdf_result = run_authorised_pdf_acquisition(DATABASE)
+            print(f"Rights-cleared official PDF acquisition and extraction: {pdf_result}", flush=True)
+            if pdf_result.get("pdfs_downloaded", 0):
+                knowledge_result = run_knowledge_refresh(DATABASE)
+                print(f"Grounded RAG refresh after official PDF extraction: {knowledge_result}", flush=True)
+            next_source_pdf_acquisition = time.monotonic() + SOURCE_PDF_ACQUISITION_INTERVAL
         if now >= next_knowledge_refresh:
             knowledge_result = run_knowledge_refresh(DATABASE)
             print(f"Grounded RAG index refresh: {knowledge_result}", flush=True)
