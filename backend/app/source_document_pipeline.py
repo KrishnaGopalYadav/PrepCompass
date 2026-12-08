@@ -157,6 +157,17 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
                             paths_to_remove.append(version[0])
                     connection.execute("DELETE FROM source_document_file_versions WHERE document_id=?", (doc["id"],))
                     connection.execute("DELETE FROM source_document_pages WHERE document_id=?", (doc["id"],))
+                    # If this PDF was also a versioned official syllabus source, purge
+                    # its extracted text and AI deltas when reuse rights are revoked.
+                    try:
+                        syllabus_sources = connection.execute(
+                            "SELECT source_id FROM syllabus_sources WHERE document_url=?", (doc["document_url"],)
+                        ).fetchall()
+                        for syllabus_source in syllabus_sources:
+                            connection.execute("DELETE FROM syllabus_change_proposals WHERE source_id=?", (syllabus_source[0],))
+                            connection.execute("DELETE FROM syllabus_document_content_versions WHERE source_id=?", (syllabus_source[0],))
+                    except Exception:
+                        pass
                 else:
                     connection.execute("UPDATE source_ingestion_document_versions SET excerpt_text='' WHERE document_id=?",
                                        (doc["id"],))
