@@ -223,7 +223,7 @@ def run_knowledge_refresh(database_path: str = DATABASE, rebuild_fn: Callable | 
 
 def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
                              discoverer=None, record_links_fn=None, inferer=None,
-                             record_fn: Callable | None = None) -> dict:
+                             record_fn: Callable | None = None, ai_inferer=None) -> dict:
     """Discover official PDF candidates only; never download or approve their rights."""
     started = datetime.now(timezone.utc).isoformat()
     fetch = fetcher or _fetch_official_landing_page
@@ -251,9 +251,8 @@ def run_pyq_source_discovery(database_path: str = DATABASE, fetcher=None,
                     metadata = infer(source_id, candidate["url"], candidate.get("label", ""))
                     if not metadata or float(metadata.get("confidence", 0) or 0) < 0.78:
                         try:
-                            metadata = asyncio.run(infer_ai(
-                                source_id, candidate["url"], candidate.get("label", "")
-                            ))
+                            ai_result = infer_ai(source_id, candidate["url"], candidate.get("label", ""))
+                            metadata = asyncio.run(ai_result) if hasattr(ai_result, "__await__") else ai_result
                         except Exception:
                             metadata = metadata if metadata and float(metadata.get("confidence", 0) or 0) >= 0.78 else None
                     if not metadata:
