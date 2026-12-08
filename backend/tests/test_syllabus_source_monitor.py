@@ -124,3 +124,36 @@ def test_syllabus_content_versions_require_rights_cleared_pdf_text(tmp_path):
             extraction_method,char_count) VALUES(?,1,'Publisher reference only','hash','text',24)""",(doc_id,))
     result = monitor.capture_syllabus_document_versions(path)
     assert result["content_versions_created"] == 0
+
+
+
+def test_low_confidence_syllabus_change_analysis_is_scheduled_for_retry(monkeypatch, tmp_path):
+    import asyncio
+    path = setup(tmp_path / "syllabus-analysis-retry.db")
+    with db.connect(path) as connection:
+        source_id = "upsc-cse-2026-notice"
+        connection.execute("""INSERT INTO syllabus_document_content_versions(
+            source_id,version_number,document_hash,content_hash,page_count,content_text,captured_at)
+            VALUES(?,1,'doc-old','text-old',1,'Old official syllabus text','2026-12-01')""",(source_id,))
+        previous_id = connection.execute("SELECT id FROM syllabus_document_content_versions WHERE source_id=?",(source_id,)).fetchone()[0]
+        connection.execute("""INSERT INTO syllabus_document_content_versions(
+            source_id,version_number,document_hash,content_hash,page_count,content_text,captured_at)
+            VALUES(?,2,'doc-new','text-new',1,'New official syllabus text','2026-12-02')""",(source_id,))
+        current_id = connection.execute("SELECT id FROM syllabus_document_content_versions WHERE source_id=? ORDER BY version_number DESC",(source_id,)).fetchone()[0]
+        connection.execute("""INSERT INTO syllabus_change_proposals(
+            source_id,exam_id,previous_version_id,current_version_id,previous_content_hash,
+            current_content_hash,status,detected_at)
+            VALUES(?,?,?,?,?,?,'low_confidence','2026-12-02')""",
+            (source_id,"upsc_cse",previous_id,current_id,"text-old","text-new"))
+    async def low_confidence(**kwargs):
+        return {"data":{"summary":"Unable to confidently compare the source text.",
+            "confidence":0.25,"changes":[]},"provider":"ollama","model":"test"}
+    monkeypatch.setattr(monitor,"generate_json",low_confidence)
+    result = asyncio.run(monitor.analyze_syllabus_change_proposals(path))
+    assert result["proposals_analyzed"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT status,analysis_attempts,analysis_next_attempt_at
+            FROM syllabus_change_proposals""").fetchone()
+    assert row[0] == "low_confidence"
+    assert row[1] == 1
+    assert row[2] is not None
