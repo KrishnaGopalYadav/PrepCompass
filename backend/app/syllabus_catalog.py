@@ -371,7 +371,7 @@ def seed_syllabus_catalog(database_path: str) -> None:
                                            (source_id,)).fetchone()[0])
                 conn.execute("""INSERT INTO syllabus_source_versions(
                     source_id,version_number,snapshot_kind,content_hash,snapshot_json,captured_at)
-                    VALUES(?,?,'catalogue_snapshot',?,?,?)""",
+                    VALUES(?,?,'catalogue_snapshot',?,?,?) RETURNING source_id""",
                     (source_id,version,digest,snapshot_json,now))
         conn.commit()
 
