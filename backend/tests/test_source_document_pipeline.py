@@ -87,10 +87,16 @@ def test_pdf_remains_link_only_without_explicit_rights_policy(tmp_path):
     assert row[0] == "link_only"
 
 
-def test_reuse_policy_revocation_reverts_managed_pdf_to_link_only(tmp_path):
+def test_reuse_policy_revocation_reverts_managed_pdf_to_link_only(tmp_path, monkeypatch):
+    import app.source_document_pipeline as pipeline
     path = setup(tmp_path / "source-pdf-revoked.db")
+    monkeypatch.setattr(pipeline, "STORAGE_ROOT", tmp_path / "revoked-pdfs")
     run_authorised_pdf_acquisition(path, policy(), downloader=lambda url, host: make_pdf("A sufficiently long document about law and conservation."))
+    with db.connect(path) as connection:
+        stored = connection.execute("SELECT storage_path FROM source_ingestion_documents").fetchone()[0]
+    assert stored and Path(stored).exists()
     run_authorised_pdf_acquisition(path, {}, downloader=lambda url, host: b"")
     with db.connect(path) as connection:
-        row = connection.execute("SELECT rights_status,rights_policy_managed,extraction_status FROM source_ingestion_documents").fetchone()
+        row = connection.execute("SELECT rights_status,rights_policy_managed,extraction_status,storage_path FROM source_ingestion_documents").fetchone()
     assert row[0] == "link_only" and row[1] == 0 and row[2] == "metadata_only"
+    assert row[3] is None and not Path(stored).exists()
