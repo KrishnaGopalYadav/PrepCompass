@@ -52,7 +52,8 @@ jobs:
       - name: Build and publish API
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          context: .
+          file: backend/Dockerfile
           push: true
           tags: ${{ steps.api.outputs.tags }}
           labels: ${{ steps.api.outputs.labels }}
