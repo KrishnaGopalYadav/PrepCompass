@@ -282,6 +282,8 @@ def test_current_affairs_chunks_are_replaced_on_postgres_rebuild(tmp_path, monke
     with database.connect(path) as connection:
         connection.execute("CREATE TABLE users(id INTEGER PRIMARY KEY)")
         connection.execute("INSERT INTO users(id) VALUES(1)")
+    from app.syllabus_catalog import ensure_syllabus_schema
+    ensure_syllabus_schema(path)
     ensure_knowledge_schema(path)
     with database.connect(path) as connection:
         connection.execute(
