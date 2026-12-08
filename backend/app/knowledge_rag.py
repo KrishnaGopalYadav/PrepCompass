@@ -252,6 +252,10 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             topics = json.loads(row["topic_ids_json"] or "[]")
             if not exams:
                 continue
+            # Extracted PDFs are represented by page-level chunks below; do not also
+            # emit a misleading link-only reference chunk for the same document.
+            if row["extraction_status"] == "extracted_pdf" and row["rights_status"] in {"licensed", "public_domain"}:
+                continue
             # Extraction permission and reuse permission are separate. A fetched
             # publisher page marked link_only may be retained as provenance metadata,
             # but its text must not become shared study evidence in the RAG corpus.
