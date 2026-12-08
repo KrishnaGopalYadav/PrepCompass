@@ -214,3 +214,12 @@ Foreign keys, indexes and user-scoped access checks are required. The current SQ
 ## 13. Initial profile to support during product development
 
 The first planning profile should support an integrated 2028 target for UPSC CSE, UPSC IFoS, UPPSC PCS and UPPSC ACF/RFO, English medium and approximately 2–3 hours of study per day. Optional subjects are candidate-editable and must be validated against the relevant exam-year notification. Do not hard-code this profile as a universal default for all users.
+
+
+## 14. Agent-assisted planning and orchestration boundary (2026-12-08)
+
+The planner is a specialist capability within the larger PrepCompass agentic architecture, not the global agent supervisor. The Learner Analyst may estimate mastery and propose targeted work; the Preparation Strategy capability may combine exam-cycle constraints, shared syllabus coverage, available time and performance evidence into a plan proposal. A deterministic planning engine remains responsible for hard constraints such as daily capacity, prerequisites, task dependencies, attempt-year windows and preserving historical plan versions.
+
+Agent-generated changes must be validated against verified syllabus node IDs, approved resources, the candidate's availability and user-scoped evidence. A material change to attempt targets, workload, phase milestones or existing commitments requires candidate approval. Routine carry-forward or bounded scheduling adjustments may be automated only when the candidate has explicitly enabled that policy and the action is reversible.
+
+The central Supervisor/Orchestrator, durable agent-run ledger and full adaptive strategy agent are target-state capabilities; this document does not assert they are already complete. See [Agentic AI Product and Architecture Design — 8 December 2026](AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md).
