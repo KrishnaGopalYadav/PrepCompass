@@ -75,7 +75,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client-16
-          pg_restore --version | grep -E ' 16\\.'
+          pg_restore --version | grep -E ' 16\.'
           python - <<'PY'
           import hashlib
           import os
