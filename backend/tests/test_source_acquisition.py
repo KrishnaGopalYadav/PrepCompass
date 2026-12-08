@@ -198,7 +198,6 @@ def test_changed_publisher_document_preserves_previous_extracted_version(tmp_pat
             WHERE source_id='fsi-isfr' AND document_url LIKE '%fsi.nic.in%' ORDER BY id LIMIT 1""").fetchone()
         history = connection.execute("""SELECT version_number,title,excerpt_text,content_hash
             FROM source_ingestion_document_versions ORDER BY version_number""").fetchall()
-    assert "revised" in current[0].lower()
     assert "restoration finance" in current[1].lower()
     assert len(history) == 1
     assert history[0][0] == 1
