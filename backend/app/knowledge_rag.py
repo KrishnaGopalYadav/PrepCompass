@@ -156,7 +156,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='base_material'")
 
         stale_sources = [row[0] for row in db.execute(
-            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type IN ('official_source_material','official_source_reference')"
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type IN ('official_source_material','official_source_reference','official_pdf_page')"
         ).fetchall()]
         if stale_sources and not getattr(db, "is_postgres", False):
             db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_sources])
@@ -180,7 +180,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             # PostgreSQL delete was accidentally nested inside the SQLite-only FTS branch,
             # leaving stale current-affairs copies after every index rebuild.
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "official_source_references": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "official_source_references": 0, "official_pdf_pages": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         # The curated base-material catalogue is shared knowledge, not merely UI navigation.
         # Index objectives, study sequence, revision checklist and publisher links so the
@@ -287,6 +287,34 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                     source_url=row["document_url"], exam_id=exam, stage=None, paper_code=None,
                     cycle_year=None, topic_ids=topics, section_locator=locator,
                     text_content=body)
+
+        # Rights-cleared official PDFs are indexed page by page with source and page provenance.
+        try:
+            pdf_pages = db.execute("""SELECT p.document_id,p.page_number,p.text_content,p.text_hash,
+                d.source_id,d.document_url,d.title,d.publisher,d.exam_ids_json,d.topic_ids_json,
+                d.rights_status,d.extraction_status
+                FROM source_document_pages p
+                JOIN source_ingestion_documents d ON d.id=p.document_id
+                WHERE length(trim(p.text_content))>0
+                  AND d.extraction_status='extracted_pdf'
+                  AND d.rights_status IN ('licensed','public_domain')
+                ORDER BY d.source_id,d.id,p.page_number""").fetchall()
+        except sqlite3.OperationalError:
+            pdf_pages = []
+        for row in pdf_pages:
+            try:
+                exams = json.loads(row["exam_ids_json"] or "[]")
+                topics = json.loads(row["topic_ids_json"] or "[]")
+            except (TypeError,ValueError):
+                exams,topics = [],[]
+            for exam in exams:
+                counts["official_pdf_pages"] += _add_chunks(
+                    db,owner_user_id=None,source_type="official_pdf_page",
+                    source_key=f"official-pdf:{row['document_id']}:{row['page_number']}:{exam}:{row['text_hash']}",
+                    title=row["title"],source_label=f"{row['publisher']} · rights-cleared PDF · {row['rights_status']}",
+                    source_url=row["document_url"],exam_id=exam,stage=None,paper_code=None,
+                    cycle_year=None,topic_ids=topics,page_number=row["page_number"],
+                    section_locator=f"Page {row['page_number']}",text_content=row["text_content"])
 
         for row in db.execute("""SELECT n.node_id,n.exam_id,n.stage,n.paper_code,n.title,n.description,
                     n.source_locator,s.title AS source_title,s.issuing_body,s.document_url,
