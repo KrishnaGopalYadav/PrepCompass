@@ -107,4 +107,4 @@ def test_reference_and_catalogue_chunks_do_not_count_as_study_evidence(tmp_path)
     report = syllabus_content_coverage_report(path, 2028, "upsc_cse")
     item = next(x for x in report["items"] if x["node_id"] == "cse-pre-polity-constitution")
     assert item["indexed_evidence_chunks"] == 0
-    assert item["coverage_status"] == "sources_mapped_not_yet_acquired"
+    assert item["coverage_status"] == "no_source_mapping"

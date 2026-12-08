@@ -12,6 +12,7 @@ import ipaddress
 import json
 import re
 import socket
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from html.parser import HTMLParser
@@ -280,6 +281,70 @@ def _publisher_robots_allows(url: str, expected_host: str) -> bool:
     return robots_policy_allows(response.text, url)
 
 
+def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 80) -> list[str]:
+    """Discover same-publisher URLs from robots.txt sitemaps, with strict bounds."""
+    host = (urlparse(landing_url).hostname or "").lower()
+    cached = _ROBOTS_CACHE.get(host)
+    robots_text = cached[1] if cached and cached[0] > datetime.now(timezone.utc).timestamp() else None
+    if robots_text is None:
+        robots_url = f"https://{host}/robots.txt"
+        _safe_source_url(robots_url, expected_host)
+        with httpx.Client(timeout=12.0, follow_redirects=False,
+                           headers={"User-Agent": USER_AGENT}) as client:
+            response = client.get(robots_url)
+        if response.status_code in {404, 410}:
+            _ROBOTS_CACHE[host] = (datetime.now(timezone.utc).timestamp() + 3600, None)
+            return []
+        if response.status_code != 200 or len(response.content) > ROBOTS_MAX_BYTES:
+            return []
+        robots_text = response.text
+        _ROBOTS_CACHE[host] = (datetime.now(timezone.utc).timestamp() + 3600, robots_text)
+    sitemap_urls = []
+    for line in robots_text.splitlines():
+        if line.strip().lower().startswith("sitemap:"):
+            sitemap_url = line.split(":", 1)[1].strip()
+            try:
+                parsed = urlparse(_safe_source_url(sitemap_url, expected_host))
+                if parsed.hostname and parsed.hostname.lower() == host:
+                    sitemap_urls.append(sitemap_url)
+            except ValueError:
+                continue
+    discovered: list[str] = []
+    seen_sitemaps: set[str] = set()
+    while sitemap_urls and len(seen_sitemaps) < 3 and len(discovered) < limit:
+        sitemap_url = sitemap_urls.pop(0)
+        if sitemap_url in seen_sitemaps or not _publisher_robots_allows(sitemap_url, expected_host):
+            continue
+        seen_sitemaps.add(sitemap_url)
+        try:
+            with httpx.Client(timeout=15.0, follow_redirects=False,
+                               headers={"User-Agent": USER_AGENT}) as client:
+                response = client.get(sitemap_url)
+            if response.status_code != 200 or len(response.content) > 2_000_000:
+                continue
+            root = ET.fromstring(response.content)
+            for element in root.iter():
+                if element.tag.rsplit("}", 1)[-1] not in {"loc"} or not element.text:
+                    continue
+                target = element.text.strip()
+                try:
+                    _safe_source_url(target, expected_host)
+                except ValueError:
+                    continue
+                if (urlparse(target).hostname or "").lower() != host:
+                    continue
+                if target.lower().endswith(".xml") or "sitemap" in target.lower():
+                    if target not in seen_sitemaps and target not in sitemap_urls and len(seen_sitemaps) + len(sitemap_urls) < 3:
+                        sitemap_urls.append(target)
+                elif target not in discovered:
+                    discovered.append(target)
+                    if len(discovered) >= limit:
+                        break
+        except (httpx.HTTPError, ET.ParseError, ValueError):
+            continue
+    return discovered[:limit]
+
+
 def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
     safe_url = _safe_source_url(url, expected_host)
     if not _publisher_robots_allows(safe_url, expected_host):
@@ -290,6 +355,8 @@ def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
             location = response.headers.get("location", "")
             redirected = urljoin(safe_url, location)
             _safe_source_url(redirected, expected_host)
+            if not _publisher_robots_allows(redirected, expected_host):
+                raise ValueError("Publisher robots.txt disallows redirected URL")
             response = client.get(redirected)
             if response.is_redirect:
                 raise ValueError("Publisher returned multiple redirects; acquisition stopped")
@@ -401,6 +468,17 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                 if len(label) < 4:
                     continue
                 clean_links.append({"label": label, "url": target})
+            # Augment page links with the publisher's declared sitemap, but keep
+            # all candidates on the registered host and within a strict per-source cap.
+            if not fetcher:
+                for sitemap_target in _publisher_sitemap_urls(source["landing_url"], host, limit=80):
+                    if sitemap_target == source["landing_url"] or any(item["url"] == sitemap_target for item in clean_links):
+                        continue
+                    path_label = urlparse(sitemap_target).path.rsplit("/", 1)[-1]
+                    label = re.sub(r"[-_]+", " ", path_label.rsplit(".", 1)[0]).strip() or "Official publication"
+                    clean_links.append({"label": label[:300], "url": sitemap_target})
+                    if len(clean_links) >= MAX_LINKS_PER_SOURCE:
+                        break
             clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
             with db.connect(database_path) as connection:
                 _record_page(connection, source, source["landing_url"], page_title,
