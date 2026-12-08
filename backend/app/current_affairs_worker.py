@@ -385,7 +385,8 @@ def run_pending_pyq_classification(database_path: str = DATABASE,
                     FROM resource_documents d JOIN pyq_questions q ON q.document_id=d.id
                     WHERE (d.created_by_user_id IS NULL OR d.created_by_user_id=?)
                       AND q.review_source='pdf_extraction' AND q.review_status='pending_review'
-                      AND COALESCE(q.classification_status,'') NOT IN ('user_confirmed','ai_auto_classified')
+                      AND COALESCE(q.classification_status,'') NOT IN
+                          ('user_confirmed','ai_auto_classified','rule_based_auto_classified','auto_unmapped')
                     ORDER BY d.id LIMIT ?""", (user_id, document_limit)).fetchall()]
             for document_id in documents:
                 try:

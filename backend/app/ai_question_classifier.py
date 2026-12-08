@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app import db as sqlite3
-from app.document_pipeline import validate_topic_ids, subject_for_topic
+from app.document_pipeline import validate_topic_ids, subject_for_topic, suggest_topic_ids
 from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 
 TAXONOMY_PATH = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
@@ -31,6 +31,49 @@ def _topic_catalog(exam_id: str) -> list[dict[str, str]]:
             allowed.append({"domain_id": domain_id, "domain": domain["name"],
                             "topic_id": f"{domain_id}.{subtopic[0]}", "title": subtopic[1]})
     return allowed
+
+
+def _apply_deterministic_fallback(connection, row, document, allowed_topic_ids: set[str],
+                                  reason: str = "ai_unavailable_or_low_confidence") -> bool:
+    """Persist a transparent automatic keyword mapping when free AI cannot classify.
+
+    This removes candidate-side tagging work while keeping weak/no-match questions
+    explicitly unmapped. It does not approve OCR quality or paper identity.
+    """
+    suggestions = suggest_topic_ids(
+        row["question_text"], limit=3, exam_id=document["exam_id"]
+    )
+    selected = [item for item in suggestions
+                if item.get("topic_id") in allowed_topic_ids][:3]
+    topic_ids = [item["topic_id"] for item in selected]
+    confidence = max((float(item.get("confidence", 0) or 0) for item in selected), default=0.0)
+    if confidence < 0.55:
+        topic_ids = []
+        confidence = 0.0
+    validate_topic_ids(topic_ids)
+    subject = subject_for_topic(topic_ids[0]) if topic_ids else "Unmapped — automatic classification"
+    context = {
+        "classifier": "deterministic_keyword_fallback",
+        "classifier_version": "pyq-keyword-crosswalk-v1",
+        "confidence": confidence,
+        "matched_terms": list(dict.fromkeys(
+            term for item in selected for term in item.get("matched_terms", [])
+        ))[:20],
+        "rationale": "Mapped from explicit syllabus keyword matches; no candidate tagging required."
+                     if topic_ids else "No sufficiently strong taxonomy match; retained as automatically unmapped.",
+        "fallback_reason": reason,
+        "review_required": False,
+    }
+    connection.execute(
+        """UPDATE pyq_questions SET topic_ids_json=?,tagging_status=?,subject=?,
+           classification_confidence=?,classification_status=?,classification_context_json=?
+           WHERE id=? AND document_id=? AND review_source='pdf_extraction'
+             AND review_status='pending_review'""",
+        (json.dumps(topic_ids), "auto_classified" if topic_ids else "unmapped",
+         subject, confidence, "rule_based_auto_classified" if topic_ids else "auto_unmapped",
+         json.dumps(context), row["id"], document["id"]),
+    )
+    return bool(topic_ids)
 
 
 async def classify_document_questions_with_ai(database_path: str, document_id: int,
@@ -93,6 +136,12 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                     candidate = candidate_by_id.get(row["id"])
                     if not candidate:
                         fallback += 1
+                        fallback_mapped = _apply_deterministic_fallback(
+                            connection, row, document, set(by_id),
+                            reason="ai_response_omitted_question"
+                        )
+                        processed += 1
+                        classified += bool(fallback_mapped)
                         continue
                     raw_ids = candidate.get("topic_ids", [])
                     if not isinstance(raw_ids, list):
@@ -106,8 +155,15 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                         confidence = max(0.0, min(1.0, float(confidence)))
                     except (TypeError, ValueError):
                         confidence = 0.0
-                    if confidence < 0.55:
-                        topic_ids = []
+                    if confidence < 0.55 or not topic_ids:
+                        fallback += 1
+                        fallback_mapped = _apply_deterministic_fallback(
+                            connection, row, document, set(by_id),
+                            reason="ai_low_confidence_or_no_topic"
+                        )
+                        processed += 1
+                        classified += bool(fallback_mapped)
+                        continue
                     validate_topic_ids(topic_ids)
                     subject = subject_for_topic(topic_ids[0]) if topic_ids else "Needs classification"
                     difficulty = str(candidate.get("difficulty", "unknown")).lower()
@@ -136,7 +192,15 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
                     fallback += not bool(topic_ids)
         except (AIProviderNotConfigured, AIProviderError, ValueError, KeyError, TypeError) as exc:
             failures.append(type(exc).__name__)
-            fallback += len(batch)
+            with sqlite3.connect(database_path) as connection:
+                for row in batch:
+                    fallback += 1
+                    fallback_mapped = _apply_deterministic_fallback(
+                        connection, row, document, set(by_id),
+                        reason=type(exc).__name__
+                    )
+                    processed += 1
+                    classified += bool(fallback_mapped)
     return {
         "document_id": document_id, "processed": processed, "ai_classified": classified,
         "fallback_kept": fallback, "provider_failures": failures,
