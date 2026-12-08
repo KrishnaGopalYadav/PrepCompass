@@ -238,7 +238,7 @@ def robots_policy_allows(robots_text: str, url: str) -> bool:
     applicable = []
     for _, group_rules in selected:
         for directive, pattern in group_rules:
-            escaped = re.escape(pattern).replace(r"\\*", ".*")
+            escaped = re.escape(pattern).replace(r"\*", ".*")
             if pattern.endswith("$"):
                 escaped = escaped[:-2] + "$"
             else:
