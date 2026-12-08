@@ -195,6 +195,8 @@ def ensure_syllabus_schema(database_path: str) -> None:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(syllabus_nodes)")}
         if "source_locator" not in columns:
             conn.execute("ALTER TABLE syllabus_nodes ADD COLUMN source_locator TEXT NOT NULL DEFAULT ''")
+        if "taxonomy_topic_id" not in columns:
+            conn.execute("ALTER TABLE syllabus_nodes ADD COLUMN taxonomy_topic_id TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_syllabus_nodes_exam_stage ON syllabus_nodes(exam_id, stage, sort_order)")
         conn.execute("""CREATE TABLE IF NOT EXISTS syllabus_source_versions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
