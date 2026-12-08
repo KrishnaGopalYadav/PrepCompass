@@ -214,7 +214,7 @@ def capture_syllabus_document_versions(database_path: str) -> dict:
                 VALUES(?,?,?,?,?,?,?) RETURNING id""",
                 (source["source_id"],version_number,source["document_hash"],content_hash,
                  len(pages),full_text,now_iso()))
-            version_id = cursor.fetchone()[0]
+            version_id = cursor.lastrowid
             versions_created += 1
             if previous:
                 connection.execute("""INSERT OR IGNORE INTO syllabus_change_proposals(
