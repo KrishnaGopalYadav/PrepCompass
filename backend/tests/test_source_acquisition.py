@@ -247,3 +247,30 @@ def test_source_classification_retry_backoff_is_persisted(tmp_path, monkeypatch)
         assert row[0] == 1 and row[1] and row[2] == "needs_auto_reprocess"
     second = asyncio.run(acquisition.classify_source_documents_with_ai(path))
     assert second["documents_processed"] == 0
+
+
+def test_sitemap_discovery_is_bounded_same_host_and_robots_aware(monkeypatch):
+    import app.source_acquisition as acquisition
+
+    landing = "https://www.fsi.nic.in/reports-publications"
+    host = "www.fsi.nic.in"
+    robots = "User-agent: *\\nAllow: /\\nSitemap: https://www.fsi.nic.in/sitemap.xml\\n"
+    monkeypatch.setattr(acquisition, "_safe_source_url", lambda url, expected: url)
+    monkeypatch.setattr(acquisition, "_ROBOTS_CACHE", {
+        host: (9999999999, robots)
+    })
+    class Response:
+        status_code = 200
+        content = b'''<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <url><loc>https://www.fsi.nic.in/reports/annual-forest-report.html</loc></url>
+          <url><loc>https://other.example.org/private.pdf</loc></url>
+        </urlset>'''
+    class Client:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def get(self, url): return Response()
+    monkeypatch.setattr(acquisition.httpx, "Client", Client)
+    monkeypatch.setattr(acquisition, "_publisher_robots_allows", lambda url, expected: True)
+    found = acquisition._publisher_sitemap_urls(landing, host, limit=5)
+    assert found == ["https://www.fsi.nic.in/reports/annual-forest-report.html"]

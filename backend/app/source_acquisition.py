@@ -1,737 +1,212 @@
-"""Scheduled, provenance-first acquisition of official study-source metadata.
+"""Evidence-based syllabus coverage and content-gap intelligence.
 
-The worker stores bounded text excerpts and link metadata, not whole third-party books
-or PDFs. Every record retains the publisher URL, rights basis and automatic taxonomy
-mapping. PDF bytes are handled only by the separate rights-aware document pipeline.
+This report deliberately separates curated links, acquired publisher metadata,
+indexed source evidence, generated study notes and mapped PYQs. A link alone is
+never counted as acquired learning material.
 """
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import ipaddress
 import json
-import re
-import socket
-import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from html.parser import HTMLParser
-from urllib.parse import urljoin, urlparse, urldefrag
-
-import httpx
-
+from collections import defaultdict
 from app import db
-from app.base_materials import suggest_syllabus_topic_ids
-from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
 
-EXAM_ALIASES = {
-    "upsc_cse": ("cse", "civil services", "general studies", "gs"),
-    "upsc_ifos": ("ifos", "forest service", "forestry", "forest"),
-    "uppsc_pcs": ("pcs", "uppsc", "uttar pradesh", "up state"),
-    "uppsc_acf_rfo": ("acf", "rfo", "forest range", "forestry"),
+
+EXAMS = {
+    "upsc_cse": "UPSC Civil Services Examination",
+    "upsc_ifos": "UPSC Indian Forest Service",
+    "uppsc_pcs": "UPPSC Combined State / Upper Subordinate Services",
+    "uppsc_acf_rfo": "UPPSC Assistant Conservator of Forest / Range Forest Officer",
 }
-MAX_PAGE_BYTES = 2_000_000
-MAX_LINKS_PER_SOURCE = 80
-EXCERPT_CHARS = 12000
-USER_AGENT = "PrepCompass-Study-Source-Indexer/1.0 (+official-source metadata indexing)"
-ROBOTS_MAX_BYTES = 512_000
-_ROBOTS_CACHE: dict[str, tuple[float, str | None]] = {}
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def ensure_source_acquisition_schema(database_path: str) -> None:
-    with db.connect(database_path) as connection:
-        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_state (
-            source_id TEXT PRIMARY KEY REFERENCES resource_sources(source_id) ON DELETE CASCADE,
-            status TEXT NOT NULL DEFAULT 'pending',
-            last_attempt_at TEXT,
-            last_success_at TEXT,
-            next_attempt_at TEXT,
-            failure_count INTEGER NOT NULL DEFAULT 0,
-            last_error TEXT NOT NULL DEFAULT '',
-            documents_seen INTEGER NOT NULL DEFAULT 0
-        )""")
-        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_documents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source_id TEXT NOT NULL REFERENCES resource_sources(source_id) ON DELETE CASCADE,
-            document_url TEXT NOT NULL,
-            title TEXT NOT NULL,
-            publisher TEXT NOT NULL,
-            page_title TEXT NOT NULL DEFAULT '',
-            excerpt_text TEXT NOT NULL DEFAULT '',
-            links_json TEXT NOT NULL DEFAULT '[]',
-            exam_ids_json TEXT NOT NULL DEFAULT '[]',
-            topic_ids_json TEXT NOT NULL DEFAULT '[]',
-            classification_confidence REAL NOT NULL DEFAULT 0,
-            classification_status TEXT NOT NULL DEFAULT 'pending',
-            classification_context_json TEXT NOT NULL DEFAULT '{}',
-            rights_status TEXT NOT NULL DEFAULT 'link_only',
-            content_hash TEXT NOT NULL,
-            fetched_at TEXT NOT NULL,
-            published_at TEXT,
-            http_status INTEGER,
-            extraction_status TEXT NOT NULL DEFAULT 'metadata_only',
-            ocr_status TEXT NOT NULL DEFAULT 'not_applicable',
-            content_type TEXT NOT NULL DEFAULT 'text/html',
-            document_kind TEXT NOT NULL DEFAULT 'publisher_page',
-            source_modified_at TEXT,
-            last_error TEXT NOT NULL DEFAULT '',
-            retry_count INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(source_id, document_url)
-        )""")
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(source_ingestion_documents)")}
-        additions = {
-            "classification_context_json": "TEXT NOT NULL DEFAULT '{}'",
-            "extraction_status": "TEXT NOT NULL DEFAULT 'metadata_only'",
-            "ocr_status": "TEXT NOT NULL DEFAULT 'not_applicable'",
-            "content_type": "TEXT NOT NULL DEFAULT 'text/html'",
-            "document_kind": "TEXT NOT NULL DEFAULT 'publisher_page'",
-            "source_modified_at": "TEXT",
-            "last_error": "TEXT NOT NULL DEFAULT ''",
-            "retry_count": "INTEGER NOT NULL DEFAULT 0",
-            "classification_attempts": "INTEGER NOT NULL DEFAULT 0",
-            "classification_next_attempt_at": "TEXT",
-            "classification_last_attempt_at": "TEXT",
-        }
-        for column, definition in additions.items():
-            if column not in columns:
-                connection.execute(f"ALTER TABLE source_ingestion_documents ADD COLUMN {column} {definition}")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_exam ON source_ingestion_documents(classification_status, source_id)")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_ingestion_hash ON source_ingestion_documents(content_hash)")
-        connection.execute("""CREATE TABLE IF NOT EXISTS source_ingestion_document_versions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            document_id INTEGER NOT NULL REFERENCES source_ingestion_documents(id) ON DELETE CASCADE,
-            version_number INTEGER NOT NULL,
-            title TEXT NOT NULL,
-            excerpt_text TEXT NOT NULL,
-            links_json TEXT NOT NULL DEFAULT '[]',
-            content_hash TEXT NOT NULL,
-            extraction_status TEXT NOT NULL,
-            content_type TEXT NOT NULL,
-            document_kind TEXT NOT NULL,
-            http_status INTEGER,
-            captured_at TEXT NOT NULL,
-            UNIQUE(document_id,version_number),
-            UNIQUE(document_id,content_hash)
-        )""")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_source_document_versions_doc ON source_ingestion_document_versions(document_id,version_number)")
-        connection.commit()
-
-
-class _PageParser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self.links: list[dict[str, str]] = []
-        self._skip = 0
-        self._anchor_href = ""
-        self._anchor_text: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        values = dict(attrs)
-        if tag in {"script", "style", "noscript", "svg"}:
-            self._skip += 1
-        if tag == "a":
-            self._anchor_href = values.get("href", "")
-            self._anchor_text = []
-
-    def handle_endtag(self, tag):
-        if tag in {"script", "style", "noscript", "svg"} and self._skip:
-            self._skip -= 1
-        if tag == "a" and self._anchor_href:
-            label = re.sub(r"\s+", " ", " ".join(self._anchor_text)).strip()
-            if label:
-                self.links.append({"label": label[:300], "href": self._anchor_href[:2048]})
-            self._anchor_href = ""
-            self._anchor_text = []
-
-    def handle_data(self, data):
-        text = re.sub(r"\s+", " ", data).strip()
-        if not text or self._skip:
-            return
-        self.parts.append(text)
-        if self._anchor_href:
-            self._anchor_text.append(text)
-
-
-def _safe_source_url(url: str, expected_host: str) -> str:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().rstrip(".")
-    expected = expected_host.lower().rstrip(".")
-    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
-        raise ValueError("Only credential-free HTTPS source URLs are accepted")
-    if host != expected and not host.endswith("." + expected):
-        raise ValueError("Source URL host is outside the registered publisher host")
+def _json_ids(value) -> set[str]:
     try:
-        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-        for address in addresses:
-            ip = ipaddress.ip_address(address[4][0])
-            if not ip.is_global:
-                raise ValueError("Source host resolves to a non-public network")
-    except socket.gaierror as exc:
-        raise ValueError("Source host could not be resolved") from exc
-    return url
+        parsed = json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return set()
+    return {item for item in parsed if isinstance(item, str)} if isinstance(parsed, list) else set()
 
 
-def _exam_ids(scope: str) -> list[str]:
-    value = (scope or "").lower()
-    selected = [exam for exam, aliases in EXAM_ALIASES.items()
-                if any(alias in value for alias in aliases)]
-    if not selected or "general studies" in value or value.strip() in {"gs", "all exams"}:
-        return ["upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"]
-    if "cse" in value and "ifos" in value:
-        selected = list(dict.fromkeys([*selected, "upsc_cse", "upsc_ifos"]))
-    if "pcs" in value and "acf" in value:
-        selected = list(dict.fromkeys([*selected, "uppsc_pcs", "uppsc_acf_rfo"]))
-    return selected
+def _table_exists(connection, table: str) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?"
+        if getattr(connection, "is_postgres", False)
+        else "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone()
+    return bool(row)
 
 
-def _classify(title: str, excerpt: str, scope: str) -> tuple[list[str], list[str], float]:
-    exams = _exam_ids(scope)
-    topics: list[str] = []
-    confidence = 0.0
-    for exam in exams:
-        suggestions = suggest_syllabus_topic_ids(title, excerpt[:2500], exam, limit=3)
-        if suggestions:
-            confidence = max(confidence, float(suggestions[0]["confidence"]))
-            for item in suggestions:
-                if item["topic_id"] not in topics:
-                    topics.append(item["topic_id"])
-    return exams, topics[:8], min(1.0, confidence)
-
-
-def robots_policy_allows(robots_text: str, url: str) -> bool:
-    """Evaluate RFC-style allow/disallow rules; the most specific matching rule wins."""
-    parsed_url = urlparse(url)
-    target = parsed_url.path or "/"
-    if parsed_url.query:
-        target += "?" + parsed_url.query
-    groups: list[tuple[list[str], list[tuple[str, str]]]] = []
-    agents: list[str] = []
-    rules: list[tuple[str, str]] = []
-    active = False
-    for raw_line in (robots_text or "").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line or ":" not in line:
-            continue
-        field, value = (part.strip() for part in line.split(":", 1))
-        field = field.lower()
-        if field == "user-agent":
-            if active and rules:
-                groups.append((agents, rules))
-                agents, rules, active = [], [], False
-            agents.append(value.lower())
-            active = True
-        elif field in {"allow", "disallow"} and active:
-            if value:
-                rules.append((field, value))
-    if agents:
-        groups.append((agents, rules))
-    crawler = USER_AGENT.lower()
-    matching = [group for group in groups if any(agent == "*" or agent in crawler for agent in group[0])]
-    if not matching:
-        return True
-    specific = [group for group in matching if any(agent != "*" for agent in group[0])]
-    selected = specific or [group for group in matching if "*" in group[0]]
-    applicable = []
-    for _, group_rules in selected:
-        for directive, pattern in group_rules:
-            escaped = re.escape(pattern).replace(r"\*", ".*")
-            if pattern.endswith("$"):
-                escaped = escaped[:-2] + "$"
-            else:
-                escaped = "^" + escaped
-            try:
-                if re.search(escaped, target):
-                    applicable.append((len(pattern.rstrip("$").replace("*", "")), directive))
-            except re.error:
-                continue
-    if not applicable:
-        return True
-    longest = max(length for length, _ in applicable)
-    return any(directive == "allow" for length, directive in applicable if length == longest)
-
-
-def _publisher_robots_allows(url: str, expected_host: str) -> bool:
-    """Fail closed on inaccessible robots policy; cache successful policy for one hour."""
-    host = (urlparse(url).hostname or "").lower()
-    cached = _ROBOTS_CACHE.get(host)
-    now = datetime.now(timezone.utc).timestamp()
-    if cached and cached[0] > now:
-        policy = cached[1]
-        return policy is None or robots_policy_allows(policy, url)
-    robots_url = f"https://{host}/robots.txt"
-    _safe_source_url(robots_url, expected_host)
-    with httpx.Client(timeout=12.0, follow_redirects=False,
-                       headers={"User-Agent": USER_AGENT}) as client:
-        response = client.get(robots_url)
-    if response.status_code in {404, 410}:
-        _ROBOTS_CACHE[host] = (now + 3600, None)
-        return True
-    if response.status_code in {401, 403}:
-        raise ValueError("Publisher robots policy denies automated access")
-    if response.status_code != 200:
-        raise ValueError(f"Publisher robots policy unavailable (HTTP {response.status_code}); acquisition paused")
-    if len(response.content) > ROBOTS_MAX_BYTES:
-        raise ValueError("Publisher robots.txt exceeds the safety limit")
-    _ROBOTS_CACHE[host] = (now + 3600, response.text)
-    return robots_policy_allows(response.text, url)
-
-
-def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 80) -> list[str]:
-    """Discover same-publisher URLs from robots.txt sitemaps, with strict bounds."""
-    host = (urlparse(landing_url).hostname or "").lower()
-    cached = _ROBOTS_CACHE.get(host)
-    robots_text = cached[1] if cached and cached[0] > datetime.now(timezone.utc).timestamp() else None
-    if robots_text is None:
-        robots_url = f"https://{host}/robots.txt"
-        _safe_source_url(robots_url, expected_host)
-        with httpx.Client(timeout=12.0, follow_redirects=False,
-                           headers={"User-Agent": USER_AGENT}) as client:
-            response = client.get(robots_url)
-        if response.status_code in {404, 410}:
-            _ROBOTS_CACHE[host] = (datetime.now(timezone.utc).timestamp() + 3600, None)
-            return []
-        if response.status_code != 200 or len(response.content) > ROBOTS_MAX_BYTES:
-            return []
-        robots_text = response.text
-        _ROBOTS_CACHE[host] = (datetime.now(timezone.utc).timestamp() + 3600, robots_text)
-    sitemap_urls = []
-    for line in robots_text.splitlines():
-        if line.strip().lower().startswith("sitemap:"):
-            sitemap_url = line.split(":", 1)[1].strip()
-            try:
-                parsed = urlparse(_safe_source_url(sitemap_url, expected_host))
-                if parsed.hostname and parsed.hostname.lower() == host:
-                    sitemap_urls.append(sitemap_url)
-            except ValueError:
-                continue
-    discovered: list[str] = []
-    seen_sitemaps: set[str] = set()
-    while sitemap_urls and len(seen_sitemaps) < 3 and len(discovered) < limit:
-        sitemap_url = sitemap_urls.pop(0)
-        if sitemap_url in seen_sitemaps or not _publisher_robots_allows(sitemap_url, expected_host):
-            continue
-        seen_sitemaps.add(sitemap_url)
-        try:
-            with httpx.Client(timeout=15.0, follow_redirects=False,
-                               headers={"User-Agent": USER_AGENT}) as client:
-                response = client.get(sitemap_url)
-            if response.status_code != 200 or len(response.content) > 2_000_000:
-                continue
-            root = ET.fromstring(response.content)
-            for element in root.iter():
-                if element.tag.rsplit("}", 1)[-1] not in {"loc"} or not element.text:
-                    continue
-                target = element.text.strip()
-                try:
-                    _safe_source_url(target, expected_host)
-                except ValueError:
-                    continue
-                if (urlparse(target).hostname or "").lower() != host:
-                    continue
-                if target.lower().endswith(".xml") or "sitemap" in target.lower():
-                    if target not in seen_sitemaps and target not in sitemap_urls and len(seen_sitemaps) + len(sitemap_urls) < 3:
-                        sitemap_urls.append(target)
-                elif target not in discovered:
-                    discovered.append(target)
-                    if len(discovered) >= limit:
-                        break
-        except (httpx.HTTPError, ET.ParseError, ValueError):
-            continue
-    return discovered[:limit]
-
-
-def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
-    safe_url = _safe_source_url(url, expected_host)
-    if not _publisher_robots_allows(safe_url, expected_host):
-        raise ValueError("Publisher robots.txt disallows this URL")
-    with httpx.Client(timeout=25.0, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
-        response = client.get(safe_url)
-        if response.status_code in {301, 302, 303, 307, 308}:
-            location = response.headers.get("location", "")
-            redirected = urljoin(safe_url, location)
-            _safe_source_url(redirected, expected_host)
-            if not _publisher_robots_allows(redirected, expected_host):
-                raise ValueError("Publisher robots.txt disallows redirected URL")
-            response = client.get(redirected)
-            if response.is_redirect:
-                raise ValueError("Publisher returned multiple redirects; acquisition stopped")
-        response.raise_for_status()
-        media_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
-        if media_type not in {"text/html", "application/xhtml+xml"}:
-            raise ValueError("Publisher landing page is not HTML; binary acquisition is handled separately")
-        if len(response.content) > MAX_PAGE_BYTES:
-            raise ValueError("Publisher landing page exceeds the 2 MB safety limit")
-        return response.text, response.status_code
-
-
-def _record_page(connection, source: dict, url: str, title: str, excerpt: str,
-                 links: list[dict[str, str]], status_code: int,
-                 extraction_status: str = "metadata_only",
-                 content_type: str = "text/html",
-                 document_kind: str = "publisher_page") -> None:
-    exams, topics, confidence = _classify(title, excerpt, source.get("exam_scope", ""))
-    if confidence < 0.55:
-        topics = []
-    previous = connection.execute("""SELECT id,title,excerpt_text,links_json,content_hash,
-        extraction_status,content_type,document_kind,http_status
-        FROM source_ingestion_documents WHERE source_id=? AND document_url=?""",
-        (source["source_id"],url)).fetchone()
-    digest = hashlib.sha256((title + "\n" + excerpt).encode("utf-8")).hexdigest()
-    connection.execute("""INSERT INTO source_ingestion_documents(
-        source_id,document_url,title,publisher,page_title,excerpt_text,links_json,
-        exam_ids_json,topic_ids_json,classification_confidence,classification_status,
-        rights_status,content_hash,fetched_at,http_status,extraction_status,ocr_status,
-        content_type,document_kind)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(source_id,document_url) DO UPDATE SET
-          title=excluded.title,publisher=excluded.publisher,page_title=excluded.page_title,
-          excerpt_text=excluded.excerpt_text,links_json=excluded.links_json,
-          exam_ids_json=excluded.exam_ids_json,topic_ids_json=excluded.topic_ids_json,
-          classification_confidence=excluded.classification_confidence,
-          classification_status=excluded.classification_status,content_hash=excluded.content_hash,
-          fetched_at=excluded.fetched_at,http_status=excluded.http_status,
-          extraction_status=excluded.extraction_status,ocr_status=excluded.ocr_status,
-          content_type=excluded.content_type,document_kind=excluded.document_kind,
-          last_error='',retry_count=0""",
-        (source["source_id"], url, title[:500], source["title"], title[:500], excerpt[:EXCERPT_CHARS],
-         json.dumps(links[:MAX_LINKS_PER_SOURCE], ensure_ascii=False), json.dumps(exams),
-         json.dumps(topics), confidence, "auto_classified" if topics else "metadata_only",
-         "link_only", digest, now_iso(), status_code, extraction_status,
-         "not_applicable" if content_type.startswith("text/") else "pending_rights_check",
-         content_type, document_kind))
-    # Preserve the prior representation before the upsert replaces it.
-    if previous and previous[4] != digest:
-        version = connection.execute(
-            "SELECT COALESCE(MAX(version_number),0)+1 FROM source_ingestion_document_versions WHERE document_id=?",
-            (int(previous[0]),)).fetchone()[0]
-        connection.execute("""INSERT OR IGNORE INTO source_ingestion_document_versions(
-            document_id,version_number,title,excerpt_text,links_json,content_hash,
-            extraction_status,content_type,document_kind,http_status,captured_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (int(previous[0]),int(version),previous[1],previous[2],previous[3],
-             previous[4],previous[5],previous[6],previous[7],previous[8],now_iso()))
-
-
-
-def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
-                           batch_size: int = 30) -> dict:
-    """Refresh all enabled publisher landing pages; failures back off automatically."""
-    ensure_source_acquisition_schema(database_path)
-    started = now_iso()
+def syllabus_content_coverage_report(database_path: str, target_year: int = 2028,
+                                     exam_id: str | None = None, limit: int = 500) -> dict:
+    """Return node-level, evidence-backed coverage and actionable acquisition gaps."""
+    allowed = {exam_id} if exam_id else set(EXAMS)
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
-        query = "SELECT * FROM resource_sources WHERE enabled=1 ORDER BY authority_level,source_id"
-        sources = [dict(row) for row in connection.execute(query).fetchall()]
-    if source_ids is not None:
-        allowed = set(source_ids)
-        sources = [source for source in sources if source["source_id"] in allowed]
-    checked = succeeded = failed = records = 0
-    errors: list[str] = []
-    batch_size = max(1, min(60, int(batch_size)))
-    for source in sources:
-        if checked >= batch_size:
-            break
-        parsed = urlparse(source.get("landing_url") or source.get("canonical_url") or "")
-        host = (parsed.hostname or "").lower()
-        if not host or parsed.scheme != "https":
+        nodes = [dict(row) for row in connection.execute(
+            """SELECT n.node_id,n.exam_id,n.source_id,n.parent_node_id,n.stage,n.paper_code,
+                      n.title,n.description,n.node_type,n.source_locator,n.taxonomy_topic_id,
+                      s.cycle_year,s.title AS source_title,s.document_url,s.landing_url,
+                      s.verification_status
+               FROM syllabus_nodes n JOIN syllabus_sources s ON s.source_id=n.source_id
+               ORDER BY n.exam_id,s.cycle_year DESC,n.stage,n.paper_code,n.sort_order,n.node_id"""
+        ).fetchall() if row["exam_id"] in allowed]
+        resource_links = defaultdict(list)
+        if _table_exists(connection, "syllabus_node_resource_links"):
+            for row in connection.execute(
+                """SELECT l.node_id,l.topic_id,l.source_id,l.relevance,s.title,s.authority_level
+                   FROM syllabus_node_resource_links l JOIN resource_sources s
+                     ON s.source_id=l.source_id AND s.enabled=1"""
+            ).fetchall():
+                resource_links[row["node_id"]].append(dict(row))
+        source_docs = []
+        if _table_exists(connection, "source_ingestion_documents"):
+            source_docs = [dict(row) for row in connection.execute(
+                """SELECT id,source_id,topic_ids_json,exam_ids_json,extraction_status,
+                          classification_status,rights_status,content_hash
+                   FROM source_ingestion_documents"""
+            ).fetchall()]
+        chunks = []
+        if _table_exists(connection, "knowledge_chunks"):
+            chunks = [dict(row) for row in connection.execute(
+                """SELECT id,source_type,source_key,exam_id,topic_ids_json
+                   FROM knowledge_chunks WHERE owner_user_id IS NULL"""
+            ).fetchall()]
+        notes = set()
+        if _table_exists(connection, "topic_study_materials"):
+            notes = {(row[0], row[1]) for row in connection.execute(
+                "SELECT exam_id,topic_id FROM topic_study_materials"
+            ).fetchall()}
+        questions = []
+        if _table_exists(connection, "pyq_questions") and _table_exists(connection, "resource_documents"):
+            questions = [dict(row) for row in connection.execute(
+                """SELECT d.exam_id,q.topic_ids_json FROM pyq_questions q
+                   JOIN resource_documents d ON d.id=q.document_id"""
+            ).fetchall() if row["exam_id"] in allowed]
+        crosswalks = 0
+        if _table_exists(connection, "syllabus_crosswalks"):
+            crosswalks = int(connection.execute("SELECT COUNT(*) FROM syllabus_crosswalks").fetchone()[0])
+
+    source_docs_by_topic = defaultdict(list)
+    for doc in source_docs:
+        for topic in _json_ids(doc.get("topic_ids_json")):
+            source_docs_by_topic[topic].append(doc)
+    chunks_by_topic = defaultdict(list)
+    for chunk in chunks:
+        # Exclude catalogue descriptions, syllabus headings, navigation links and
+        # publisher-reference placeholders from actual study-evidence coverage.
+        if chunk.get("source_type") not in {"official_source_material", "document_pages", "current_affairs"}:
             continue
-        with db.connect(database_path) as connection:
-            state = connection.execute("SELECT next_attempt_at FROM source_ingestion_state WHERE source_id=?",
-                                       (source["source_id"],)).fetchone()
-        if state and state[0] and state[0] > started:
-            continue
-        checked += 1
-        try:
-            source_records = 0
-            if fetcher:
-                html, status_code = fetcher(source["landing_url"])
-            else:
-                html, status_code = _fetch_page(source["landing_url"], host)
-            parser = _PageParser()
-            parser.feed(html)
-            page_title = source["title"]
-            excerpt = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
-            if len(excerpt) < 80:
-                raise ValueError("Publisher page contained too little extractable text")
-            clean_links = []
-            for link in parser.links:
-                target = urldefrag(urljoin(source["landing_url"], link["href"]))[0]
-                target_parsed = urlparse(target)
-                if target_parsed.scheme != "https" or not target_parsed.hostname:
-                    continue
-                label = link["label"]
-                if len(label) < 4:
-                    continue
-                clean_links.append({"label": label, "url": target})
-            # Augment page links with the publisher's declared sitemap, but keep
-            # all candidates on the registered host and within a strict per-source cap.
-            if not fetcher:
-                for sitemap_target in _publisher_sitemap_urls(source["landing_url"], host, limit=80):
-                    if sitemap_target == source["landing_url"] or any(item["url"] == sitemap_target for item in clean_links):
-                        continue
-                    path_label = urlparse(sitemap_target).path.rsplit("/", 1)[-1]
-                    label = re.sub(r"[-_]+", " ", path_label.rsplit(".", 1)[0]).strip() or "Official publication"
-                    clean_links.append({"label": label[:300], "url": sitemap_target})
-                    if len(clean_links) >= MAX_LINKS_PER_SOURCE:
-                        break
-            clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
-            with db.connect(database_path) as connection:
-                _record_page(connection, source, source["landing_url"], page_title,
-                             excerpt, clean_links, status_code,
-                             extraction_status="extracted_html", content_type="text/html",
-                             document_kind="publisher_landing_page")
-                extracted_html = 0
-                for link in clean_links:
-                    label = link["label"]
-                    if not re.search(r"pdf|report|publication|annual|survey|syllabus|paper|notification|act|judg|book|textbook|chapter|data|guideline|manual|strategy|plan", label, re.I):
-                        continue
-                    target = link["url"]
-                    target_parsed = urlparse(target)
-                    is_pdf = target_parsed.path.lower().endswith(".pdf") or bool(re.search(r"\bpdf\b", label, re.I))
-                    target_host = (target_parsed.hostname or "").lower()
-                    excerpt_text = label
-                    extraction_status = "metadata_only"
-                    content_type = "application/pdf" if is_pdf else "text/html"
-                    # Fetch real text only from the registered publisher host. Cross-host
-                    # links remain references until their host is independently allowlisted.
-                    # PDFs remain link-only until item-level reuse rights are established.
-                    if not is_pdf and target_host == host and extracted_html < 8:
-                        try:
-                            linked_html, linked_status = (fetcher(target) if fetcher
-                                else _fetch_page(target, host))
-                            linked_parser = _PageParser()
-                            linked_parser.feed(linked_html)
-                            candidate_text = re.sub(r"\s+", " ", " ".join(linked_parser.parts)).strip()
-                            if len(candidate_text) >= 120:
-                                excerpt_text = candidate_text
-                                extraction_status = "extracted_html"
-                                content_type = "text/html"
-                                linked_status = int(linked_status)
-                                extracted_html += 1
-                            else:
-                                linked_status = int(linked_status)
-                        except Exception:
-                            # A failed linked page must not discard the publisher's URL.
-                            linked_status = status_code
-                    else:
-                        linked_status = status_code
-                    _record_page(connection, source, target, label, excerpt_text,
-                                 [], linked_status, extraction_status=extraction_status,
-                                 content_type=content_type,
-                                 document_kind="pdf_reference" if is_pdf else "linked_publication")
-                    records += 1
-                    source_records += 1
-                records += 1
-                source_records += 1
-                connection.execute("""INSERT INTO source_ingestion_state(
-                    source_id,status,last_attempt_at,last_success_at,next_attempt_at,
-                    failure_count,last_error,documents_seen)
-                    VALUES(?,?,?,?,?,0,'',?)
-                    ON CONFLICT(source_id) DO UPDATE SET status='completed',
-                    last_attempt_at=excluded.last_attempt_at,last_success_at=excluded.last_success_at,
-                    next_attempt_at=excluded.next_attempt_at,failure_count=0,last_error='',
-                    documents_seen=excluded.documents_seen""",
-                    (source["source_id"], "completed", started, started,
-                     (datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(), source_records))
-            succeeded += 1
-        except Exception as exc:
-            failed += 1
-            error = type(exc).__name__ + ": " + str(exc)[:250]
-            errors.append(source["source_id"] + ": " + error)
-            with db.connect(database_path) as connection:
-                previous = connection.execute("SELECT failure_count FROM source_ingestion_state WHERE source_id=?",
-                                              (source["source_id"],)).fetchone()
-                failures = int(previous[0]) + 1 if previous else 1
-                delay_hours = min(24 * 7, 2 ** min(failures, 7))
-                connection.execute("""INSERT INTO source_ingestion_state(
-                    source_id,status,last_attempt_at,next_attempt_at,failure_count,last_error)
-                    VALUES(?,?,?,?,?,?)
-                    ON CONFLICT(source_id) DO UPDATE SET status='failed',
-                    last_attempt_at=excluded.last_attempt_at,next_attempt_at=excluded.next_attempt_at,
-                    failure_count=excluded.failure_count,last_error=excluded.last_error""",
-                    (source["source_id"], "failed", started,
-                     (datetime.now(timezone.utc)+timedelta(hours=delay_hours)).isoformat(),
-                     failures, error))
-    return {"status": "completed_with_warnings" if failed else "completed",
-            "sources_checked": checked, "sources_succeeded": succeeded,
-            "sources_failed": failed, "documents_indexable": records, "errors": errors,
-            "started_at": started}
+        for topic in _json_ids(chunk.get("topic_ids_json")):
+            chunks_by_topic[topic].append(chunk)
+    pyqs_by_topic = defaultdict(int)
+    for question in questions:
+        for topic in _json_ids(question.get("topic_ids_json")):
+            pyqs_by_topic[(question["exam_id"], topic)] += 1
 
-
-def source_acquisition_status(database_path: str) -> dict:
-    """Return honest, operational coverage for the automatic source pipeline."""
-    ensure_source_acquisition_schema(database_path)
-    with db.connect(database_path) as connection:
-        connection.row_factory = db.Row
-        totals = connection.execute("""SELECT COUNT(*) AS documents,
-            SUM(CASE WHEN extraction_status='extracted_html' THEN 1 ELSE 0 END) AS extracted_html,
-            SUM(CASE WHEN extraction_status='extracted_html' AND rights_status IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS rights_eligible_html,
-            SUM(CASE WHEN extraction_status='extracted_html' AND rights_status NOT IN ('licensed','public_domain') THEN 1 ELSE 0 END) AS extracted_link_only_html,
-            SUM(CASE WHEN extraction_status='metadata_only' THEN 1 ELSE 0 END) AS metadata_only,
-            SUM(CASE WHEN document_kind='pdf_reference' THEN 1 ELSE 0 END) AS pdf_references,
-            SUM(CASE WHEN classification_status='auto_classified' THEN 1 ELSE 0 END) AS auto_classified,
-            SUM(CASE WHEN classification_status IN ('metadata_only','needs_auto_reprocess','pending') THEN 1 ELSE 0 END) AS awaiting_classification,
-            SUM(CASE WHEN classification_status='needs_auto_reprocess' THEN 1 ELSE 0 END) AS low_confidence,
-            SUM(CASE WHEN rights_status='link_only' THEN 1 ELSE 0 END) AS link_only
-            FROM source_ingestion_documents""").fetchone()
-        classification_attempts = int(connection.execute(
-            "SELECT COALESCE(SUM(classification_attempts),0) FROM source_ingestion_documents"
-        ).fetchone()[0])
-        classification_retries = int(connection.execute(
-            "SELECT COUNT(*) FROM source_ingestion_documents WHERE classification_next_attempt_at IS NOT NULL"
-        ).fetchone()[0])
-        classification_due = int(connection.execute(
-            """SELECT COUNT(*) FROM source_ingestion_documents
-               WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
-                 AND length(trim(excerpt_text))>=250
-                 AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)""",
-            (now_iso(),)
-        ).fetchone()[0])
-        version_count = int(connection.execute(
-            "SELECT COUNT(*) FROM source_ingestion_document_versions"
-        ).fetchone()[0])
-        statuses = {}
-        for field in ("extraction_status", "classification_status", "ocr_status", "document_kind"):
-            statuses[field] = {
-                str(row["value"] or "unknown"): int(row["count"] or 0)
-                for row in connection.execute(
-                    f"SELECT {field} AS value,COUNT(*) AS count FROM source_ingestion_documents GROUP BY {field}"
-                ).fetchall()
-            }
-        sources = [dict(row) for row in connection.execute("""SELECT s.source_id,s.title,
-            s.authority_level,COALESCE(st.status,'pending') AS status,
-            st.last_attempt_at,st.last_success_at,st.next_attempt_at,
-            COALESCE(st.failure_count,0) AS failure_count,
-            COALESCE(st.last_error,'') AS last_error,
-            COALESCE(st.documents_seen,0) AS documents_seen
-            FROM resource_sources s LEFT JOIN source_ingestion_state st ON st.source_id=s.source_id
-            WHERE s.enabled=1 ORDER BY s.authority_level,s.title""").fetchall()]
-    return {
-        "documents_total": int(totals["documents"] or 0),
-        "document_versions_preserved": version_count,
-        "extracted_html": int(totals["extracted_html"] or 0),
-        "rights_eligible_html": int(totals["rights_eligible_html"] or 0),
-        "extracted_link_only_html": int(totals["extracted_link_only_html"] or 0),
-        "metadata_only": int(totals["metadata_only"] or 0),
-        "pdf_references": int(totals["pdf_references"] or 0),
-        "automatically_classified": int(totals["auto_classified"] or 0),
-        "awaiting_automatic_classification": int(totals["awaiting_classification"] or 0),
-        "low_confidence_queued_for_retry": int(totals["low_confidence"] or 0),
-        "classification_attempts_total": classification_attempts,
-        "classification_retries_scheduled": classification_retries,
-        "classification_records_due": classification_due,
-        "link_only_rights_records": int(totals["link_only"] or 0),
-        "status_breakdown": statuses,
-        "sources": sources,
-        "workflow": {
-            "discovery": "scheduled_allowlisted_publishers",
-            "extraction": "bounded_html_text_and_link_metadata",
-            "pdfs": "publisher_link_only_until_item_level_reuse_rights_are_verified",
-            "classification": "deterministic_taxonomy_then_configured_free_or_local_ai",
-            "low_confidence": "queued_for_automatic_reprocessing",
-            "candidate_manual_tagging": False,
-        },
-        "notice": "Publisher HTML may be fetched for discovery and classification, but text is indexed as shared study evidence only when item-level reuse rights are explicitly marked licensed or public_domain. Other HTML and PDF records remain publisher references; a PDF link does not mean its contents were extracted."
-    }
-
-
-async def classify_source_documents_with_ai(database_path: str, limit: int = 24) -> dict:
-    """Use configured free/local AI to classify source excerpts the deterministic crosswalk could not map."""
-    taxonomy_path = Path(__file__).resolve().parents[2] / "data" / "catalogs" / "gs_topic_taxonomy.json"
-    taxonomy = json.loads(taxonomy_path.read_text(encoding="utf-8"))
-    topic_catalog = []
-    for domain in taxonomy.get("domains", []):
-        topic_catalog.append({"topic_id": domain["id"], "title": domain["name"]})
-        for item in domain.get("subtopics", []):
-            topic_catalog.append({"topic_id": f"{domain['id']}.{item[0]}", "title": item[1]})
-    allowed_ids = {item["topic_id"] for item in topic_catalog}
-    with db.connect(database_path) as connection:
-        connection.row_factory = db.Row
-        rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json,
-                classification_attempts,classification_next_attempt_at
-            FROM source_ingestion_documents
-            WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
-              AND length(trim(excerpt_text))>=250
-              AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)
-            ORDER BY COALESCE(classification_next_attempt_at,''),fetched_at DESC,id LIMIT ?""",
-            (now_iso(), max(1,min(200,limit)))).fetchall()
-    if not rows:
-        return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
-    processed = classified = failures = 0
-    for offset in range(0,len(rows),8):
-        batch = rows[offset:offset+8]
-        input_data = {
-            "topic_catalogue": topic_catalog,
-            "documents": [{
-                "document_id": int(row["id"]), "title": row["title"],
-                "publisher": row["publisher"], "exam_ids": json.loads(row["exam_ids_json"] or "[]"),
-                "excerpt": row["excerpt_text"][:3500],
-            } for row in batch],
-        }
-        instructions = (
-            "You classify official study-source excerpts for a civil-services preparation platform. "
-            "Use only the supplied excerpt and allowed topic catalogue. Choose up to five specific topic IDs. "
-            "Do not infer a topic from a publisher name alone. If evidence is weak, return an empty topic_ids list "
-            "and confidence below 0.55. Return a JSON object with a classifications array; each item must contain document_id, topic_ids, confidence and rationale. "
-            "Never invent topic IDs or write study notes."
+    items = []
+    for node in nodes:
+        topic = node.get("taxonomy_topic_id") or ""
+        links = resource_links.get(node["node_id"], [])
+        docs = source_docs_by_topic.get(topic, []) if topic else []
+        docs = [doc for doc in docs if node["exam_id"] in _json_ids(doc.get("exam_ids_json"))]
+        indexed = chunks_by_topic.get(topic, []) if topic else []
+        indexed = [chunk for chunk in indexed if not chunk.get("exam_id") or chunk.get("exam_id") == node["exam_id"]]
+        note_exists = bool(topic and (node["exam_id"], topic) in notes)
+        pyq_count = pyqs_by_topic[(node["exam_id"], topic)] if topic else 0
+        extracted_docs = [doc for doc in docs if doc.get("extraction_status") == "extracted_html"]
+        eligible_docs = [doc for doc in extracted_docs if doc.get("rights_status") in {"licensed", "public_domain"}]
+        if not topic:
+            state = "taxonomy_mapping_missing"
+        elif note_exists:
+            state = "learning_material_available"
+        elif indexed:
+            state = "indexed_evidence_material_not_generated"
+        elif eligible_docs:
+            state = "acquired_evidence_not_indexed"
+        elif docs:
+            state = "publisher_reference_only"
+        elif links:
+            state = "sources_mapped_not_yet_acquired"
+        else:
+            state = "no_source_mapping"
+        priority = (
+            10 if note_exists else
+            100 if not topic else
+            95 if not links else
+            90 if not docs else
+            85 if not eligible_docs else
+            75 if not indexed else 65
         )
-        try:
-            response = await generate_json(instructions=instructions,input_data=input_data,max_output_tokens=2200)
-            candidates = response.get("data",{}).get("classifications",[])
-            by_id = {int(item["document_id"]):item for item in candidates
-                     if isinstance(item,dict) and str(item.get("document_id","")).isdigit()}
-            with db.connect(database_path) as connection:
-                for row in batch:
-                    candidate = by_id.get(int(row["id"]),{})
-                    raw_ids = candidate.get("topic_ids",[]) if isinstance(candidate,dict) else []
-                    exam_ids = json.loads(row["exam_ids_json"] or "[]")
-                    document_allowed = {item for item in allowed_ids
-                        if (not item.startswith("ifos.") or any(exam in {"upsc_ifos","uppsc_acf_rfo"} for exam in exam_ids))
-                        and (not item.startswith("up.state_specific") or any(exam in {"uppsc_pcs","uppsc_acf_rfo"} for exam in exam_ids))}
-                    topics = list(dict.fromkeys(item for item in raw_ids[:5]
-                                                if isinstance(item,str) and item in document_allowed))
-                    try:
-                        confidence = max(0.0,min(1.0,float(candidate.get("confidence",0))))
-                    except (TypeError,ValueError):
-                        confidence = 0.0
-                    if confidence < 0.55:
-                        topics = []
-                    context = {
-                        "classifier":"free_local_ai","provider":response.get("provider"),
-                        "model":response.get("model"),"confidence":confidence,
-                        "rationale":str(candidate.get("rationale",""))[:500],
-                        "review_required":False,
-                    }
-                    attempt = int(row["classification_attempts"] or 0) + 1
-                    retry_hours = min(24 * 30, 2 ** min(attempt, 10))
-                    next_attempt = None if topics else (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
-                    connection.execute("""UPDATE source_ingestion_documents
-                        SET topic_ids_json=?,classification_confidence=?,classification_status=?,
-                            classification_context_json=?,classification_attempts=?,
-                            classification_last_attempt_at=?,classification_next_attempt_at=?,last_error=''
-                        WHERE id=?""",
-                        (json.dumps(topics),confidence,"auto_classified" if topics else "needs_auto_reprocess",
-                         json.dumps(context),attempt,now_iso(),next_attempt,int(row["id"])))
-                    processed += 1
-                    classified += bool(topics)
-        except (AIProviderNotConfigured,AIProviderError,ValueError,KeyError,TypeError):
-            failures += len(batch)
-            with db.connect(database_path) as connection:
-                for row in batch:
-                    attempt = int(row["classification_attempts"] or 0) + 1
-                    retry_hours = min(24 * 30, 2 ** min(attempt, 10))
-                    next_attempt = (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
-                    connection.execute("""UPDATE source_ingestion_documents
-                        SET classification_attempts=?,classification_last_attempt_at=?,
-                            classification_next_attempt_at=?,last_error='Automatic classification provider unavailable'
-                        WHERE id=?""", (attempt,now_iso(),next_attempt,int(row["id"])))
-    return {"status":"completed_with_warnings" if failures else "completed",
-            "documents_processed":processed,"documents_classified":classified,
-            "provider_failures":failures,
-            "low_confidence_queued":max(0,processed-classified),
-            "retry_policy":"exponential_backoff_capped_at_30_days"}
+        if pyq_count:
+            priority = min(100, priority + min(10, pyq_count))
+        items.append({
+            **node,
+            "taxonomy_mapped": bool(topic),
+            "mapped_sources": links,
+            "mapped_source_count": len(links),
+            "discovered_source_documents": len(docs),
+            "extracted_source_documents": len(extracted_docs),
+            "rights_eligible_documents": len(eligible_docs),
+            "indexed_evidence_chunks": len(indexed),
+            "generated_learning_material": note_exists,
+            "mapped_pyq_question_count": pyq_count,
+            "coverage_status": state,
+            "acquisition_priority": priority,
+        })
+    items.sort(key=lambda item: (-item["acquisition_priority"], item["exam_id"], item["stage"], item["title"]))
+    truncated = len(items) > limit
+    visible = items[:limit]
+    summaries = {}
+    for key, label in EXAMS.items():
+        if key not in allowed:
+            continue
+        rows = [item for item in items if item["exam_id"] == key]
+        leaf_rows = [item for item in rows if item["node_type"] in {"topic", "subtopic", "optional"}]
+        summaries[key] = {
+            "exam_name": label,
+            "syllabus_nodes": len(rows),
+            "learning_units": len(leaf_rows),
+            "taxonomy_mapped_units": sum(bool(item["taxonomy_mapped"]) for item in leaf_rows),
+            "units_with_source_mappings": sum(bool(item["mapped_source_count"]) for item in leaf_rows),
+            "units_with_discovered_documents": sum(bool(item["discovered_source_documents"]) for item in leaf_rows),
+            "units_with_extracted_documents": sum(bool(item["extracted_source_documents"]) for item in leaf_rows),
+            "units_with_indexed_evidence": sum(bool(item["indexed_evidence_chunks"]) for item in leaf_rows),
+            "units_with_generated_material": sum(bool(item["generated_learning_material"]) for item in leaf_rows),
+            "units_with_mapped_pyqs": sum(bool(item["mapped_pyq_question_count"]) for item in leaf_rows),
+            "gaps": {
+                status: sum(item["coverage_status"] == status for item in leaf_rows)
+                for status in (
+                    "taxonomy_mapping_missing", "no_source_mapping", "sources_mapped_not_yet_acquired",
+                    "publisher_reference_only", "acquired_evidence_not_indexed",
+                    "indexed_evidence_material_not_generated",
+                )
+            },
+        }
+    return {
+        "target_year": target_year,
+        "exam_summaries": summaries,
+        "items": visible,
+        "total_nodes": len(items),
+        "returned_nodes": len(visible),
+        "truncated": truncated,
+        "cross_exam_crosswalk_count": crosswalks,
+        "classification_queue": {
+            "unmapped_or_low_confidence_source_documents": sum(
+                doc.get("classification_status") in {"metadata_only", "needs_auto_reprocess", "pending"}
+                for doc in source_docs
+            )
+        },
+        "semantics": {
+            "link_is_not_content": True,
+            "rights_restricted_text_counts_as_reference_only": True,
+            "historical_cycle_is_not_promoted_to_target_year": True,
+            "coverage_percentages_are_not_claimed": True,
+        },
+        "notice": (
+            "This is an evidence and gap audit of records currently present in PrepCompass. "
+            "A syllabus node or source link is not proof of a complete official syllabus or a complete study chapter. "
+            "Only licensed/public-domain acquired evidence is counted as rights-eligible; publisher references remain references. "
+            "Past-cycle syllabus records are not automatically treated as valid for the target year."
+        ),
+    }
