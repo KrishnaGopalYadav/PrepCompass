@@ -160,6 +160,13 @@ class _PageParser(HTMLParser):
             self._anchor_text.append(text)
 
 
+def _publisher_hosts_match(first: str, second: str) -> bool:
+    """Treat a publisher's www and apex host as the same host, but no other subdomain."""
+    left = (first or "").lower().rstrip(".")
+    right = (second or "").lower().rstrip(".")
+    return left == right or left.removeprefix("www.") == right.removeprefix("www.")
+
+
 def _safe_source_url(url: str, expected_host: str) -> str:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -476,7 +483,9 @@ def sync_official_syllabus_document_references(database_path: str) -> dict:
                 doc.username or doc.password or doc.port not in (None,443)):
                 continue
             publisher = next((item for item in publishers
-                if (urlparse(item["landing_url"] or "").hostname or "").lower() == doc.hostname.lower()),None)
+                if _publisher_hosts_match(
+                    urlparse(item["landing_url"] or "").hostname or "", doc.hostname
+                )),None)
             if not publisher:
                 unmatched += 1
                 continue

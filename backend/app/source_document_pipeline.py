@@ -20,7 +20,7 @@ from pypdf import PdfReader
 
 from app import db
 from app.document_pipeline import OCR_AVAILABLE
-from app.source_acquisition import _publisher_robots_allows, _safe_source_url
+from app.source_acquisition import _publisher_robots_allows, _safe_source_url, _publisher_hosts_match
 
 MAX_PDF_BYTES = 15 * 1024 * 1024
 MAX_PDF_PAGES = 500
@@ -133,8 +133,10 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
         for doc in docs:
             entry = policy.get(doc["source_id"])
             host = (urlparse(doc["landing_url"] or "").hostname or "").lower()
+            from app.source_acquisition import _publisher_hosts_match
             matches = bool(entry and any(doc["document_url"].startswith(prefix) and
-                (urlparse(prefix).hostname or "").lower() == host for prefix in entry["document_url_prefixes"]))
+                _publisher_hosts_match(urlparse(prefix).hostname or "", host)
+                for prefix in entry["document_url_prefixes"]))
             if matches:
                 changed = (doc["rights_status"] != entry["rights_status"] or
                            doc.get("rights_basis","") != entry["rights_basis"] or
@@ -193,7 +195,7 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
 
 def _download_pdf(url: str, expected_host: str, max_bytes: int = MAX_PDF_BYTES) -> bytes:
     current = _safe_source_url(url, expected_host)
-    if (urlparse(current).hostname or "").lower() != expected_host.lower():
+    if not _publisher_hosts_match(urlparse(current).hostname or "", expected_host):
         raise ValueError("PDF host differs from the registered publisher host")
     chunks = []
     total = 0
@@ -208,7 +210,7 @@ def _download_pdf(url: str, expected_host: str, max_bytes: int = MAX_PDF_BYTES) 
                     if not location:
                         raise ValueError("PDF publisher returned an empty redirect")
                     current = _safe_source_url(urljoin(current, location), expected_host)
-                    if (urlparse(current).hostname or "").lower() != expected_host.lower():
+                    if not _publisher_hosts_match(urlparse(current).hostname or "", expected_host):
                         raise ValueError("PDF redirect left the registered publisher host")
                     continue
                 if response.status_code != 200:
@@ -288,7 +290,7 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
         try:
             host = (urlparse(doc["landing_url"] or "").hostname or "").lower()
             url = doc["document_url"]
-            if not host or (urlparse(url).hostname or "").lower() != host:
+            if not host or not _publisher_hosts_match(urlparse(url).hostname or "", host):
                 raise ValueError("PDF URL must remain on the registered publisher host")
             raw = (downloader(url, host) if downloader else _download_pdf(url, host))
             if not isinstance(raw, bytes) or len(raw) < 8 or len(raw) > MAX_PDF_BYTES or not raw.startswith(b"%PDF-"):

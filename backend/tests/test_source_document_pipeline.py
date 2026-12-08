@@ -151,3 +151,21 @@ def test_reuse_policy_controls_html_indexing_and_revocation_purges_excerpt(tmp_p
         row = connection.execute("""SELECT rights_status,extraction_status,excerpt_text
             FROM source_ingestion_documents WHERE document_kind='publisher_page'""").fetchone()
     assert row[0] == "link_only" and row[1] == "metadata_only" and row[2] == ""
+
+
+
+def test_www_and_apex_publisher_hosts_are_accepted_as_same_publisher(tmp_path, monkeypatch):
+    import app.source_document_pipeline as pipeline
+    path = setup(tmp_path / "source-pdf-www-host.db")
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_documents SET
+            document_url='https://www.indiacode.nic.in/open/forest-law.pdf'
+            WHERE source_id='indiacode'""")
+    monkeypatch.setattr(pipeline, "STORAGE_ROOT", tmp_path / "www-pdfs")
+    monkeypatch.setattr(pipeline, "_publisher_robots_allows", lambda url, host: True)
+    raw = make_pdf("Forest law protects biodiversity, forest administration and conservation.")
+    result = run_authorised_pdf_acquisition(path, policy(), downloader=lambda url, host: raw)
+    assert result["pdfs_downloaded"] == 1
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT rights_status,extraction_status FROM source_ingestion_documents").fetchone()
+    assert row[0] == "licensed" and row[1] == "extracted_pdf"
