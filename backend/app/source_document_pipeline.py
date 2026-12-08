@@ -46,6 +46,7 @@ def ensure_source_pdf_schema(database_path: str) -> None:
             "page_count": "INTEGER",
             "document_next_attempt_at": "TEXT",
             "document_last_checked_at": "TEXT",
+            "document_retry_count": "INTEGER NOT NULL DEFAULT 0",
         }
         for name, definition in additions.items():
             if name not in columns:
@@ -234,7 +235,8 @@ def _extract_pages(raw: bytes) -> tuple[list[tuple[int,str,str]], str]:
     finally:
         if pdf_doc is not None:
             pdf_doc.close()
-    ocr_status = "completed" if ocr_used else "unavailable" if any(method == "no_text" for _,_,method in pages) and not OCR_AVAILABLE else "not_required"
+    needs_ocr = any(method == "no_text" for _,_,method in pages)
+    ocr_status = ("completed" if ocr_used else "failed") if OCR_AVAILABLE and needs_ocr else "unavailable" if needs_ocr else "not_required"
     return pages, ocr_status
 
 
@@ -267,7 +269,15 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
             if not isinstance(raw, bytes) or len(raw) < 8 or len(raw) > MAX_PDF_BYTES or not raw.startswith(b"%PDF-"):
                 raise ValueError("Downloader did not return a bounded valid PDF")
             digest = hashlib.sha256(raw).hexdigest()
+            if doc.get("document_hash") == digest and doc.get("extraction_status") == "extracted_pdf":
+                with db.connect(database_path) as connection:
+                    connection.execute("""UPDATE source_ingestion_documents SET
+                        document_last_checked_at=?,document_next_attempt_at=NULL,last_error=''
+                        WHERE id=?""", (now_iso(),doc["id"]))
+                skipped += 1
+                continue
             pages, ocr_status = _extract_pages(raw)
+            extraction_status = "extracted_pdf" if any(text.strip() for _,text,_ in pages) else "needs_ocr"
             safe_source = re.sub(r"[^a-zA-Z0-9._-]", "_", doc["source_id"])
             target_dir = STORAGE_ROOT / safe_source
             target_dir.mkdir(parents=True, exist_ok=True)
@@ -290,20 +300,20 @@ def run_authorised_pdf_acquisition(database_path: str, policy: dict | None = Non
                         (doc["id"],page_no,text,hashlib.sha256(text.encode("utf-8")).hexdigest(),method,len(text)))
                     pages_saved += int(bool(text))
                 connection.execute("""UPDATE source_ingestion_documents SET storage_path=?,document_hash=?,
-                    page_count=?,extraction_status='extracted_pdf',ocr_status=?,document_next_attempt_at=NULL,
-                    document_last_checked_at=?,last_error='',retry_count=0,fetched_at=? WHERE id=?""",
-                    (str(target),digest,len(pages),ocr_status,now_iso(),now_iso(),doc["id"]))
+                    page_count=?,extraction_status=?,ocr_status=?,document_next_attempt_at=NULL,
+                    document_last_checked_at=?,document_retry_count=0,last_error='',fetched_at=? WHERE id=?""",
+                    (str(target),digest,len(pages),extraction_status,ocr_status,now_iso(),now_iso(),doc["id"]))
                 connection.commit()
             downloaded += 1
         except Exception as exc:
             failures += 1
-            attempt = int(doc.get("retry_count") or 0) + 1
+            attempt = int(doc.get("document_retry_count") or 0) + 1
             delay = min(24*30, 2 ** min(attempt, 10))
             next_attempt = (datetime.now(timezone.utc)+timedelta(hours=delay)).isoformat()
             error = type(exc).__name__ + ": " + str(exc)[:250]
             errors.append(f"document={doc['id']}: {error}")
             with db.connect(database_path) as connection:
-                connection.execute("""UPDATE source_ingestion_documents SET retry_count=?,
+                connection.execute("""UPDATE source_ingestion_documents SET document_retry_count=?,
                     document_next_attempt_at=?,last_error=? WHERE id=?""",
                     (attempt,next_attempt,error,doc["id"]))
     return {"status":"completed_with_warnings" if failures else "completed",
