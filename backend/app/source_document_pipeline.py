@@ -125,7 +125,8 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
         docs = [dict(row) for row in connection.execute("""SELECT d.id,d.source_id,d.document_url,
-            d.rights_status,d.rights_policy_managed,d.storage_path,s.landing_url
+            d.rights_status,d.rights_policy_managed,d.rights_basis,d.rights_evidence_url,
+            d.document_kind,d.storage_path,s.landing_url
             FROM source_ingestion_documents d JOIN resource_sources s ON s.source_id=d.source_id
             """).fetchall()]
         allowed = reset = enabled = 0
@@ -160,8 +161,7 @@ def apply_reuse_policy(database_path: str, policy: dict) -> dict:
                     rights_basis='',rights_evidence_url='',rights_verified_at=NULL,rights_policy_managed=0,
                     storage_path=NULL,document_hash=NULL,page_count=NULL,extraction_status='metadata_only',
                     ocr_status='pending_rights_check',document_next_attempt_at=NULL,document_last_checked_at=NULL,
-                    excerpt_text=CASE WHEN document_kind='pdf_reference' THEN excerpt_text ELSE '' END,
-                    extraction_status=CASE WHEN document_kind='pdf_reference' THEN 'metadata_only' ELSE 'metadata_only' END
+                    excerpt_text=''
                     WHERE id=?""", (doc["id"],))
                 reset += 1
     root = STORAGE_ROOT.resolve()
