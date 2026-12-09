@@ -4,7 +4,7 @@ from app.original_materials import load_original_materials, original_material_co
 def test_original_material_library_is_populated_and_exam_mapped():
     items = load_original_materials()
     coverage = original_material_coverage()
-    assert coverage["material_count"] >= 8
+    assert coverage["material_count"] >= 16
     assert coverage["topic_mappings"] >= 10
     for exam_id in ("upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"):
         assert coverage["exam_coverage"][exam_id] > 0
