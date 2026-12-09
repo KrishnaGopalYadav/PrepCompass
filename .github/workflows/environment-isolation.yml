@@ -1,0 +1,37 @@
+name: Environment isolation
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  compose-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate helper shell syntax
+        run: bash -n scripts/prepcompass-env.sh
+      - name: Generate isolated environment configurations
+        run: |
+          bash scripts/prepcompass-env.sh init dev
+          bash scripts/prepcompass-env.sh init release
+      - name: Validate Compose configuration and isolation boundaries
+        run: |
+          bash scripts/prepcompass-env.sh config dev > /tmp/prepcompass-dev-compose.yml
+          bash scripts/prepcompass-env.sh config release > /tmp/prepcompass-release-compose.yml
+          python - <<'PY'
+          from pathlib import Path
+          dev = Path("/tmp/prepcompass-dev-compose.yml").read_text()
+          release = Path("/tmp/prepcompass-release-compose.yml").read_text()
+          assert "prepcompass_dev" in dev and "prepcompass_release" not in dev
+          assert "prepcompass_release" in release and "prepcompass_dev" not in release
+          assert "./.prepcompass/dev/data:/app/data" in dev
+          assert "./.prepcompass/release/data:/app/data" in release
+          assert "127.0.0.1:5433:5432" in dev
+          assert "127.0.0.1:5434:5432" in release
+          assert "PREPCOMPASS_ALLOW_SYNTHETIC_DATA: \"true\"" in dev
+          assert "PREPCOMPASS_ALLOW_SYNTHETIC_DATA: \"false\"" in release
+          print("Development and release-candidate Compose stacks are isolated.")
+          PY
+      - name: Remove generated local secrets
+        if: always()
+        run: rm -f .env.dev .env.release backend/.env.dev backend/.env.release
