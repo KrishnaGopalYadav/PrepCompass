@@ -1,17 +1,16 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: prepcompass-db
     environment:
-      POSTGRES_DB: prepcompass
-      POSTGRES_USER: prepcompass
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prepcompass_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-prepcompass}
+      POSTGRES_USER: ${POSTGRES_USER:-prepcompass}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the selected environment file}
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
     volumes:
       - prepcompass-postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U prepcompass -d prepcompass"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prepcompass} -d ${POSTGRES_DB:-prepcompass}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -21,24 +20,26 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: prepcompass-api
     env_file:
-      - path: ./backend/.env
+      - path: ${BACKEND_ENV_FILE:-./backend/.env}
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
+      PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
+      PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
+      PREPCOMPASS_DATA_ROOT: /app/data
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcompass}}
       DATABASE_PATH: /app/data/prepcompass.db
       APP_VERSION: ${APP_VERSION:-0.3.0}
       MINIMUM_SUPPORTED_APP_VERSION: ${MINIMUM_SUPPORTED_APP_VERSION:-0.1.0}
       RELEASE_CHANNEL: ${RELEASE_CHANNEL:-stable}
       RELEASE_NOTES_URL: ${RELEASE_NOTES_URL:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3011,http://127.0.0.1:3011}
-      FRONTEND_URL: http://localhost:3011
-      BACKEND_URL: http://localhost:8011
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3011}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8011}
     ports:
-      - "8011:8000"
+      - "127.0.0.1:${API_HOST_PORT:-8011}:8000"
     volumes:
-      - ./backend/data:/app/data
+      - ${PREPCOMPASS_DATA_DIR:-./backend/data}:/app/data
     depends_on:
       db:
         condition: service_healthy
@@ -54,11 +55,11 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_BASE_URL: http://localhost:8011
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8011}
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8011
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8011}
     ports:
-      - "3011:3000"
+      - "127.0.0.1:${WEB_HOST_PORT:-3011}:3000"
     depends_on:
       - api
     restart: unless-stopped
@@ -67,12 +68,14 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: prepcompass-current-affairs-worker
     env_file:
-      - path: ./backend/.env
+      - path: ${BACKEND_ENV_FILE:-./backend/.env}
         required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
+      PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
+      PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
+      PREPCOMPASS_DATA_ROOT: /app/data
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcompass}}
       DATABASE_PATH: /app/data/prepcompass.db
       CURRENT_AFFAIRS_POLL_SECONDS: 21600
       CURRENT_AFFAIRS_RELEVANCE_REFRESH_SECONDS: 86400
@@ -82,7 +85,7 @@ services:
       PYQ_SOURCE_DISCOVERY_SECONDS: 86400
     command: ["python", "-m", "app.current_affairs_worker"]
     volumes:
-      - ./backend/data:/app/data
+      - ${PREPCOMPASS_DATA_DIR:-./backend/data}:/app/data
     depends_on:
       db:
         condition: service_healthy
