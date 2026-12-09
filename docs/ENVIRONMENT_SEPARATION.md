@@ -19,8 +19,8 @@ volumes, host ports, backend secrets files, and document/knowledge data director
 From the repository root:
 
 ```bash
-./scripts/prepcompass-env.sh init dev
-./scripts/prepcompass-env.sh init release
+bash scripts/prepcompass-env.sh init dev
+bash scripts/prepcompass-env.sh init release
 ```
 
 Each command generates a unique database password and creates a separate backend
@@ -31,17 +31,17 @@ environment.
 Start either or both projects:
 
 ```bash
-./scripts/prepcompass-env.sh up dev
-./scripts/prepcompass-env.sh up release
+bash scripts/prepcompass-env.sh up dev
+bash scripts/prepcompass-env.sh up release
 ```
 
 Useful commands:
 
 ```bash
-./scripts/prepcompass-env.sh ps dev
-./scripts/prepcompass-env.sh logs release
-./scripts/prepcompass-env.sh config release
-./scripts/prepcompass-env.sh down dev
+bash scripts/prepcompass-env.sh ps dev
+bash scripts/prepcompass-env.sh logs release
+bash scripts/prepcompass-env.sh config release
+bash scripts/prepcompass-env.sh down dev
 ```
 
 The projects can run simultaneously. Compose project names scope the containers,
