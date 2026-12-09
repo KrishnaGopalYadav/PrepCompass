@@ -119,3 +119,33 @@ def test_practice_generation_does_not_call_ai_with_single_source(tmp_path, monke
     with db.connect(path) as connection:
         state = connection.execute("SELECT status FROM practice_generation_state").fetchone()[0]
     assert state == "insufficient_evidence"
+
+
+def test_practice_answer_key_is_hidden_until_submission_and_attempt_is_saved(tmp_path):
+    path = str(tmp_path / "practice-scoring.db")
+    _setup(path)
+    questions = _questions()
+    with db.connect(path) as connection:
+        cursor = connection.execute("""INSERT INTO generated_practice_sets(
+            user_id,exam_id,topic_id,title,questions_json,citations_json,source_fingerprint,
+            confidence,provider,model,generated_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (1, "upsc_cse", "polity.federalism", "Federalism",
+             json.dumps(questions), json.dumps([]), "fingerprint", 0.9,
+             "ollama", "test", "2026-12-09", "2026-12-09"))
+        set_id = cursor.lastrowid
+
+    public_set = practice.list_generated_practice_sets(path, 1)["items"][0]
+    assert all("correct_option" not in question for question in public_set["questions"])
+
+    answers = {question["id"]: question["correct_option"] for question in questions}
+    result = practice.score_generated_practice_set(path, 1, set_id, answers)
+    assert result["score"] == 5
+    assert result["total"] == 5
+    assert result["percentage"] == 100.0
+
+    try:
+        practice.score_generated_practice_set(path, 2, set_id, answers)
+        assert False, "another user's practice set must not be accessible"
+    except LookupError:
+        pass
