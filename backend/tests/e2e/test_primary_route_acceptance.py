@@ -4,6 +4,7 @@ This intentionally accepts honest empty states (for accounts without content) bu
 rejects blank pages, auth loops, unhandled JS exceptions and failed server responses.
 """
 import os
+import re
 import uuid
 
 import pytest
