@@ -146,6 +146,12 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     second = rebuild_knowledge_index(path, 1)
     assert first["chunk_count"] == second["chunk_count"]
     assert second["source_counts"]["base_materials"] > 0
+    assert second["source_counts"]["original_materials"] > 0
+    original_notes = retrieve_knowledge(
+        path, 1, "constitutionalism basic structure doctrine",
+        exam_id="upsc_cse", topic_ids=["gs.polity_governance.constitution"],
+    )
+    assert any(item["source_type"] == "prepcompass_original_material" for item in original_notes)
     assert second["source_counts"]["official_source_materials"] == 1
     assert second["source_counts"]["official_source_references"] == 1
     assert second["source_counts"]["pyq_paper_catalog"] > 0
@@ -211,11 +217,16 @@ def test_knowledge_api_requires_auth_and_returns_source_extracts(tmp_path, monke
     ensure_knowledge_schema(main.DATABASE_PATH)
     client = TestClient(main.app)
     assert client.post("/api/knowledge/index").status_code == 401
+    assert client.get("/api/materials/original").status_code == 401
     assert client.post("/api/knowledge/semantic-index", json={}).status_code == 401
     registered = client.post("/api/auth/register", json={
         "email":"rag@example.com","display_name":"RAG Test","password":"safe-password-123"
     })
     assert registered.status_code == 201
+    original_materials = client.get("/api/materials/original?exam_id=upsc_cse")
+    assert original_materials.status_code == 200
+    assert original_materials.json()["count"] > 0
+    assert all(item["ownership"] == "first_party_original" for item in original_materials.json()["items"])
     indexed = client.post("/api/knowledge/index")
     assert indexed.status_code == 200
     assert indexed.json()["chunk_count"] > 0
