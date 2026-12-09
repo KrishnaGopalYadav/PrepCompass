@@ -40,6 +40,16 @@ def _postgres_pool(url: str):
         return pool
 
 
+def pool_status():
+    with _POOL_LOCK:
+        pools = list(_POOLS.values())
+    return {
+        "backend": "psycopg_pool" if pools else "not_initialized",
+        "pool_count": len(pools),
+        "pools": [pool.get_stats() for pool in pools],
+    }
+
+
 class HybridRow(Mapping):
     def __init__(self, values, names):
         self._values=tuple(values); self._names=tuple(names); self._map=dict(zip(self._names,self._values))
