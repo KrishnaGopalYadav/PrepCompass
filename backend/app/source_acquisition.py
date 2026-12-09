@@ -168,13 +168,21 @@ def _publisher_hosts_match(first: str, second: str) -> bool:
     return left == right or left.removeprefix("www.") == right.removeprefix("www.")
 
 
-def _safe_source_url(url: str, expected_host: str) -> str:
+def _allowed_publisher_hosts(expected_host: str | set[str] | tuple[str, ...]) -> set[str]:
+    values = {expected_host} if isinstance(expected_host, str) else set(expected_host or ())
+    return {str(value).lower().rstrip(".") for value in values if value}
+
+
+def _publisher_host_is_allowed(host: str, expected_hosts: str | set[str] | tuple[str, ...]) -> bool:
+    return any(_publisher_hosts_match(host, expected) for expected in _allowed_publisher_hosts(expected_hosts))
+
+
+def _safe_source_url(url: str, expected_host: str | set[str] | tuple[str, ...]) -> str:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")
-    expected = expected_host.lower().rstrip(".")
-    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
-        raise ValueError("Only credential-free HTTPS source URLs are accepted")
-    if not _publisher_hosts_match(host, expected):
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password or parsed.port not in (None, 443):
+        raise ValueError("Only credential-free HTTPS source URLs on the default port are accepted")
+    if not _publisher_host_is_allowed(host, expected_host):
         raise ValueError("Source URL host is outside the registered publisher host")
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -266,7 +274,7 @@ def robots_policy_allows(robots_text: str, url: str) -> bool:
     return any(directive == "allow" for length, directive in applicable if length == longest)
 
 
-def _publisher_robots_allows(url: str, expected_host: str) -> bool:
+def _publisher_robots_allows(url: str, expected_host: str | set[str] | tuple[str, ...]) -> bool:
     """Fail closed on inaccessible robots policy; cache successful policy for one hour."""
     host = (urlparse(url).hostname or "").lower()
     cached = _ROBOTS_CACHE.get(host)
@@ -292,7 +300,7 @@ def _publisher_robots_allows(url: str, expected_host: str) -> bool:
     return robots_policy_allows(response.text, url)
 
 
-def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 80) -> list[str]:
+def _publisher_sitemap_urls(landing_url: str, expected_host: str | set[str] | tuple[str, ...], limit: int = 80) -> list[str]:
     """Discover same-publisher URLs from robots.txt sitemaps, with strict bounds."""
     host = (urlparse(landing_url).hostname or "").lower()
     cached = _ROBOTS_CACHE.get(host)
@@ -316,7 +324,7 @@ def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 8
             sitemap_url = line.split(":", 1)[1].strip()
             try:
                 parsed = urlparse(_safe_source_url(sitemap_url, expected_host))
-                if parsed.hostname and _publisher_hosts_match(parsed.hostname, host):
+                if parsed.hostname and _publisher_host_is_allowed(parsed.hostname, expected_host):
                     sitemap_urls.append(sitemap_url)
             except ValueError:
                 continue
@@ -362,7 +370,7 @@ def _publisher_sitemap_urls(landing_url: str, expected_host: str, limit: int = 8
     return discovered[:limit]
 
 
-def _fetch_page(url: str, expected_host: str) -> tuple[str, int]:
+def _fetch_page(url: str, expected_host: str | set[str] | tuple[str, ...]) -> tuple[str, int]:
     safe_url = _safe_source_url(url, expected_host)
     if not _publisher_robots_allows(safe_url, expected_host):
         raise ValueError("Publisher robots.txt disallows this URL")
@@ -553,10 +561,21 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
     for source in sources:
         if checked >= batch_size:
             break
-        parsed = urlparse(source.get("landing_url") or source.get("canonical_url") or "")
+        landing_url = source.get("landing_url") or source.get("canonical_url") or ""
+        parsed = urlparse(landing_url)
         host = (parsed.hostname or "").lower()
         if not host or parsed.scheme != "https":
             continue
+        # Both publisher URLs are explicitly registered in the source catalogue.
+        # Permit redirects between these exact registered hosts (plus www/apex
+        # aliases), but never broaden to arbitrary subdomains or third-party CDNs.
+        allowed_hosts = {
+            (urlparse(value).hostname or "").lower()
+            for value in (source.get("landing_url"), source.get("canonical_url"))
+            if value and urlparse(value).scheme == "https" and urlparse(value).hostname
+        }
+        allowed_hosts.add(host)
+        source_for_ingestion = {**source, "landing_url": landing_url}
         with db.connect(database_path) as connection:
             state = connection.execute("SELECT next_attempt_at FROM source_ingestion_state WHERE source_id=?",
                                        (source["source_id"],)).fetchone()
@@ -566,9 +585,9 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
         try:
             source_records = 0
             if fetcher:
-                html, status_code = fetcher(source["landing_url"])
+                html, status_code = fetcher(landing_url)
             else:
-                html, status_code = _fetch_page(source["landing_url"], host)
+                html, status_code = _fetch_page(landing_url, allowed_hosts)
             parser = _PageParser()
             parser.feed(html)
             page_title = source["title"]
@@ -577,7 +596,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                 raise ValueError("Publisher page contained too little extractable text")
             clean_links = []
             for link in parser.links:
-                target = urldefrag(urljoin(source["landing_url"], link["href"]))[0]
+                target = urldefrag(urljoin(landing_url, link["href"]))[0]
                 target_parsed = urlparse(target)
                 if target_parsed.scheme != "https" or not target_parsed.hostname:
                     continue
@@ -592,7 +611,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
             # are still fetched (subject to the same-host, robots and page-count limits).
             if sitemap_discoverer is not None or not fetcher:
                 discover_sitemap = sitemap_discoverer or _publisher_sitemap_urls
-                for sitemap_target in discover_sitemap(source["landing_url"], host, limit=80):
+                for sitemap_target in discover_sitemap(landing_url, allowed_hosts, limit=80):
                     if sitemap_target == source["landing_url"] or any(item["url"] == sitemap_target for item in clean_links):
                         continue
                     path_label = urlparse(sitemap_target).path.rsplit("/", 1)[-1]
@@ -602,7 +621,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                         break
             clean_links = clean_links[:MAX_LINKS_PER_SOURCE]
             with db.connect(database_path) as connection:
-                _record_page(connection, source, source["landing_url"], page_title,
+                _record_page(connection, source_for_ingestion, landing_url, page_title,
                              excerpt, clean_links, status_code,
                              extraction_status="extracted_html", content_type="text/html",
                              document_kind="publisher_landing_page")
@@ -624,11 +643,11 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                     # Fetch real text only from the registered publisher host. Cross-host
                     # links remain references until their host is independently allowlisted.
                     # PDFs remain link-only until item-level reuse rights are established.
-                    if (not is_pdf and _publisher_hosts_match(target_host, host)
+                    if (not is_pdf and _publisher_host_is_allowed(target_host, allowed_hosts)
                             and extracted_html < 8):
                         try:
                             linked_html, linked_status = (fetcher(target) if fetcher
-                                else _fetch_page(target, host))
+                                else _fetch_page(target, allowed_hosts))
                             linked_parser = _PageParser()
                             linked_parser.feed(linked_html)
                             candidate_text = re.sub(r"\s+", " ", " ".join(linked_parser.parts)).strip()
@@ -645,7 +664,7 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
                             linked_status = status_code
                     else:
                         linked_status = status_code
-                    _record_page(connection, source, target, label, excerpt_text,
+                    _record_page(connection, source_for_ingestion, target, label, excerpt_text,
                                  [], linked_status, extraction_status=extraction_status,
                                  content_type=content_type,
                                  document_kind="pdf_reference" if is_pdf else "linked_publication")
@@ -791,7 +810,7 @@ def source_acquisition_status(database_path: str) -> dict:
     }
 
 
-async def classify_source_documents_with_ai(database_path: str, limit: int = 24, batch_size: int = 2) -> dict:
+async def classify_source_documents_with_ai(database_path: str, limit: int = 120, batch_size: int = 1) -> dict:
     """Classify weak HTML excerpts and rights-cleared extracted PDF pages with free/local AI."""
     from app.source_document_pipeline import ensure_source_pdf_schema
     ensure_source_pdf_schema(database_path)
@@ -905,8 +924,8 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24,
                     classified += bool(topics)
         except (AIProviderNotConfigured, AIProviderError, ValueError, KeyError, TypeError) as exc:
             failures += len(batch)
-            # AIProviderError is already sanitised by ai_provider.py: it contains only
-            # provider names and exception classes, never credentials or request content.
+            # AIProviderError is sanitised by ai_provider.py: it contains only provider
+            # names and exception classes, never credentials or request content.
             safe_detail = str(exc)[:220] if isinstance(exc, (AIProviderError, AIProviderNotConfigured)) else ""
             safe_error = type(exc).__name__ + (": " + safe_detail if safe_detail else "")
             failure_examples.extend({
@@ -914,22 +933,52 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 24,
                 "source_id": str(row["source_id"]),
                 "error": safe_error,
             } for row in batch[:3])
+            # Provider outages must not stop automatic classification. Apply the
+            # deterministic syllabus crosswalk as a transparent fallback; leave
+            # genuinely ambiguous records queued for another AI attempt.
             with db.connect(database_path) as connection:
                 for row in batch:
                     attempt = int(row["classification_attempts"] or 0) + 1
-                    # Provider outages/quota errors are transient; do not push these
-                    # documents into the multi-day low-confidence retry schedule.
-                    retry_minutes = min(360, 15 * (2 ** min(attempt - 1, 5)))
-                    next_attempt = (datetime.now(timezone.utc) + timedelta(minutes=retry_minutes)).isoformat()
-                    connection.execute("""UPDATE source_ingestion_documents
-                        SET classification_attempts=?,classification_last_attempt_at=?,
-                            classification_next_attempt_at=?,last_error=?
-                        WHERE id=?""",
-                        (attempt, now_iso(), next_attempt, safe_error[:300], int(row["id"])))
+                    exam_ids = json.loads(row["exam_ids_json"] or "[]")
+                    scope = " ".join(str(item) for item in exam_ids)
+                    exams, fallback_topics, fallback_confidence = _classify(
+                        row["title"], row["_classification_excerpt"], scope
+                    )
+                    fallback_topics = [topic for topic in fallback_topics if topic in allowed_ids]
+                    if fallback_confidence >= 0.55 and fallback_topics:
+                        context = {
+                            "classifier": "deterministic_keyword_fallback",
+                            "classifier_version": "source-taxonomy-crosswalk-v2",
+                            "fallback_reason": safe_error,
+                            "confidence": fallback_confidence,
+                            "evidence_basis": row["_classification_basis"],
+                            "matched_exam_ids": exams,
+                            "review_required": True,
+                            "rationale": "Automatically mapped from explicit syllabus-topic evidence; AI provider unavailable.",
+                        }
+                        connection.execute("""UPDATE source_ingestion_documents
+                            SET topic_ids_json=?,classification_confidence=?,
+                                classification_status='auto_classified',
+                                classification_context_json=?,classification_attempts=?,
+                                classification_last_attempt_at=?,classification_next_attempt_at=NULL,
+                                last_error=''
+                            WHERE id=?""",
+                            (json.dumps(fallback_topics[:5]), fallback_confidence,
+                             json.dumps(context), attempt, now_iso(), int(row["id"])))
+                        classified += 1
+                    else:
+                        # Retry transient provider failures with a bounded schedule.
+                        retry_minutes = min(360, 15 * (2 ** min(attempt - 1, 5)))
+                        next_attempt = (datetime.now(timezone.utc) + timedelta(minutes=retry_minutes)).isoformat()
+                        connection.execute("""UPDATE source_ingestion_documents
+                            SET classification_attempts=?,classification_last_attempt_at=?,
+                                classification_next_attempt_at=?,last_error=?
+                            WHERE id=?""",
+                            (attempt, now_iso(), next_attempt, safe_error[:300], int(row["id"])))
     return {"status":"completed_with_warnings" if failures else "completed",
             "documents_processed":processed,"documents_classified":classified,
             "provider_failures":failures,
             "failure_examples":failure_examples[:8],
             "batch_size":batch_size,
             "low_confidence_queued":max(0,processed-classified),
-            "retry_policy":"provider_failures_15m_to_6h; low_confidence_exponential_up_to_30d"}
+            "retry_policy":"provider_failures_15m_to_6h_with_deterministic_fallback; low_confidence_exponential_up_to_30d"}
