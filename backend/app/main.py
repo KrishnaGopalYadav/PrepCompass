@@ -368,7 +368,7 @@ def get_exam_reference_catalog(start_year: Optional[int] = None, end_year: Optio
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "PrepCompass", "version": "0.2.0", "cache": cache_status()}
+    return {"status": "ok", "app": "PrepCompass", "version": "0.2.0", "cache": cache_status(), "database_pool": sqlite3.pool_status()}
 
 
 @app.post("/api/auth/register", status_code=201)
