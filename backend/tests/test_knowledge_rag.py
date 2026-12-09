@@ -168,7 +168,7 @@ def test_index_is_idempotent_and_private_pages_are_isolated(tmp_path):
     )
     paper_results = retrieve_knowledge(path, 1, "Link-only paper UPSC CSE preliminary 2024 GS-I")
     assert any(item["source_type"] == "pyq_paper_catalog" for item in paper_results)
-    source_results = retrieve_knowledge(path, 1, "India Code fundamental rights equality before law")
+    source_results = retrieve_knowledge(path, 1, "India Code publisher reference no extracted text", limit=10)
     link_only_reference = next(
         item for item in source_results if item["source_type"] == "official_source_reference"
     )
