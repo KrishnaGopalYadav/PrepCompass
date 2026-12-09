@@ -47,3 +47,10 @@ def test_cache_invalidation_removes_only_requested_namespace(monkeypatch):
     cache.invalidate_cache("catalog_a")
     assert cache.cache_key("catalog_a", {}) not in fake.values
     assert cache.cache_key("catalog_b", {}) in fake.values
+
+def test_cache_fails_open_when_redis_is_not_configured(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr(cache, "_client", None)
+    monkeypatch.setattr(cache, "_client_checked", False)
+    result = cache.cached_json("uncached_test", {}, lambda: {"available": True}, ttl=5)
+    assert result == {"available": True}
