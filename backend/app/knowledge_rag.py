@@ -155,6 +155,14 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
         if stale_base:
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='base_material'")
 
+        stale_original = [row[0] for row in db.execute(
+            "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='prepcompass_original_material'"
+        ).fetchall()]
+        if stale_original and not getattr(db, "is_postgres", False):
+            db.executemany("DELETE FROM knowledge_chunks_fts WHERE rowid=?", [(item_id,) for item_id in stale_original])
+        if stale_original:
+            db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='prepcompass_original_material'")
+
         stale_sources = [row[0] for row in db.execute(
             "SELECT id FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type IN ('official_source_material','official_source_reference','official_pdf_page')"
         ).fetchall()]
@@ -180,7 +188,7 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
             # PostgreSQL delete was accidentally nested inside the SQLite-only FTS branch,
             # leaving stale current-affairs copies after every index rebuild.
             db.execute("DELETE FROM knowledge_chunks WHERE owner_user_id IS NULL AND source_type='current_affairs'")
-        counts: dict[str, int] = {"base_materials": 0, "official_source_materials": 0, "official_source_references": 0, "official_pdf_pages": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
+        counts: dict[str, int] = {"original_materials": 0, "base_materials": 0, "official_source_materials": 0, "official_source_references": 0, "official_pdf_pages": 0, "pyq_paper_catalog": 0, "syllabus": 0, "study_resources": 0, "approved_pyq": 0, "document_pages": 0, "current_affairs": 0, "exam_notices": 0}
 
         # The curated base-material catalogue is shared knowledge, not merely UI navigation.
         # Index objectives, study sequence, revision checklist and publisher links so the
@@ -236,6 +244,35 @@ def rebuild_knowledge_index(database_path: str, user_id: int) -> dict[str, Any]:
                         topic_ids=[topic_id], section_locator="Objectives, study sequence and revision plan",
                         text_content=body,
                     )
+
+        # First-party PrepCompass notes are indexed as a separate, provenance-labelled corpus.
+        # Their linked publishers are references only; no third-party course content is mirrored.
+        original_manifest = Path(__file__).resolve().parents[2] / "data" / "study_materials" / "manifest.json"
+        if original_manifest.exists():
+            try:
+                from app.original_materials import load_original_materials
+                original_items = load_original_materials()
+            except (OSError, ValueError, json.JSONDecodeError):
+                original_items = []
+            for material in original_items:
+                linked_sources = [source_catalogue[source_id]
+                                  for source_id in material.get("source_ids", [])
+                                  if source_id in source_catalogue]
+                primary_source = linked_sources[0] if linked_sources else {}
+                for exam in material.get("exam_ids", []):
+                    for stage in material.get("stage", [None]):
+                        counts["original_materials"] += _add_chunks(
+                            db, owner_user_id=None, source_type="prepcompass_original_material",
+                            source_key=f"original-material:{material['id']}:{exam}:{stage or 'all'}",
+                            title=material.get("title", material["id"]),
+                            source_label="PrepCompass first-party original study note",
+                            source_url=primary_source.get("url", ""),
+                            exam_id=exam, stage=stage,
+                            paper_code=", ".join(material.get("paper_codes", [])),
+                            cycle_year=None, topic_ids=material.get("topic_ids", []),
+                            section_locator=f"Original file: {material.get('content_path', '')}",
+                            text_content=material["content"],
+                        )
 
         # Official-source acquisition stores bounded excerpts and link metadata only.
         # The source URL, publisher, rights basis and automatic topic/exam mappings stay attached.
