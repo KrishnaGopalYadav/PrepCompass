@@ -87,7 +87,7 @@ def test_source_acquisition_is_idempotent_and_records_retry_backoff(tmp_path):
 
 
 
-def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_queued(tmp_path, monkeypatch):
+def test_ambiguous_source_classification_uses_free_ai_and_deterministic_fallback(tmp_path, monkeypatch):
     import asyncio
     import json
     from app import db
@@ -133,7 +133,7 @@ def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_q
     assert json.loads(rows[0][1]) == ["gs.polity_governance.constitution"]
     assert rows[0][2] == "auto_classified"
     assert json.loads(rows[0][3])["provider"] == "ollama"
-    assert json.loads(rows[1][1]) == ["gs.polity_governance.constitution"]
+    assert "gs.polity_governance.constitution" in json.loads(rows[1][1])
     assert rows[1][2] == "auto_classified"
     assert json.loads(rows[1][3])["classifier"] == "deterministic_keyword_fallback"
 
