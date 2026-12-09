@@ -34,6 +34,7 @@ from app.syllabus_source_monitor import (ensure_syllabus_monitor_schema, run_syl
                                          run_syllabus_change_analysis)
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.topic_materials import ensure_topic_material_schema, generate_topic_materials
+from app.practice_materials import ensure_practice_material_schema, generate_topic_practice_sets
 from app.stage2_engine import ensure_stage2_schema, create_document
 from app.document_pipeline import ensure_document_pipeline_schema
 from app.current_affairs import (
@@ -67,6 +68,7 @@ PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS",
 SOURCE_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_ACQUISITION_SECONDS", "3600")))
 AUTO_CLASSIFICATION_INTERVAL = max(900, int(os.getenv("PYQ_AUTO_CLASSIFICATION_SECONDS", "3600")))
 TOPIC_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("TOPIC_MATERIAL_GENERATION_SECONDS", "21600")))
+PRACTICE_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("PRACTICE_MATERIAL_GENERATION_SECONDS", "21600")))
 SYLLABUS_SOURCE_CHECK_INTERVAL = max(3600, int(os.getenv("SYLLABUS_SOURCE_CHECK_SECONDS", "86400")))
 SOURCE_PDF_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_PDF_ACQUISITION_SECONDS", "21600")))
 NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
