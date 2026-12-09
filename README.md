@@ -166,7 +166,7 @@ See [Verified Syllabus Catalogue — Sources and API](docs/VERIFIED_SYLLABUS_CAT
 
 ## First-party study material base
 
-PrepCompass includes an independently authored, exam-mapped study-material library. It is not a mirror of any coaching provider. The initial eight modules cover constitutionalism, macroeconomic policy, biodiversity, Indian monsoon and water security, public-service ethics, Uttar Pradesh state studies, forestry and geology. Materials are mapped to the canonical topic taxonomy and indexed as a distinct first-party RAG source type. See [Original Study Material Base](docs/ORIGINAL_STUDY_MATERIAL_BASE.md).
+PrepCompass includes an independently authored, exam-mapped study-material library. It is not a mirror of any coaching provider. The initial sixteen modules cover core GS, CSAT, Uttar Pradesh state studies, forestry and geology. Materials are mapped to the canonical topic taxonomy and indexed as a distinct first-party RAG source type. See [Original Study Material Base](docs/ORIGINAL_STUDY_MATERIAL_BASE.md).
 
 ## Repository audit and content foundation
 
