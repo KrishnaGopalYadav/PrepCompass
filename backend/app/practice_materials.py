@@ -315,6 +315,7 @@ def score_generated_practice_set(database_path: str, user_id: int, practice_set_
     """Score submitted answers without exposing the answer key in the GET route."""
     if not isinstance(answers, dict):
         raise ValueError("Answers must be an object keyed by question id.")
+    ensure_practice_material_schema(database_path)
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
         row = connection.execute(
