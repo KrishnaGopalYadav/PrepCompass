@@ -141,7 +141,7 @@ jobs:
                   print(f"PostgreSQL restore passed for {len(names)} tables; document checksum matched")
           finally:
               subprocess.run(
-                  ["dropdb", "--host=localhost", "--username=prepcompass", "--if-exists", "prepcompass_restore_test"],
+                  ["dropdb", "--force", "--host=localhost", "--username=prepcompass", "--if-exists", "prepcompass_restore_test"],
                   check=True,
                   env=os.environ.copy(),
               )
