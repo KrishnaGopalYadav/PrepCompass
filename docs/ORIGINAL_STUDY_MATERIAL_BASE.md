@@ -14,7 +14,7 @@ This library is independently authored for PrepCompass. It is not a StudyIQ inte
 
 ## Current seed library
 
-The initial author-written seed contains eight modules:
+The author-written seed contains sixteen modules:
 1. Constitutionalism, constitutional design and basic structure.
 2. Fiscal policy, monetary policy and macroeconomic transmission.
 3. Ecosystems, biodiversity and conservation governance.
@@ -23,6 +23,14 @@ The initial author-written seed contains eight modules:
 6. Uttar Pradesh physical setting, regional economy and governance.
 7. Forest ecology, regeneration and silvicultural systems.
 8. Plate tectonics, Indian geological evolution and applied geology.
+9. Modern India and the national movement.
+10. Social justice, inclusion and human development.
+11. India and global governance.
+12. Space, biotechnology and digital public infrastructure.
+13. Internal security and disaster risk reduction.
+14. CSAT reading comprehension and logical reasoning.
+15. Forest management, mensuration and inventory.
+16. Structural geology, mineral resources and exploration.
 
 Coverage is deliberately cross-exam aware: common GS notes are mapped to the four supported exam families where appropriate, while forestry and geology remain specialist IFoS/ACF-RFO content.
 
