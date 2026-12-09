@@ -818,7 +818,7 @@ def source_acquisition_status(database_path: str) -> dict:
     }
 
 
-async def classify_source_documents_with_ai(database_path: str, limit: int = 120, batch_size: int = 2) -> dict:
+async def classify_source_documents_with_ai(database_path: str, limit: int = 500, batch_size: int = 2) -> dict:
     """Classify weak HTML excerpts and rights-cleared extracted PDF pages with free/local AI."""
     from app.source_document_pipeline import ensure_source_pdf_schema
     ensure_source_pdf_schema(database_path)
@@ -832,6 +832,15 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
     allowed_ids = {item["topic_id"] for item in topic_catalog}
     with db.connect(database_path) as connection:
         connection.row_factory = db.Row
+        # Previous releases retried provider outages without a deterministic
+        # fallback. Make only those known provider-failure records immediately
+        # eligible now that provider-independent classification is available.
+        connection.execute("""UPDATE source_ingestion_documents
+            SET classification_next_attempt_at=NULL
+            WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
+              AND (last_error LIKE 'AIProviderError:%'
+                   OR last_error LIKE 'AIProviderNotConfigured:%'
+                   OR last_error LIKE '%Automatic classification provider unavailable%')""")
         rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json,
                 classification_attempts,classification_next_attempt_at
             FROM source_ingestion_documents
@@ -843,7 +852,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
                   ))
               AND (classification_next_attempt_at IS NULL OR classification_next_attempt_at<=?)
             ORDER BY COALESCE(classification_next_attempt_at,''),fetched_at DESC,id LIMIT ?""",
-            (now_iso(), max(1,min(200,limit)))).fetchall()
+            (now_iso(), max(1,min(500,limit)))).fetchall()
     if not rows:
         return {"status":"nothing_to_classify","documents_processed":0,"documents_classified":0,"provider_failures":0}
     prepared_rows = []

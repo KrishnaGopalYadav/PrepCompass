@@ -553,13 +553,15 @@ def test_source_classification_uses_deterministic_fallback_when_free_ai_is_unava
     with db.connect(path) as connection:
         connection.execute("""INSERT INTO source_ingestion_documents(
             source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
-            classification_confidence,classification_status,rights_status,content_hash,fetched_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at,
+            classification_next_attempt_at,last_error)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             ("indiacode","https://www.indiacode.nic.in/fallback-test",
              "Constitutional rights and governance", "India Code",
              ("Constitution of India, fundamental rights, Parliament, federalism, judicial review, "
               "constitutional amendments and public administration. ") * 8,
-             '["upsc_cse"]','[]',0,"metadata_only","link_only","fallback-content-hash","2026-12-09"))
+             '["upsc_cse"]','[]',0,"metadata_only","link_only","fallback-content-hash","2026-12-09",
+             "2099-01-01T00:00:00+00:00","Automatic classification provider unavailable"))
     monkeypatch.setattr(
         source_acquisition, "_classify",
         lambda _title, _excerpt, _scope: (
