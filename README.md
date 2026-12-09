@@ -218,3 +218,7 @@ PrepCompass supports attempt years up to five years ahead, annual/quarterly road
 
 ## Notifications and preparation progress
 The app includes a persistent in-app notification inbox, per-account preferences, approved official-exam alerts, deadline reminders, daily goal achievements, daily/weekly/monthly study progress reports, and an optional SMTP email delivery queue. SMS and WhatsApp use verified phone consent with withdrawal controls and optional provider integrations; browser push supports per-browser subscriptions and VAPID delivery; native push still requires FCM/APNs integration; see [Notifications and progress alerts](docs/NOTIFICATIONS_AND_PROGRESS_ALERTS.md).
+
+## Scalability and performance architecture
+
+See [Scalability and Performance Architecture](docs/SCALABILITY_PERFORMANCE_BLUEPRINT.md) for the target application, data, caching, RAG, ingestion, capacity, security, reliability and scale-out design, with a clear separation between implemented foundations and work not yet certified.
