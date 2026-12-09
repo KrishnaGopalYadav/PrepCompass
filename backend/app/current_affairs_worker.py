@@ -673,6 +673,7 @@ def main():
     ensure_syllabus_monitor_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     ensure_topic_material_schema(DATABASE)
+    ensure_practice_material_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
@@ -702,6 +703,8 @@ def main():
         print(f"Grounded RAG index after PDF acquisition/classification: {pdf_cycle['knowledge_refresh']}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
     print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
+    practice_material_result = run_topic_practice_generation(DATABASE)
+    print(f"Automatic evidence-grounded practice question generation: {practice_material_result}", flush=True)
     classification_cycle = run_pyq_classification_cycle(DATABASE)
     classification_result = classification_cycle["classification"]
     print(f"Automatic PYQ classification: {classification_result}", flush=True)
@@ -715,6 +718,7 @@ def main():
     next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
     next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
     next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
+    next_practice_material_generation = time.monotonic() + PRACTICE_MATERIAL_GENERATION_INTERVAL
     next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
     next_notification_intelligence = 0.0
     next_archive = 0.0
@@ -794,6 +798,10 @@ def main():
             topic_material_result = run_topic_material_generation(DATABASE)
             print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
             next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
+        if now >= next_practice_material_generation:
+            practice_material_result = run_topic_practice_generation(DATABASE)
+            print(f"Automatic evidence-grounded practice question generation: {practice_material_result}", flush=True)
+            next_practice_material_generation = time.monotonic() + PRACTICE_MATERIAL_GENERATION_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
