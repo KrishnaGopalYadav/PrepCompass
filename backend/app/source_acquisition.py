@@ -839,7 +839,8 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 500
             SET classification_next_attempt_at=NULL
             WHERE classification_status IN ('metadata_only','needs_auto_reprocess')
               AND (last_error LIKE 'AIProviderError:%'
-                   OR last_error LIKE 'AIProviderNotConfigured:%')""")
+                   OR last_error LIKE 'AIProviderNotConfigured:%'
+                   OR last_error LIKE '%Automatic classification provider unavailable%')""")
         rows = connection.execute("""SELECT id,source_id,title,publisher,excerpt_text,exam_ids_json,
                 classification_attempts,classification_next_attempt_at
             FROM source_ingestion_documents
