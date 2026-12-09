@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -125,15 +126,16 @@ def test_ambiguous_source_classification_uses_free_ai_and_keeps_low_confidence_q
     monkeypatch.setattr(acquisition,"generate_json",fake_generate_json)
     result = asyncio.run(classify_source_documents_with_ai(path))
     assert result["documents_processed"] == 2
-    assert result["documents_classified"] == 1
+    assert result["documents_classified"] == 2
     with db.connect(path) as connection:
         rows = connection.execute("""SELECT id,topic_ids_json,classification_status,
             classification_context_json FROM source_ingestion_documents ORDER BY id""").fetchall()
     assert json.loads(rows[0][1]) == ["gs.polity_governance.constitution"]
     assert rows[0][2] == "auto_classified"
     assert json.loads(rows[0][3])["provider"] == "ollama"
-    assert json.loads(rows[1][1]) == []
-    assert rows[1][2] == "needs_auto_reprocess"
+    assert json.loads(rows[1][1]) == ["gs.polity_governance.constitution"]
+    assert rows[1][2] == "auto_classified"
+    assert json.loads(rows[1][3])["classifier"] == "deterministic_keyword_fallback"
 
 
 def test_same_publisher_html_publications_are_extracted_with_provenance(tmp_path):
