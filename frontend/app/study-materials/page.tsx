@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, ExternalLink, Search, RefreshCw } from "lucide-react";
 import AppShell from "@/components/AppShell";
-import { getCurrentUser, getBaseMaterialCatalog, getMaterialAcquisitionStatus, getGeneratedTopicMaterials, getOriginalStudyMaterials, type BaseMaterialCatalog, type MaterialAcquisitionStatus, type GeneratedTopicMaterial, type OriginalStudyMaterial, type OriginalStudyMaterialResponse, type User } from "@/lib/api";
+import { getCurrentUser, getBaseMaterialCatalog, getMaterialAcquisitionStatus, getGeneratedTopicMaterials, getOriginalStudyMaterials, type BaseMaterialCatalog, type MaterialAcquisitionStatus, type GeneratedTopicMaterial, type OriginalStudyMaterialResponse, type User } from "@/lib/api";
 
 const exams=[
  ["","All examinations"],
@@ -19,7 +19,8 @@ export default function StudyMaterialsPage(){
  const[user,setUser]=useState<User|null>(null);
  const[data,setData]=useState<BaseMaterialCatalog|null>(null);
  const[acquisition,setAcquisition]=useState<MaterialAcquisitionStatus|null>(null);
- const[generatedNotes,setGeneratedNotes]=useState<GeneratedTopicMaterial[]>([]);\n const[originalLibrary,setOriginalLibrary]=useState<OriginalStudyMaterialResponse|null>(null);
+ const[generatedNotes,setGeneratedNotes]=useState<GeneratedTopicMaterial[]>([]);
+ const[originalLibrary,setOriginalLibrary]=useState<OriginalStudyMaterialResponse|null>(null);
  const[exam,setExam]=useState("");
  const[domain,setDomain]=useState("");
  const[query,setQuery]=useState("");
