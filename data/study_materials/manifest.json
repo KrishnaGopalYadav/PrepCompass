@@ -224,6 +224,227 @@
       "source_ids": [
         "gsi-geoscience"
       ]
+    },
+    {
+      "id": "history.modern-india",
+      "path": "gs/history/modern-india-and-national-movement.md",
+      "title": "Modern India and the national movement",
+      "domain": "History and Culture",
+      "topic_ids": [
+        "gs.history_culture.modern_india"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "upsc_ifos",
+        "uppsc_pcs",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "preliminary",
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-I",
+        "UP-GS"
+      ],
+      "source_ids": [
+        "ncert-textbooks",
+        "ignou-egyankosh",
+        "parliament"
+      ]
+    },
+    {
+      "id": "social-justice.inclusion-human-development",
+      "path": "gs/social-justice/inclusion-and-human-development.md",
+      "title": "Social justice, inclusion and human development",
+      "domain": "Social Justice",
+      "topic_ids": [
+        "gs.social_justice.welfare",
+        "gs.social_justice.vulnerable_groups",
+        "gs.social_justice.health",
+        "gs.social_justice.education"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "uppsc_pcs",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "preliminary",
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-II",
+        "UP-GS"
+      ],
+      "source_ids": [
+        "mospi-reports",
+        "niti-reports",
+        "social-justice",
+        "tribal-affairs"
+      ]
+    },
+    {
+      "id": "international-relations.india-global-governance",
+      "path": "gs/international-relations/india-and-global-governance.md",
+      "title": "India and global governance",
+      "domain": "International Relations",
+      "topic_ids": [
+        "gs.international_relations.bilateral",
+        "gs.international_relations.multilateral",
+        "gs.international_relations.global_governance"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "uppsc_pcs"
+      ],
+      "stage": [
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-II"
+      ],
+      "source_ids": [
+        "mea",
+        "parliament"
+      ]
+    },
+    {
+      "id": "science-technology.space-biotech-digital",
+      "path": "gs/science-technology/space-biotechnology-and-digital-public-infrastructure.md",
+      "title": "Space, biotechnology and digital public infrastructure",
+      "domain": "Science and Technology",
+      "topic_ids": [
+        "gs.science_technology.space",
+        "gs.science_technology.biotechnology",
+        "gs.science_technology.digital",
+        "gs.science_technology.emerging"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "upsc_ifos",
+        "uppsc_pcs",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "preliminary",
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-III",
+        "UP-GS"
+      ],
+      "source_ids": [
+        "isro",
+        "dst",
+        "diksha"
+      ]
+    },
+    {
+      "id": "security-disaster.internal-security-risk",
+      "path": "gs/security-disaster/internal-security-and-disaster-risk.md",
+      "title": "Internal security and disaster risk reduction",
+      "domain": "Internal Security and Disaster Management",
+      "topic_ids": [
+        "gs.security_disaster.internal_security",
+        "gs.security_disaster.cyber_security",
+        "gs.security_disaster.disaster_risk"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "uppsc_pcs"
+      ],
+      "stage": [
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-III"
+      ],
+      "source_ids": [
+        "mha",
+        "ndma",
+        "upsdma"
+      ]
+    },
+    {
+      "id": "csat.comprehension-logical-reasoning",
+      "path": "gs/csat/logical-reasoning-and-comprehension.md",
+      "title": "CSAT: reading comprehension and logical reasoning",
+      "domain": "CSAT Skills",
+      "topic_ids": [
+        "gs.csat.comprehension",
+        "gs.csat.logical_reasoning",
+        "gs.csat.numeracy_data_interpretation"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "upsc_ifos",
+        "uppsc_pcs",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "preliminary"
+      ],
+      "paper_codes": [
+        "CSAT"
+      ],
+      "source_ids": [
+        "ncert-textbooks",
+        "epathshala",
+        "ignou-egyankosh"
+      ]
+    },
+    {
+      "id": "forestry.management-mensuration",
+      "path": "ifos/forestry/forest-management-and-mensuration.md",
+      "title": "Forest management, mensuration and inventory",
+      "domain": "Forestry Specialist",
+      "topic_ids": [
+        "ifos.forestry.forest_management",
+        "ifos.forestry.mensuration",
+        "ifos.forestry.forest_protection"
+      ],
+      "exam_ids": [
+        "upsc_ifos",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "mains"
+      ],
+      "paper_codes": [
+        "Forestry Optional"
+      ],
+      "source_ids": [
+        "dfe-training-material",
+        "fsi-isfr",
+        "icfre-publications"
+      ]
+    },
+    {
+      "id": "geology.structural-geology-mineral-resources",
+      "path": "ifos/geology/structural-geology-and-mineral-resources.md",
+      "title": "Structural geology, mineral resources and exploration",
+      "domain": "Geology Specialist",
+      "topic_ids": [
+        "ifos.geology.structural_geology",
+        "ifos.geology.ore_deposit_genesis",
+        "ifos.geology.indian_mineral_deposits"
+      ],
+      "exam_ids": [
+        "upsc_ifos",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "mains"
+      ],
+      "paper_codes": [
+        "Geology Optional"
+      ],
+      "source_ids": [
+        "gsi-geoscience",
+        "mines",
+        "ibm"
+      ]
     }
   ]
 }
