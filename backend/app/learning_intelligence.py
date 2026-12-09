@@ -333,7 +333,7 @@ def get_learning_overview(database_path: str, user_id: int) -> dict:
             ORDER BY CASE status WHEN 'planned' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, id DESC
             LIMIT 100""",(user_id,)).fetchall()
         summary=db.execute("""SELECT COUNT(*) total, SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) completed
-            FROM plan_tasks WHERE user_id=? AND task_date<=date('now')""",(user_id,)).fetchone()
+            FROM plan_tasks WHERE user_id=? AND date(task_date)<=date('now')""",(user_id,)).fetchone()
     proposal_data=None
     if proposal:
         proposal_data=dict(proposal);proposal_data["items"]=json.loads(proposal_data.pop("items_json"))
