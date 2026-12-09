@@ -121,8 +121,8 @@ async def classify_document_questions_with_ai(database_path: str, document_id: i
         "\"confidence\":number,\"difficulty\":string,\"rationale\":string}]}. "
         "Do not rewrite the question or answer it."
     )
-    for start in range(0, len(rows), 12):
-        batch = rows[start:start + 12]
+    for start in range(0, len(rows), 4):
+        batch = rows[start:start + 4]
         input_data = {
             "exam_id": document["exam_id"], "cycle_year": document["cycle_year"],
             "stage": document["stage"], "paper_code": document["paper_code"],
