@@ -818,7 +818,7 @@ def source_acquisition_status(database_path: str) -> dict:
     }
 
 
-async def classify_source_documents_with_ai(database_path: str, limit: int = 120, batch_size: int = 1) -> dict:
+async def classify_source_documents_with_ai(database_path: str, limit: int = 120, batch_size: int = 2) -> dict:
     """Classify weak HTML excerpts and rights-cleared extracted PDF pages with free/local AI."""
     from app.source_document_pipeline import ensure_source_pdf_schema
     ensure_source_pdf_schema(database_path)
@@ -872,6 +872,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
     # Small prompts are more reliable on free-tier hosted inference and local models.
     batch_size = max(1, min(4, int(batch_size)))
     failure_examples: list[dict[str, Any]] = []
+    provider_unavailable = False
     for offset in range(0, len(rows), batch_size):
         batch = rows[offset:offset + batch_size]
         input_data = {
@@ -891,6 +892,8 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
             "Never invent topic IDs or write study notes."
         )
         try:
+            if provider_unavailable:
+                raise AIProviderError("Provider unavailable earlier in this classification run")
             response = await generate_json(instructions=instructions,input_data=input_data,max_output_tokens=1800)
             candidates = response.get("data",{}).get("classifications",[])
             by_id = {int(item["document_id"]):item for item in candidates
@@ -954,6 +957,8 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
                     processed += 1
                     classified += bool(topics)
         except (AIProviderNotConfigured, AIProviderError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, (AIProviderNotConfigured, AIProviderError)):
+                provider_unavailable = True
             failures += len(batch)
             # AIProviderError is sanitised by ai_provider.py: it contains only provider
             # names and exception classes, never credentials or request content.
@@ -985,7 +990,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
                             "confidence": fallback_confidence,
                             "evidence_basis": row["_classification_basis"],
                             "matched_exam_ids": exams,
-                            "review_required": True,
+                            "review_required": False,
                             "rationale": "Automatically mapped from explicit syllabus-topic evidence; AI provider unavailable.",
                         }
                         connection.execute("""UPDATE source_ingestion_documents
