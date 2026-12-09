@@ -344,6 +344,32 @@ def run_topic_material_generation(database_path: str = DATABASE,
                 "provider_failures":1,"errors":[type(exc).__name__ + ": " + str(exc)[:240]]}
 
 
+def run_topic_practice_generation(database_path: str = DATABASE,
+                                  generator: Callable | None = None,
+                                  batch_size: int = 4) -> dict:
+    """Generate evidence-cited original practice sets for each user's selected exams."""
+    generate = generator or generate_topic_practice_sets
+    try:
+        ensure_practice_material_schema(database_path)
+        with sqlite3.connect(database_path) as connection:
+            targets = connection.execute("SELECT user_id,exam_id FROM candidate_exam_targets ORDER BY user_id,priority,exam_id").fetchall()
+        by_user: dict[int,list[str]] = {}
+        for row in targets:
+            by_user.setdefault(int(row[0]), [])
+            if row[1] not in by_user[int(row[0])]:
+                by_user[int(row[0])].append(str(row[1]))
+        totals = {"topics_processed":0,"practice_sets_generated":0,"insufficient_evidence":0,"unchanged_topics_skipped":0,"provider_failures":0,"errors":[]}
+        for user_id, exams in by_user.items():
+            result = asyncio.run(generate(database_path,user_id,exam_ids=exams,batch_size=batch_size))
+            for key in ("topics_processed","practice_sets_generated","insufficient_evidence","unchanged_topics_skipped","provider_failures"):
+                totals[key] += int(result.get(key,0))
+            totals["errors"].extend(result.get("errors",[]))
+        totals["status"] = "completed_with_warnings" if totals["provider_failures"] or totals["insufficient_evidence"] else "completed"
+        totals["candidate_accounts"] = len(by_user)
+        return totals
+    except Exception as exc:
+        return {"status":"failed","topics_processed":0,"practice_sets_generated":0,"provider_failures":1,"errors":[type(exc).__name__ + ": " + str(exc)[:240]]}
+
 def run_source_ai_classification(database_path: str = DATABASE,
                                   classifier: Callable | None = None) -> dict:
     """Run the free/local AI fallback for source excerpts without a confident taxonomy match."""
