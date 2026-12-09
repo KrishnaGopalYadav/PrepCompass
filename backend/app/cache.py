@@ -10,17 +10,19 @@ import hashlib
 import json
 import logging
 import os
+import time
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 _PREFIX = os.getenv("CACHE_KEY_PREFIX", "prepcompass:v1")
 _client = None
 _client_checked = False
+_retry_after = 0.0
 
 
 def _redis():
-    global _client, _client_checked
-    if _client_checked:
+    global _client, _client_checked, _retry_after
+    if _client_checked and (_client is not None or time.monotonic() < _retry_after):
         return _client
     _client_checked = True
     url = os.getenv("REDIS_URL", "").strip()
@@ -40,6 +42,7 @@ def _redis():
     except Exception as exc:
         logger.warning("Redis cache unavailable; continuing without cache (%s)", type(exc).__name__)
         _client = None
+        _retry_after = time.monotonic() + 10.0
     return _client
 
 
