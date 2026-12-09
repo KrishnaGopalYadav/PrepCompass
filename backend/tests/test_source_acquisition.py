@@ -492,3 +492,91 @@ def test_source_url_accepts_only_registered_host_and_www_alias(monkeypatch):
         source_acquisition._safe_source_url(
             "https://untrusted.example.gov.in/notice.pdf", "example.gov.in"
         )
+
+
+def test_registered_canonical_host_is_allowed_but_unregistered_subdomains_are_not(monkeypatch):
+    monkeypatch.setattr(
+        source_acquisition.socket, "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (2, 1, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+    allowed = {"www.publisher.gov.in", "publisher-canonical.gov.in"}
+    assert source_acquisition._safe_source_url(
+        "https://publisher-canonical.gov.in/report", allowed
+    ) == "https://publisher-canonical.gov.in/report"
+    import pytest
+    with pytest.raises(ValueError, match="outside the registered publisher host"):
+        source_acquisition._safe_source_url(
+            "https://cdn.publisher.gov.in/report", allowed
+        )
+
+
+def test_legacy_publisher_host_failures_are_retried_immediately(tmp_path):
+    path = str(tmp_path / "publisher-host-retry.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    html = """<html><body><h1>Constitutional governance report</h1>
+    <p>Official report on constitutional rights, Parliament, federalism, judicial review,
+    statutory institutions, governance, public administration and democratic accountability.</p>
+    </body></html>"""
+    run_source_acquisition(path, fetcher=lambda _url: (html, 200), source_ids=["indiacode"])
+    from app import db
+    with db.connect(path) as connection:
+        connection.execute("""UPDATE source_ingestion_state
+            SET status='failed',next_attempt_at='2099-01-01T00:00:00+00:00',
+                last_error='ValueError: Source URL host is outside the registered publisher host'
+            WHERE source_id='indiacode'""")
+    fetched = []
+    result = run_source_acquisition(
+        path, fetcher=lambda url: (fetched.append(url) or html, 200),
+        source_ids=["indiacode"],
+    )
+    with db.connect(path) as connection:
+        state = connection.execute(
+            "SELECT status,next_attempt_at,last_error FROM source_ingestion_state WHERE source_id='indiacode'"
+        ).fetchone()
+    assert fetched
+    assert result["sources_succeeded"] == 1
+    assert state[0] == "completed"
+    assert state[1] is not None
+    assert state[2] == ""
+
+
+def test_source_classification_uses_deterministic_fallback_when_free_ai_is_unavailable(tmp_path, monkeypatch):
+    path = str(tmp_path / "source-classification-fallback.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    from app import db
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("indiacode","https://www.indiacode.nic.in/fallback-test",
+             "Constitutional rights and governance", "India Code",
+             ("Constitution of India, fundamental rights, Parliament, federalism, judicial review, "
+              "constitutional amendments and public administration. ") * 8,
+             '["upsc_cse"]','[]',0,"metadata_only","link_only","fallback-content-hash","2026-12-09"))
+    monkeypatch.setattr(
+        source_acquisition, "_classify",
+        lambda _title, _excerpt, _scope: (
+            ["upsc_cse"], ["gs.polity_governance.constitution"], 0.91
+        ),
+    )
+    async def unavailable(**_kwargs):
+        raise source_acquisition.AIProviderError("All configured free AI providers failed")
+    monkeypatch.setattr(source_acquisition, "generate_json", unavailable)
+    result = asyncio.run(classify_source_documents_with_ai(path, limit=10, batch_size=1))
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT topic_ids_json,classification_status,
+            classification_confidence,classification_context_json,classification_next_attempt_at
+            FROM source_ingestion_documents WHERE document_url LIKE '%fallback-test'""").fetchone()
+    assert result["documents_processed"] == 1
+    assert result["documents_classified"] == 1
+    assert result["provider_failures"] == 1
+    assert json.loads(row[0]) == ["gs.polity_governance.constitution"]
+    assert row[1] == "auto_classified"
+    assert row[2] == 0.91
+    assert json.loads(row[3])["classifier"] == "deterministic_keyword_fallback"
+    assert row[4] is None
