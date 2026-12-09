@@ -106,7 +106,7 @@ class PgConnection:
         sql=re.sub(r"\s+COLLATE\s+NOCASE","",sql,flags=re.I)
         sql=re.sub(r"date\('now'\)","CURRENT_DATE",sql,flags=re.I)
         sql=re.sub(r"\bdate\(([^()]*(?:\([^()]*\)[^()]*)*)\)",r"CAST((\1) AS DATE)",sql,flags=re.I)
-        sql=re.sub(r"\\bjson_array_length\\s*\\(([^()]+)\\)",r"jsonb_array_length((\\1)::jsonb)",sql,flags=re.I)
+        sql=re.sub(r"\bjson_array_length\s*\(([^()]+)\)",r"jsonb_array_length((\1)::jsonb)",sql,flags=re.I)
         ignored=bool(re.match(r"INSERT\s+OR\s+IGNORE\s+INTO",sql,re.I))
         replaced=bool(re.match(r"INSERT\s+OR\s+REPLACE\s+INTO",sql,re.I))
         sql=re.sub(r"^INSERT\s+OR\s+(?:IGNORE|REPLACE)\s+INTO","INSERT INTO",sql,flags=re.I)
