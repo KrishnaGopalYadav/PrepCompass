@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 from app import db as sqlite3
+from app.cache import cached_json, cache_status
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -369,7 +370,7 @@ def get_exam_reference_catalog(start_year: Optional[int] = None, end_year: Optio
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "PrepCompass", "version": "0.2.0"}
+    return {"status": "ok", "app": "PrepCompass", "version": "0.2.0", "cache": cache_status(), "database_pool": sqlite3.pool_status()}
 
 
 @app.post("/api/auth/register", status_code=201)
@@ -588,7 +589,7 @@ def create_study_session(payload: StudySessionCreate, user=Depends(current_user)
 def syllabus_coverage(target_year: int = 2028, user=Depends(current_user)):
     if target_year < 2026 or target_year > 2035:
         raise HTTPException(status_code=422, detail="Target year must be between 2026 and 2035")
-    return syllabus_coverage_report(DATABASE_PATH, target_year)
+    return cached_json('syllabus_coverage', {'target_year': target_year}, lambda: syllabus_coverage_report(DATABASE_PATH, target_year), ttl=60)
 
 
 @app.get("/api/syllabus/content-coverage")
@@ -1155,12 +1156,12 @@ def base_material_catalog(exam_id: Optional[str] = None, domain_id: Optional[str
         raise HTTPException(status_code=422, detail="Unsupported exam_id")
     if not 1 <= limit <= 200:
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 200")
-    return list_base_materials(exam_id=exam_id, domain_id=domain_id, query=q, limit=limit)
+    return cached_json('base_material_catalog', {'exam_id': exam_id, 'domain_id': domain_id, 'q': q, 'limit': limit}, lambda: list_base_materials(exam_id=exam_id, domain_id=domain_id, query=q, limit=limit), ttl=120)
 
 
 @app.get("/api/materials/coverage")
 def base_material_catalog_coverage(user=Depends(current_user)):
-    return base_material_coverage()
+    return cached_json('base_material_coverage', {}, base_material_coverage, ttl=60)
 
 
 @app.get("/api/materials/original")
@@ -1199,7 +1200,7 @@ def generated_topic_materials(exam_id: Optional[str] = None, topic_id: Optional[
         raise HTTPException(status_code=422, detail="Unsupported exam_id")
     if not 1 <= limit <= 500:
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
-    return list_generated_topic_materials(DATABASE_PATH, exam_id, topic_id, limit)
+    return cached_json('generated_topic_materials', {'exam_id': exam_id, 'topic_id': topic_id, 'limit': limit}, lambda: list_generated_topic_materials(DATABASE_PATH, exam_id, topic_id, limit), ttl=60)
 
 
 @app.get("/api/materials/practice")
@@ -2513,7 +2514,7 @@ def exam_intelligence_review(notice_id: int, payload: ExamNoticeReviewInput,
 
 @app.get("/api/current-affairs/sources")
 def current_affairs_sources(user=Depends(current_user)):
-    return {"items": list_current_affairs_sources(DATABASE_PATH)}
+    return cached_json('current_affairs_sources', {}, lambda: {'items': list_current_affairs_sources(DATABASE_PATH)}, ttl=300)
 
 
 @app.post("/api/current-affairs/sources/{source_id}/discover")

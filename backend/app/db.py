@@ -1,6 +1,6 @@
-"""SQLite/PostgreSQL compatibility layer for PrepCompass."""
+"""SQLite/PostgreSQL compatibility layer with bounded per-process PostgreSQL pooling."""
 from __future__ import annotations
-import os, re, sqlite3 as _sqlite3
+import os, re, sqlite3 as _sqlite3, threading
 from collections.abc import Mapping
 
 IntegrityError = _sqlite3.IntegrityError
@@ -8,6 +8,47 @@ OperationalError = _sqlite3.OperationalError
 Error = _sqlite3.Error
 Row = _sqlite3.Row
 Connection = object
+
+_POOLS = {}
+_POOL_LOCK = threading.Lock()
+
+
+def _postgres_pool(url: str):
+    # One pool per distinct DSN in each application process. Keep max_size bounded;
+    # total possible connections = replicas * workers * DB_POOL_MAX_SIZE.
+    with _POOL_LOCK:
+        pool = _POOLS.get(url)
+        if pool is None:
+            try:
+                from psycopg_pool import ConnectionPool
+            except ImportError as exc:
+                raise RuntimeError("PostgreSQL selected but psycopg_pool is missing") from exc
+            minimum = max(0, int(os.getenv("DB_POOL_MIN_SIZE", "1")))
+            maximum = max(1, int(os.getenv("DB_POOL_MAX_SIZE", "10")))
+            minimum = min(minimum, maximum)
+            pool = ConnectionPool(
+                conninfo=url,
+                min_size=minimum,
+                max_size=maximum,
+                timeout=float(os.getenv("DB_POOL_TIMEOUT", "10")),
+                max_lifetime=float(os.getenv("DB_POOL_MAX_LIFETIME", "1800")),
+                kwargs={"connect_timeout": 10},
+                open=True,
+                name="prepcompass-postgres",
+            )
+            _POOLS[url] = pool
+        return pool
+
+
+def pool_status():
+    with _POOL_LOCK:
+        pools = list(_POOLS.values())
+    return {
+        "backend": "psycopg_pool" if pools else "not_initialized",
+        "pool_count": len(pools),
+        "pools": [pool.get_stats() for pool in pools],
+    }
+
 
 class HybridRow(Mapping):
     def __init__(self, values, names):
@@ -43,12 +84,14 @@ class PgCursor:
 class PgConnection:
     def __init__(self,url,timeout=15):
         try:
-            import psycopg
             from psycopg.rows import tuple_row
         except ImportError as exc: raise RuntimeError("PostgreSQL selected but psycopg is missing") from exc
-        self._conn=psycopg.connect(url,connect_timeout=max(1,int(timeout)),row_factory=tuple_row)
+        self._pool = _postgres_pool(url)
+        self._conn = self._pool.getconn(timeout=float(os.getenv("DB_POOL_TIMEOUT", "10")))
+        self._conn.row_factory = tuple_row
         self.row_factory=Row
         self.is_postgres=True
+        self._returned=False
     def _sql(self,sql,returning=True):
         raw=sql.strip()
         if re.match(r"PRAGMA\s+foreign_keys",raw,re.I): return None
@@ -63,6 +106,7 @@ class PgConnection:
         sql=re.sub(r"\s+COLLATE\s+NOCASE","",sql,flags=re.I)
         sql=re.sub(r"date\('now'\)","CURRENT_DATE",sql,flags=re.I)
         sql=re.sub(r"\bdate\(([^()]*(?:\([^()]*\)[^()]*)*)\)",r"CAST((\1) AS DATE)",sql,flags=re.I)
+        sql=re.sub(r"\bjson_array_length\s*\(([^()]+)\)",r"jsonb_array_length((\1)::jsonb)",sql,flags=re.I)
         ignored=bool(re.match(r"INSERT\s+OR\s+IGNORE\s+INTO",sql,re.I))
         replaced=bool(re.match(r"INSERT\s+OR\s+REPLACE\s+INTO",sql,re.I))
         sql=re.sub(r"^INSERT\s+OR\s+(?:IGNORE|REPLACE)\s+INTO","INSERT INTO",sql,flags=re.I)
@@ -107,7 +151,14 @@ class PgConnection:
         raise exc
     def commit(self): self._conn.commit()
     def rollback(self): self._conn.rollback()
-    def close(self): self._conn.close()
+    def close(self):
+        if not self._returned:
+            try:
+                if not self._conn.closed:
+                    self._conn.rollback()
+            finally:
+                self._pool.putconn(self._conn)
+                self._returned=True
     def __enter__(self): return self
     def __exit__(self,typ,value,tb):
         try: self.commit() if typ is None else self.rollback()
