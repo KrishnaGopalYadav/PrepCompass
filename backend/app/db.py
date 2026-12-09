@@ -1,6 +1,6 @@
-"""SQLite/PostgreSQL compatibility layer for PrepCompass."""
+"""SQLite/PostgreSQL compatibility layer with bounded per-process PostgreSQL pooling."""
 from __future__ import annotations
-import os, re, sqlite3 as _sqlite3
+import os, re, sqlite3 as _sqlite3, threading
 from collections.abc import Mapping
 
 IntegrityError = _sqlite3.IntegrityError
@@ -8,6 +8,37 @@ OperationalError = _sqlite3.OperationalError
 Error = _sqlite3.Error
 Row = _sqlite3.Row
 Connection = object
+
+_POOLS = {}
+_POOL_LOCK = threading.Lock()
+
+
+def _postgres_pool(url: str):
+    # One pool per distinct DSN in each application process. Keep max_size bounded;
+    # total possible connections = replicas * workers * DB_POOL_MAX_SIZE.
+    with _POOL_LOCK:
+        pool = _POOLS.get(url)
+        if pool is None:
+            try:
+                from psycopg_pool import ConnectionPool
+            except ImportError as exc:
+                raise RuntimeError("PostgreSQL selected but psycopg_pool is missing") from exc
+            minimum = max(0, int(os.getenv("DB_POOL_MIN_SIZE", "1")))
+            maximum = max(1, int(os.getenv("DB_POOL_MAX_SIZE", "10")))
+            minimum = min(minimum, maximum)
+            pool = ConnectionPool(
+                conninfo=url,
+                min_size=minimum,
+                max_size=maximum,
+                timeout=float(os.getenv("DB_POOL_TIMEOUT", "10")),
+                max_lifetime=float(os.getenv("DB_POOL_MAX_LIFETIME", "1800")),
+                kwargs={"connect_timeout": 10},
+                open=True,
+                name="prepcompass-postgres",
+            )
+            _POOLS[url] = pool
+        return pool
+
 
 class HybridRow(Mapping):
     def __init__(self, values, names):
@@ -43,39 +74,41 @@ class PgCursor:
 class PgConnection:
     def __init__(self,url,timeout=15):
         try:
-            import psycopg
             from psycopg.rows import tuple_row
         except ImportError as exc: raise RuntimeError("PostgreSQL selected but psycopg is missing") from exc
-        self._conn=psycopg.connect(url,connect_timeout=max(1,int(timeout)),row_factory=tuple_row)
+        self._pool = _postgres_pool(url)
+        self._conn = self._pool.getconn(timeout=float(os.getenv("DB_POOL_TIMEOUT", "10")))
+        self._conn.row_factory = tuple_row
         self.row_factory=Row
         self.is_postgres=True
+        self._returned=False
     def _sql(self,sql,returning=True):
         raw=sql.strip()
-        if re.match(r"PRAGMA\s+foreign_keys",raw,re.I): return None
-        m=re.match(r"PRAGMA\s+table_info\(([^)]+)\)",raw,re.I)
+        if re.match(r"PRAGMA\\s+foreign_keys",raw,re.I): return None
+        m=re.match(r"PRAGMA\\s+table_info\\(([^)]+)\\)",raw,re.I)
         if m:
             return ("SELECT (ordinal_position-1) AS cid,column_name AS name,data_type AS type,"
                     "CASE WHEN is_nullable='NO' THEN 1 ELSE 0 END AS is_not_null,column_default AS dflt_value,"
                     "CASE WHEN column_default LIKE 'nextval%%' THEN 1 ELSE 0 END AS pk "
                     "FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s "
                     "ORDER BY ordinal_position",(m.group(1).strip('" '),))
-        sql=re.sub(r"INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT","BIGSERIAL PRIMARY KEY",sql,flags=re.I)
-        sql=re.sub(r"\s+COLLATE\s+NOCASE","",sql,flags=re.I)
-        sql=re.sub(r"date\('now'\)","CURRENT_DATE",sql,flags=re.I)
-        sql=re.sub(r"\bdate\(([^()]*(?:\([^()]*\)[^()]*)*)\)",r"CAST((\1) AS DATE)",sql,flags=re.I)
-        ignored=bool(re.match(r"INSERT\s+OR\s+IGNORE\s+INTO",sql,re.I))
-        replaced=bool(re.match(r"INSERT\s+OR\s+REPLACE\s+INTO",sql,re.I))
-        sql=re.sub(r"^INSERT\s+OR\s+(?:IGNORE|REPLACE)\s+INTO","INSERT INTO",sql,flags=re.I)
+        sql=re.sub(r"INTEGER\\s+PRIMARY\\s+KEY\\s+AUTOINCREMENT","BIGSERIAL PRIMARY KEY",sql,flags=re.I)
+        sql=re.sub(r"\\s+COLLATE\\s+NOCASE","",sql,flags=re.I)
+        sql=re.sub(r"date\\('now'\\)","CURRENT_DATE",sql,flags=re.I)
+        sql=re.sub(r"\\bdate\\(([^()]*(?:\\([^()]*\\)[^()]*)*)\\)",r"CAST((\\1) AS DATE)",sql,flags=re.I)
+        ignored=bool(re.match(r"INSERT\\s+OR\\s+IGNORE\\s+INTO",sql,re.I))
+        replaced=bool(re.match(r"INSERT\\s+OR\\s+REPLACE\\s+INTO",sql,re.I))
+        sql=re.sub(r"^INSERT\\s+OR\\s+(?:IGNORE|REPLACE)\\s+INTO","INSERT INTO",sql,flags=re.I)
         sql=sql.replace("?","%s")
         if ignored: sql += " ON CONFLICT DO NOTHING"
         elif replaced:
-            m=re.search(r"INSERT INTO\s+([\w]+)\s*\(([^)]+)\)",sql,re.I)
+            m=re.search(r"INSERT INTO\\s+([\\w]+)\\s*\\(([^)]+)\\)",sql,re.I)
             if m:
                 cols=[c.strip() for c in m.group(2).split(",")]
                 sets=", ".join(f"{c}=EXCLUDED.{c}" for c in cols if c.lower()!="id")
                 sql += " ON CONFLICT DO UPDATE SET "+(sets or f"{cols[0]}=EXCLUDED.{cols[0]}")
         if returning and re.match(r"INSERT INTO",sql,re.I) and " RETURNING " not in sql.upper():
-            table=re.search(r"INSERT INTO\s+([\w]+)",sql,re.I).group(1).lower()
+            table=re.search(r"INSERT INTO\\s+([\\w]+)",sql,re.I).group(1).lower()
             no_id={"oauth_states","planner_profiles","notification_preferences","current_affairs_user_item_state","optional_subject_catalog","optional_subject_conflicts","syllabus_crosswalks","schema_migrations","knowledge_index_state","exam_catalog","resource_sources","discovered_pdf_links","pyq_link_mappings","syllabus_sources","current_affairs_exam_tags","current_affairs_topic_tags","learning_topic_mastery","learning_revision_schedule","pyq_collections","mock_test_questions","mock_responses","syllabus_nodes","syllabus_node_resource_links","syllabus_node_auto_mappings","candidate_optional_subjects","source_ingestion_state","topic_material_generation_state"}
             if table not in no_id: sql += " RETURNING id"
         return sql
@@ -107,7 +140,14 @@ class PgConnection:
         raise exc
     def commit(self): self._conn.commit()
     def rollback(self): self._conn.rollback()
-    def close(self): self._conn.close()
+    def close(self):
+        if not self._returned:
+            try:
+                if not self._conn.closed:
+                    self._conn.rollback()
+            finally:
+                self._pool.putconn(self._conn)
+                self._returned=True
     def __enter__(self): return self
     def __exit__(self,typ,value,tb):
         try: self.commit() if typ is None else self.rollback()
