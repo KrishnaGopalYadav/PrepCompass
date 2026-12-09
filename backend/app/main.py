@@ -53,6 +53,7 @@ from app.archive_backfill import archive_coverage_report
 from app.study_support import build_study_pack, score_practice_test, ensure_study_support_schema, save_test_attempt
 from app.notifications import (ensure_notifications_schema, get_preferences, save_preferences, list_notifications, mark_read, enqueue_notification, get_notification_contact, request_phone_verification, verify_phone_number, save_push_subscription, remove_push_subscription, update_notification_contact_consent)
 from app.base_materials import list_base_materials, get_base_material_topic, base_material_coverage, auto_map_syllabus_nodes
+from app.original_materials import load_original_materials, original_material_coverage
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.source_acquisition import ensure_source_acquisition_schema, source_acquisition_status
 from app.source_document_pipeline import ensure_source_pdf_schema
@@ -1159,6 +1160,29 @@ def base_material_catalog(exam_id: Optional[str] = None, domain_id: Optional[str
 @app.get("/api/materials/coverage")
 def base_material_catalog_coverage(user=Depends(current_user)):
     return base_material_coverage()
+
+
+@app.get("/api/materials/original")
+def original_study_materials(exam_id: Optional[str] = None, topic_id: Optional[str] = None,
+                             limit: int = 100, user=Depends(current_user)):
+    """Return independently authored PrepCompass notes, not third-party course copies."""
+    if exam_id and exam_id not in {"upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Unsupported exam_id")
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 200")
+    items = load_original_materials()
+    if exam_id:
+        items = [item for item in items if exam_id in item.get("exam_ids", [])]
+    if topic_id:
+        items = [item for item in items if topic_id in item.get("topic_ids", [])]
+    return {"items": items[:limit], "count": min(len(items), limit),
+            "coverage": original_material_coverage(),
+            "notice": "Original PrepCompass-authored notes. Linked third-party publications are references, not copied content."}
+
+
+@app.get("/api/materials/original/coverage")
+def original_study_material_coverage(user=Depends(current_user)):
+    return original_material_coverage()
 
 
 @app.get("/api/materials/acquisition-status")
