@@ -34,6 +34,7 @@ from app.syllabus_source_monitor import (ensure_syllabus_monitor_schema, run_syl
                                          run_syllabus_change_analysis)
 from app.ai_question_classifier import classify_document_questions_with_ai
 from app.topic_materials import ensure_topic_material_schema, generate_topic_materials
+from app.practice_materials import ensure_practice_material_schema, generate_topic_practice_sets
 from app.stage2_engine import ensure_stage2_schema, create_document
 from app.document_pipeline import ensure_document_pipeline_schema
 from app.current_affairs import (
@@ -67,6 +68,7 @@ PYQ_DISCOVERY_INTERVAL = max(3600, int(os.getenv("PYQ_SOURCE_DISCOVERY_SECONDS",
 SOURCE_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_ACQUISITION_SECONDS", "3600")))
 AUTO_CLASSIFICATION_INTERVAL = max(900, int(os.getenv("PYQ_AUTO_CLASSIFICATION_SECONDS", "3600")))
 TOPIC_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("TOPIC_MATERIAL_GENERATION_SECONDS", "21600")))
+PRACTICE_MATERIAL_GENERATION_INTERVAL = max(3600, int(os.getenv("PRACTICE_MATERIAL_GENERATION_SECONDS", "21600")))
 SYLLABUS_SOURCE_CHECK_INTERVAL = max(3600, int(os.getenv("SYLLABUS_SOURCE_CHECK_SECONDS", "86400")))
 SOURCE_PDF_ACQUISITION_INTERVAL = max(3600, int(os.getenv("SOURCE_PDF_ACQUISITION_SECONDS", "21600")))
 NOTIFICATION_DELIVERY_INTERVAL = max(30, int(os.getenv("NOTIFICATION_DELIVERY_SECONDS", "60")))
@@ -341,6 +343,32 @@ def run_topic_material_generation(database_path: str = DATABASE,
         return {"status":"failed","topics_processed":0,"notes_generated":0,
                 "provider_failures":1,"errors":[type(exc).__name__ + ": " + str(exc)[:240]]}
 
+
+def run_topic_practice_generation(database_path: str = DATABASE,
+                                  generator: Callable | None = None,
+                                  batch_size: int = 4) -> dict:
+    """Generate evidence-cited original practice sets for each user's selected exams."""
+    generate = generator or generate_topic_practice_sets
+    try:
+        ensure_practice_material_schema(database_path)
+        with sqlite3.connect(database_path) as connection:
+            targets = connection.execute("SELECT user_id,exam_id FROM candidate_exam_targets ORDER BY user_id,priority,exam_id").fetchall()
+        by_user: dict[int,list[str]] = {}
+        for row in targets:
+            by_user.setdefault(int(row[0]), [])
+            if row[1] not in by_user[int(row[0])]:
+                by_user[int(row[0])].append(str(row[1]))
+        totals = {"topics_processed":0,"practice_sets_generated":0,"insufficient_evidence":0,"unchanged_topics_skipped":0,"provider_failures":0,"errors":[]}
+        for user_id, exams in by_user.items():
+            result = asyncio.run(generate(database_path,user_id,exam_ids=exams,batch_size=batch_size))
+            for key in ("topics_processed","practice_sets_generated","insufficient_evidence","unchanged_topics_skipped","provider_failures"):
+                totals[key] += int(result.get(key,0))
+            totals["errors"].extend(result.get("errors",[]))
+        totals["status"] = "completed_with_warnings" if totals["provider_failures"] or totals["insufficient_evidence"] else "completed"
+        totals["candidate_accounts"] = len(by_user)
+        return totals
+    except Exception as exc:
+        return {"status":"failed","topics_processed":0,"practice_sets_generated":0,"provider_failures":1,"errors":[type(exc).__name__ + ": " + str(exc)[:240]]}
 
 def run_source_ai_classification(database_path: str = DATABASE,
                                   classifier: Callable | None = None) -> dict:
@@ -645,6 +673,7 @@ def main():
     ensure_syllabus_monitor_schema(DATABASE)
     ensure_knowledge_schema(DATABASE)
     ensure_topic_material_schema(DATABASE)
+    ensure_practice_material_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
@@ -674,6 +703,8 @@ def main():
         print(f"Grounded RAG index after PDF acquisition/classification: {pdf_cycle['knowledge_refresh']}", flush=True)
     topic_material_result = run_topic_material_generation(DATABASE)
     print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
+    practice_material_result = run_topic_practice_generation(DATABASE)
+    print(f"Automatic evidence-grounded practice question generation: {practice_material_result}", flush=True)
     classification_cycle = run_pyq_classification_cycle(DATABASE)
     classification_result = classification_cycle["classification"]
     print(f"Automatic PYQ classification: {classification_result}", flush=True)
@@ -687,6 +718,7 @@ def main():
     next_source_acquisition = time.monotonic() + SOURCE_ACQUISITION_INTERVAL
     next_auto_classification = time.monotonic() + AUTO_CLASSIFICATION_INTERVAL
     next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
+    next_practice_material_generation = time.monotonic() + PRACTICE_MATERIAL_GENERATION_INTERVAL
     next_notification_delivery = time.monotonic() + NOTIFICATION_DELIVERY_INTERVAL
     next_notification_intelligence = 0.0
     next_archive = 0.0
@@ -766,6 +798,10 @@ def main():
             topic_material_result = run_topic_material_generation(DATABASE)
             print(f"Automatic source-grounded topic notes: {topic_material_result}", flush=True)
             next_topic_material_generation = time.monotonic() + TOPIC_MATERIAL_GENERATION_INTERVAL
+        if now >= next_practice_material_generation:
+            practice_material_result = run_topic_practice_generation(DATABASE)
+            print(f"Automatic evidence-grounded practice question generation: {practice_material_result}", flush=True)
+            next_practice_material_generation = time.monotonic() + PRACTICE_MATERIAL_GENERATION_INTERVAL
         local_now = datetime.now(LOCAL_TIMEZONE)
         if EDITION_SCHEDULER_ENABLED and local_now.hour >= EDITION_RUN_HOUR and now >= next_editions:
             run_scheduled_editions(DATABASE, local_now)
