@@ -541,7 +541,7 @@ def sync_official_syllabus_document_references(database_path: str) -> dict:
 
 
 def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[str] | None = None,
-                           batch_size: int = 30, sitemap_discoverer=None) -> dict:
+                           batch_size: int = 60, sitemap_discoverer=None) -> dict:
     """Refresh all enabled publisher landing pages; failures back off automatically."""
     ensure_source_acquisition_schema(database_path)
     from app.source_document_pipeline import ensure_source_pdf_schema
