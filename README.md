@@ -164,6 +164,10 @@ Exam rules and eligibility must always be checked against the notification for t
 
 See [Verified Syllabus Catalogue — Sources and API](docs/VERIFIED_SYLLABUS_CATALOG.md) for source cycles, optional-subject rules, APIs and limitations.\n\nSee [Personalised Exam Planner — Product and Technical Design](docs/PERSONALISED_EXAM_PLANNER_DESIGN.md) for the detailed user journey, data model, planning engine, acceptance criteria and delivery milestones.
 
+## First-party study material base
+
+PrepCompass includes an independently authored, exam-mapped study-material library. It is not a mirror of any coaching provider. The initial eight modules cover constitutionalism, macroeconomic policy, biodiversity, Indian monsoon and water security, public-service ethics, Uttar Pradesh state studies, forestry and geology. Materials are mapped to the canonical topic taxonomy and indexed as a distinct first-party RAG source type. See [Original Study Material Base](docs/ORIGINAL_STUDY_MATERIAL_BASE.md).
+
 ## Repository audit and content foundation
 
 - [Stage 1 — Repository Audit and Verified Baseline](docs/STAGE_1_REPOSITORY_AUDIT.md)
