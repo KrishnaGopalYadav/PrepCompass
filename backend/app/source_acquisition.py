@@ -909,15 +909,38 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
                         confidence = max(0.0,min(1.0,float(candidate.get("confidence",0))))
                     except (TypeError,ValueError):
                         confidence = 0.0
-                    if confidence < 0.55:
-                        topics = []
-                    context = {
+                    classifier_context = {
                         "classifier":"free_local_ai","provider":response.get("provider"),
                         "model":response.get("model"),"confidence":confidence,
                         "rationale":str(candidate.get("rationale",""))[:500],
                         "evidence_basis":row["_classification_basis"],
                         "review_required":False,
                     }
+                    if confidence < 0.55 or not topics:
+                        # A weak/empty AI result is not the end of the workflow:
+                        # attempt the same transparent syllabus crosswalk used when
+                        # the provider is unavailable.
+                        _, fallback_topics, fallback_confidence = _classify(
+                            row["title"], row["_classification_excerpt"],
+                            " ".join(str(item) for item in exam_ids)
+                        )
+                        fallback_topics = [topic for topic in fallback_topics
+                                           if topic in document_allowed]
+                        if fallback_confidence >= 0.55 and fallback_topics:
+                            topics = fallback_topics[:5]
+                            confidence = fallback_confidence
+                            classifier_context = {
+                                "classifier":"deterministic_keyword_fallback",
+                                "classifier_version":"source-taxonomy-crosswalk-v2",
+                                "fallback_reason":"ai_low_confidence_or_no_valid_topic",
+                                "confidence":confidence,
+                                "evidence_basis":row["_classification_basis"],
+                                "review_required":False,
+                                "rationale":"Automatically mapped from explicit syllabus-topic evidence.",
+                            }
+                        else:
+                            topics = []
+                    context = classifier_context
                     attempt = int(row["classification_attempts"] or 0) + 1
                     retry_hours = min(24 * 30, 2 ** min(attempt, 10))
                     next_attempt = None if topics else (datetime.now(timezone.utc) + timedelta(hours=retry_hours)).isoformat()
