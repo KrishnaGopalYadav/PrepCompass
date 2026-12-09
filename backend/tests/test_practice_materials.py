@@ -41,6 +41,7 @@ def _pack(**kwargs):
 
 def _questions():
     return [{
+        "id": f"test-question-{i}",
         "prompt": f"Which statement about the documented federalism principle is supported by source evidence number {i}?",
         "options": [f"Supported option {i}", f"Alternative A {i}", f"Alternative B {i}", f"Alternative C {i}"],
         "correct_option": 0,
