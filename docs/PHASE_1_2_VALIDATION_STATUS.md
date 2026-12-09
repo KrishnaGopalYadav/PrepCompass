@@ -38,3 +38,31 @@ This is a **static repository/configuration audit**, not a claim that the applic
 ## Acceptance rule
 
 Do not set Phase 1 + 2 to complete until every P0 gate is either passed with reproducible evidence or explicitly waived by the product owner. A CI-green badge, a documentation statement, or a populated database count alone is insufficient.
+
+
+## CI evidence refresh — 9 December 2026
+
+**Acceptance commit:** `ad27a99010a14d9656dbdfbe2278672799c4e412` (current `main` at time of refresh).
+
+The following GitHub-hosted clean-runner checks completed successfully against the acceptance commit or its immediately preceding PR head:
+
+| Check | Run | Result | Evidence |
+|---|---:|---|---|
+| Backend unit/integration suite | 48227431341 | PASS — 265 passed, 1 skipped | [Backend tests](https://github.com/KrishnaGopalYadav/PrepCompass/actions/runs/48227431341) |
+| PostgreSQL integration | 48227431386 | PASS — PostgreSQL 16, schema initialization, SQLite-to-PostgreSQL migration probe, backup/restore drill, backend suite (265 passed, 1 skipped) | [PostgreSQL integration](https://github.com/KrishnaGopalYadav/PrepCompass/actions/runs/48227431386) |
+| Frontend production build | 48227431396 | PASS | [Frontend build](https://github.com/KrishnaGopalYadav/PrepCompass/actions/runs/48227431396) |
+| Platform shell checks | 48227431356 | PASS — mobile configuration and desktop shell builds; platform-specific unavailable runner steps are skipped by workflow design | [Platform shell checks](https://github.com/KrishnaGopalYadav/PrepCompass/actions/runs/48227431356) |
+| Clean Docker Compose browser journey | 48227057488 (PR #75 head; same tested source tree before merge commit) | PASS — isolated PostgreSQL/API/frontend stack started, API/frontend health verified, 5 browser acceptance tests passed | [Browser acceptance](https://github.com/KrishnaGopalYadav/PrepCompass/actions/runs/48227057488) |
+
+The PostgreSQL restore drill reported restoration of 75 tables and a matching SHA-256 checksum for a synthetic document-store file. The migration probe confirmed two SQLite rows were imported and validated in PostgreSQL.
+
+### Updated interpretation
+
+- The core automated candidate journey, clean Compose startup, PostgreSQL schema/migration path, synthetic database/document backup-restore drill, frontend build and backend suite now have CI evidence.
+- These results supersede the earlier blanket **NOT RUN** labels for the automated candidate journey, clean Compose startup, PostgreSQL migration and synthetic restore workflow.
+- They do **not** prove production content completeness, a live 12-month official current-affairs archive, paper-by-paper PYQ completeness, classification accuracy against an independently adjudicated gold set, or every frontend route's populated/empty/error/loading behavior.
+- The live `phase12_evidence_audit.py` report has not been generated against a populated, representative release database in this run. No content coverage percentage is asserted.
+- A full manual responsive/accessibility sweep and HTTPS staging cookie/CORS test remain unverified; staging was intentionally not provisioned.
+- The assistant-side container could create a Python virtual environment but could not clone/install the repository because outbound DNS/network access to GitHub is blocked in that environment. The executable test evidence above is from the repository's isolated GitHub-hosted runners, not a claim that this assistant-side venv ran the repository.
+
+**Release decision:** Core Phase 1–2 application and infrastructure test suites are green, but Phase 1–2 are not declared fully release-complete until the live content audit, independently reviewed classification benchmark and full route-state acceptance evidence are produced. Keep Phase 3 PRs isolated until those evidence gates are closed or explicitly waived by the product owner.
