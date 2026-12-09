@@ -159,7 +159,7 @@ Instrument route latency, DB query duration, pool wait time, active connections,
 
 - FastAPI modular monolith and Next.js frontend.
 - PostgreSQL as the Docker default, with SQLite compatibility used by tests/development.
-- Redis shared cache and bounded PostgreSQL connection-pool work is proposed in PR #82; its CI must pass and the change must be merged before describing the feature as part of main. Even after merge, it is not production-certified until representative load and failure testing passes.
+- Redis shared cache and bounded PostgreSQL connection-pool foundation is merged in PR #82. This is not production-certified until representative load, saturation, cache-failure and recovery testing passes.
 - Source acquisition, content provenance, classification, RAG, and background-worker foundations.
 - Separate dev/release Compose setup and population runbook in PR #77; the user's local databases are created only after the documented commands are run.
 - Browser route acceptance and evidence-grounded practice generation in the merged work.
