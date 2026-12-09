@@ -580,3 +580,41 @@ def test_source_classification_uses_deterministic_fallback_when_free_ai_is_unava
     assert row[2] == 0.91
     assert json.loads(row[3])["classifier"] == "deterministic_keyword_fallback"
     assert row[4] is None
+
+
+def test_low_confidence_ai_result_uses_syllabus_keyword_fallback(tmp_path, monkeypatch):
+    path = str(tmp_path / "source-low-confidence-fallback.db")
+    ensure_resource_schema(path)
+    ensure_source_acquisition_schema(path)
+    from app import db
+    with db.connect(path) as connection:
+        connection.execute("""INSERT INTO source_ingestion_documents(
+            source_id,document_url,title,publisher,excerpt_text,exam_ids_json,topic_ids_json,
+            classification_confidence,classification_status,rights_status,content_hash,fetched_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ("indiacode","https://www.indiacode.nic.in/low-confidence-test",
+             "Constitutional rights and governance", "India Code",
+             ("Constitution of India, fundamental rights, Parliament, federalism, judicial review, "
+              "constitutional amendments and public administration. ") * 8,
+             '["upsc_cse"]','[]',0,"metadata_only","link_only","low-confidence-content-hash","2026-12-09"))
+    monkeypatch.setattr(
+        source_acquisition, "_classify",
+        lambda _title, _excerpt, _scope: (
+            ["upsc_cse"], ["gs.polity_governance.constitution"], 0.88
+        ),
+    )
+    async def weak_ai(**kwargs):
+        document_id = kwargs["input_data"]["documents"][0]["document_id"]
+        return {"data":{"classifications":[{"document_id":document_id,"topic_ids":[],
+            "confidence":0.2,"rationale":"Not enough confidence."}]},"provider":"ollama","model":"test"}
+    monkeypatch.setattr(source_acquisition, "generate_json", weak_ai)
+    result = asyncio.run(classify_source_documents_with_ai(path, limit=10, batch_size=1))
+    with db.connect(path) as connection:
+        row = connection.execute("""SELECT topic_ids_json,classification_status,
+            classification_context_json FROM source_ingestion_documents
+            WHERE document_url LIKE '%low-confidence-test'""").fetchone()
+    assert result["documents_processed"] == 1
+    assert result["documents_classified"] == 1
+    assert json.loads(row[0]) == ["gs.polity_governance.constitution"]
+    assert row[1] == "auto_classified"
+    assert json.loads(row[2])["classifier"] == "deterministic_keyword_fallback"
