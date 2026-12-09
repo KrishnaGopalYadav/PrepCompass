@@ -1,4 +1,17 @@
 services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - prepcompass-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
   db:
     image: postgres:16-alpine
     container_name: prepcompass-db
@@ -28,6 +41,10 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL-postgresql://prepcompass:prepcompass_local_dev@db:5432/prepcompass}
       DATABASE_PATH: /app/data/prepcompass.db
+      REDIS_URL: redis://redis:6379/0
+      DB_POOL_MIN_SIZE: ${DB_POOL_MIN_SIZE:-1}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-5}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
       APP_VERSION: ${APP_VERSION:-0.3.0}
       MINIMUM_SUPPORTED_APP_VERSION: ${MINIMUM_SUPPORTED_APP_VERSION:-0.1.0}
       RELEASE_CHANNEL: ${RELEASE_CHANNEL:-stable}
@@ -41,6 +58,8 @@ services:
       - ./backend/data:/app/data
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
@@ -91,4 +110,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  prepcompass-redis-data:
   prepcompass-postgres-data:
