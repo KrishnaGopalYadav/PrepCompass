@@ -57,6 +57,7 @@ from app.ai_question_classifier import classify_document_questions_with_ai
 from app.source_acquisition import ensure_source_acquisition_schema, source_acquisition_status
 from app.source_document_pipeline import ensure_source_pdf_schema
 from app.topic_materials import ensure_topic_material_schema, list_generated_topic_materials
+from app.practice_materials import list_generated_practice_sets, score_generated_practice_set, ensure_practice_material_schema
 
 DATABASE_PATH = os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "prepcompass.db"))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3011").rstrip("/")
@@ -1176,6 +1177,30 @@ def generated_topic_materials(exam_id: Optional[str] = None, topic_id: Optional[
         raise HTTPException(status_code=422, detail="Limit must be between 1 and 500")
     return list_generated_topic_materials(DATABASE_PATH, exam_id, topic_id, limit)
 
+
+@app.get("/api/materials/practice")
+def generated_practice_materials(exam_id: Optional[str] = None, topic_id: Optional[str] = None,
+                                 limit: int = 100, user=Depends(current_user)):
+    if exam_id and exam_id not in {"upsc_cse","upsc_ifos","uppsc_pcs","uppsc_acf_rfo"}:
+        raise HTTPException(status_code=422, detail="Unsupported exam_id")
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=422, detail="Limit must be between 1 and 200")
+    return list_generated_practice_sets(DATABASE_PATH, user["id"], exam_id, topic_id, limit)
+
+
+class GeneratedPracticeAnswers(BaseModel):
+    answers: dict[str, int] = Field(default_factory=dict)
+
+
+@app.post("/api/materials/practice/{practice_set_id}/submit")
+def submit_generated_practice(practice_set_id: int, payload: GeneratedPracticeAnswers,
+                              user=Depends(current_user)):
+    try:
+        return score_generated_practice_set(DATABASE_PATH, user["id"], practice_set_id, payload.answers)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Practice set not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 @app.get("/api/materials/topics/{topic_id}")
 def base_material_topic(topic_id: str, user=Depends(current_user)):
