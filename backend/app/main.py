@@ -2792,9 +2792,19 @@ def intelligence_list_mains_evaluations(exam_id: Optional[str] = None,limit:int=
         rows=connection.execute(query+" ORDER BY id DESC LIMIT ?",(*params,limit)).fetchall()
     return {"items":[dict(x) for x in rows]}
 
+def ensure_original_materials_indexed(user_id: int):
+    status = index_status(DATABASE_PATH, user_id)
+    # Existing accounts may have a lexical index built before the first-party
+    # material corpus was added. Refresh it once automatically on first use.
+    if not status["indexed"] or not status.get("source_counts", {}).get("original_materials", 0):
+        rebuild_knowledge_index(DATABASE_PATH, user_id)
+        status = index_status(DATABASE_PATH, user_id)
+    return status
+
+
 @app.get("/api/knowledge/status")
 def knowledge_status(user=Depends(current_user)):
-    return index_status(DATABASE_PATH, user["id"])
+    return ensure_original_materials_indexed(user["id"])
 
 
 @app.post("/api/knowledge/index")
@@ -2822,9 +2832,9 @@ def knowledge_semantic_index(payload: KnowledgeSemanticIndexInput, user=Depends(
 
 @app.post("/api/knowledge/search")
 def knowledge_search(payload: KnowledgeAskInput, user=Depends(current_user)):
-    status = index_status(DATABASE_PATH, user["id"])
+    status = ensure_original_materials_indexed(user["id"])
     if not status["indexed"]:
-        raise HTTPException(status_code=409, detail="Build your knowledge index before searching.")
+        raise HTTPException(status_code=503, detail="Knowledge index could not be built.")
     results = retrieve_knowledge(DATABASE_PATH, user["id"], payload.question,
                                  exam_id=payload.exam_id, stage=payload.stage,
                                  topic_ids=payload.topic_ids, limit=payload.limit)
@@ -2837,9 +2847,9 @@ def knowledge_search(payload: KnowledgeAskInput, user=Depends(current_user)):
 
 @app.post("/api/knowledge/ask")
 async def knowledge_ask(payload: KnowledgeAskInput, user=Depends(current_user)):
-    status = index_status(DATABASE_PATH, user["id"])
+    status = ensure_original_materials_indexed(user["id"])
     if not status["indexed"]:
-        raise HTTPException(status_code=409, detail="Build your knowledge index before asking a question.")
+        raise HTTPException(status_code=503, detail="Knowledge index could not be built.")
     chunks = retrieve_knowledge(DATABASE_PATH, user["id"], payload.question,
                                 exam_id=payload.exam_id, stage=payload.stage,
                                 topic_ids=payload.topic_ids, limit=payload.limit)
