@@ -356,7 +356,7 @@ def _publisher_sitemap_urls(landing_url: str, expected_host: str | set[str] | tu
                     _safe_source_url(target, expected_host)
                 except ValueError:
                     continue
-                if not _publisher_hosts_match(urlparse(target).hostname or "", host):
+                if not _publisher_host_is_allowed(urlparse(target).hostname or "", expected_host):
                     continue
                 if target.lower().endswith(".xml") or "sitemap" in target.lower():
                     if target not in seen_sitemaps and target not in sitemap_urls and len(seen_sitemaps) + len(sitemap_urls) < 3:
@@ -576,7 +576,15 @@ def run_source_acquisition(database_path: str, fetcher=None, source_ids: list[st
         }
         allowed_hosts.add(host)
         source_for_ingestion = {**source, "landing_url": landing_url}
+        # Earlier releases rejected legitimate canonical/landing-host redirects.
+        # Make only those specific failures immediately retryable after the
+        # allowlist correction; preserve failure_count and last_error for audit.
         with db.connect(database_path) as connection:
+            connection.execute("""UPDATE source_ingestion_state
+                SET next_attempt_at=NULL
+                WHERE source_id=? AND status='failed'
+                  AND last_error LIKE '%outside the registered publisher host%'""",
+                (source["source_id"],))
             state = connection.execute("SELECT next_attempt_at FROM source_ingestion_state WHERE source_id=?",
                                        (source["source_id"],)).fetchone()
         if state and state[0] and state[0] > started:
@@ -945,6 +953,7 @@ async def classify_source_documents_with_ai(database_path: str, limit: int = 120
                         row["title"], row["_classification_excerpt"], scope
                     )
                     fallback_topics = [topic for topic in fallback_topics if topic in allowed_ids]
+                    processed += 1
                     if fallback_confidence >= 0.55 and fallback_topics:
                         context = {
                             "classifier": "deterministic_keyword_fallback",
