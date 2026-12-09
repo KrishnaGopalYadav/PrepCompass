@@ -51,6 +51,20 @@ def ensure_practice_material_schema(database_path: str) -> None:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_practice_sets_user_exam ON generated_practice_sets(user_id,exam_id,topic_id)"
         )
+        connection.execute("""CREATE TABLE IF NOT EXISTS generated_practice_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            practice_set_id INTEGER NOT NULL REFERENCES generated_practice_sets(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            score INTEGER NOT NULL,
+            total INTEGER NOT NULL,
+            percentage REAL NOT NULL,
+            answers_json TEXT NOT NULL,
+            results_json TEXT NOT NULL,
+            submitted_at TEXT NOT NULL
+        )""")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_practice_attempts_user ON generated_practice_attempts(user_id,submitted_at)"
+        )
         connection.commit()
 
 
@@ -96,6 +110,8 @@ def list_generated_practice_sets(database_path: str, user_id: int,
         for row in connection.execute(query, params).fetchall():
             item = dict(row)
             item["questions"] = json.loads(item.pop("questions_json") or "[]")
+            for question in item["questions"]:
+                question.pop("correct_option", None)
             item["citations"] = json.loads(item.pop("citations_json") or "[]")
             items.append(item)
     return {"items": items, "count": len(items),
@@ -292,3 +308,48 @@ async def generate_topic_practice_sets(database_path: str, user_id: int,
         "insufficient_evidence": insufficient, "unchanged_topics_skipped": skipped,
         "provider_failures": provider_failures, "errors": errors,
     }
+
+
+def score_generated_practice_set(database_path: str, user_id: int, practice_set_id: int,
+                                 answers: dict[str, int]) -> dict[str, Any]:
+    """Score submitted answers without exposing the answer key in the GET route."""
+    if not isinstance(answers, dict):
+        raise ValueError("Answers must be an object keyed by question id.")
+    with db.connect(database_path) as connection:
+        connection.row_factory = db.Row
+        row = connection.execute(
+            "SELECT id,questions_json FROM generated_practice_sets WHERE id=? AND user_id=?",
+            (practice_set_id, user_id),
+        ).fetchone()
+        if not row:
+            raise LookupError("Practice set not found")
+        questions = json.loads(row["questions_json"] or "[]")
+        known_ids = {question["id"] for question in questions}
+        if set(answers) - known_ids:
+            raise ValueError("Answer contains an unknown question id")
+        correct = 0
+        results = []
+        for question in questions:
+            selected = answers.get(question["id"])
+            is_correct = (
+                isinstance(selected, int) and not isinstance(selected, bool)
+                and selected == question["correct_option"]
+            )
+            correct += int(is_correct)
+            results.append({
+                "question_id": question["id"], "correct": is_correct,
+                "correct_option": question["correct_option"],
+                "explanation": question["explanation"],
+                "citation_chunk_ids": question["citation_chunk_ids"],
+            })
+        total = len(questions)
+        percentage = round(correct / total * 100, 1) if total else 0.0
+        submitted_at = datetime.now(timezone.utc).isoformat()
+        cursor = connection.execute("""INSERT INTO generated_practice_attempts(
+            practice_set_id,user_id,score,total,percentage,answers_json,results_json,submitted_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (practice_set_id, user_id, correct, total, percentage,
+             json.dumps(answers), json.dumps(results), submitted_at))
+        connection.commit()
+        return {"attempt_id": cursor.lastrowid, "score": correct, "total": total,
+                "percentage": percentage, "results": results}
