@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-prepcompass}
       POSTGRES_USER: ${POSTGRES_USER:-prepcompass}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the selected environment file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prepcompass_local_dev}
     ports:
       - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
     volumes:
@@ -27,7 +27,7 @@ services:
       PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
       PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
       PREPCOMPASS_DATA_ROOT: /app/data
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcompass}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD:-prepcompass_local_dev}@db:5432/${POSTGRES_DB:-prepcompass}}
       DATABASE_PATH: /app/data/prepcompass.db
       APP_VERSION: ${APP_VERSION:-0.3.0}
       MINIMUM_SUPPORTED_APP_VERSION: ${MINIMUM_SUPPORTED_APP_VERSION:-0.1.0}
