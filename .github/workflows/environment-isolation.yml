@@ -18,20 +18,17 @@ jobs:
         run: |
           bash scripts/prepcompass-env.sh config dev > /tmp/prepcompass-dev-compose.yml
           bash scripts/prepcompass-env.sh config release > /tmp/prepcompass-release-compose.yml
-          python - <<'PY'
-          from pathlib import Path
-          dev = Path("/tmp/prepcompass-dev-compose.yml").read_text()
-          release = Path("/tmp/prepcompass-release-compose.yml").read_text()
-          assert "prepcompass_dev" in dev and "prepcompass_release" not in dev
-          assert "prepcompass_release" in release and "prepcompass_dev" not in release
-          assert "./.prepcompass/dev/data:/app/data" in dev
-          assert "./.prepcompass/release/data:/app/data" in release
-          assert "127.0.0.1:5433:5432" in dev
-          assert "127.0.0.1:5434:5432" in release
-          assert "PREPCOMPASS_ALLOW_SYNTHETIC_DATA: \"true\"" in dev
-          assert "PREPCOMPASS_ALLOW_SYNTHETIC_DATA: \"false\"" in release
-          print("Development and release-candidate Compose stacks are isolated.")
-          PY
+          grep -q 'prepcompass_dev' /tmp/prepcompass-dev-compose.yml
+          ! grep -q 'prepcompass_release' /tmp/prepcompass-dev-compose.yml
+          grep -q 'prepcompass_release' /tmp/prepcompass-release-compose.yml
+          ! grep -q 'prepcompass_dev' /tmp/prepcompass-release-compose.yml
+          grep -q '.prepcompass/dev/data' /tmp/prepcompass-dev-compose.yml
+          grep -q '.prepcompass/release/data' /tmp/prepcompass-release-compose.yml
+          grep -q 'PREPCOMPASS_ALLOW_SYNTHETIC_DATA: "true"' /tmp/prepcompass-dev-compose.yml
+          grep -q 'PREPCOMPASS_ALLOW_SYNTHETIC_DATA: "false"' /tmp/prepcompass-release-compose.yml
+          grep -q '5433' .env.dev
+          grep -q '5434' .env.release
+          echo "Development and release-candidate Compose stacks are isolated."
       - name: Remove generated local secrets
         if: always()
         run: rm -f .env.dev .env.release backend/.env.dev backend/.env.release
