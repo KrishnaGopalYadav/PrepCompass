@@ -63,11 +63,13 @@ def test_all_primary_candidate_routes_render_without_server_or_runtime_errors(vi
                 assert response is not None and response.status < 400, (
                     f"{route} returned {response.status if response else 'no response'}"
                 )
-                expect(page).not_to_have_url(re.compile(r"/login(?:\?|$)"))
+                expect(page).not_to_have_url(re.compile(r"/login(?:\\?|$)"))
                 expect(page.locator("body")).not_to_be_empty()
                 body_text = page.locator("body").inner_text().strip()
                 assert len(body_text) >= 20, f"{route} rendered an effectively blank screen"
-                assert page.locator("h1").count() > 0, f"{route} is missing its page heading"
+                # Next.js client routes may finish hydration after DOMContentLoaded.
+                # Wait for the semantic heading instead of sampling the DOM too early.
+                expect(page.locator("h1")).to_be_visible(timeout=15_000)
             assert not page_errors, "Unhandled browser errors: " + "; ".join(page_errors)
             assert not server_errors, "Server errors while loading routes: " + "; ".join(server_errors)
         finally:
