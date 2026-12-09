@@ -1,0 +1,34 @@
+name: Environment isolation
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  compose-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate helper shell syntax
+        run: bash -n scripts/prepcompass-env.sh
+      - name: Generate isolated environment configurations
+        run: |
+          bash scripts/prepcompass-env.sh init dev
+          bash scripts/prepcompass-env.sh init release
+      - name: Validate Compose configuration and isolation boundaries
+        run: |
+          bash scripts/prepcompass-env.sh config dev > /tmp/prepcompass-dev-compose.yml
+          bash scripts/prepcompass-env.sh config release > /tmp/prepcompass-release-compose.yml
+          grep -q 'prepcompass_dev' /tmp/prepcompass-dev-compose.yml
+          ! grep -q 'prepcompass_release' /tmp/prepcompass-dev-compose.yml
+          grep -q 'prepcompass_release' /tmp/prepcompass-release-compose.yml
+          ! grep -q 'prepcompass_dev' /tmp/prepcompass-release-compose.yml
+          grep -q '.prepcompass/dev/data' /tmp/prepcompass-dev-compose.yml
+          grep -q '.prepcompass/release/data' /tmp/prepcompass-release-compose.yml
+          grep -q 'PREPCOMPASS_ALLOW_SYNTHETIC_DATA: "true"' /tmp/prepcompass-dev-compose.yml
+          grep -q 'PREPCOMPASS_ALLOW_SYNTHETIC_DATA: "false"' /tmp/prepcompass-release-compose.yml
+          grep -q '5433' .env.dev
+          grep -q '5434' .env.release
+          echo "Development and release-candidate Compose stacks are isolated."
+      - name: Remove generated local secrets
+        if: always()
+        run: rm -f .env.dev .env.release backend/.env.dev backend/.env.release
