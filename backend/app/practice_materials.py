@@ -12,6 +12,7 @@ from typing import Any
 
 from app import db
 from app.ai_provider import AIProviderError, AIProviderNotConfigured, generate_json
+from app.base_materials import list_base_materials
 from app.knowledge_rag import retrieve_knowledge
 
 ALLOWED_SHARED_SOURCES = {
@@ -123,8 +124,6 @@ async def generate_topic_practice_sets(database_path: str, user_id: int,
                                        batch_size: int = 4) -> dict[str, Any]:
     """Generate five-question topic sets from independent, citable evidence."""
     ensure_practice_material_schema(database_path)
-    from app.base_materials import list_base_materials
-
     allowed = set(exam_ids or SUPPORTED_EXAMS) & SUPPORTED_EXAMS
     catalogue = list_base_materials(limit=200)
     candidates = [
