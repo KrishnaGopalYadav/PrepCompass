@@ -471,6 +471,23 @@ export const getBaseMaterialCatalog = (examId?:string, domainId?:string, query?:
   return request<BaseMaterialCatalog>("/api/materials/catalog?"+params.toString());
 };
 export const getBaseMaterialCoverage = () => request<any>("/api/materials/coverage");
+export type OriginalStudyMaterial = {
+  id:string; path:string; title:string; domain:string; topic_ids:string[];
+  exam_ids:string[]; stage:string[]; paper_codes:string[]; source_ids:string[];
+  content:string; ownership:"first_party_original"; rights_policy:string;
+};
+export type OriginalStudyMaterialResponse = {
+  items:OriginalStudyMaterial[]; count:number;
+  coverage:{ownership:string;material_count:number;exam_coverage:Record<string,number>;
+    domains:string[];topic_mappings:number;rights_policy:string};
+  notice:string;
+};
+export const getOriginalStudyMaterials = (examId?:string) => {
+  const params=new URLSearchParams({limit:"200"});
+  if(examId)params.set("exam_id",examId);
+  return request<OriginalStudyMaterialResponse>("/api/materials/original?"+params.toString());
+};
+
 export type MaterialAcquisitionStatus = {
   documents_total:number; document_versions_preserved:number; extracted_html:number; extracted_pdf:number;
   rights_eligible_pdf:number; pdf_pages_total:number; pdf_pages_with_text:number; pdf_file_versions_preserved:number;
