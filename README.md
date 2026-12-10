@@ -197,7 +197,10 @@ The Stage 2 catalogue registers official exam authorities, government publicatio
 
 PrepCompass is designed around specialised, evidence-grounded agents coordinated by a controlled supervisor/orchestrator. The canonical HLD and LLD define the target agentic platform. The gap analysis distinguishes the existing sequential recurring worker and specialist workflows from the durable orchestrator and control plane still to be implemented.
 
-- [Agentic AI Product and Architecture Design — 8 December 2026](docs/AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md) — product north star, detailed agent catalogue, rationale, database choices, permissions, workflows, evaluation and implementation roadmap.
+- [High-Level Design](docs/HIGH_LEVEL_DESIGN.md) — canonical product architecture, agents, data platform, technology decisions and rationale.
+- [Low-Level Design](docs/LOW_LEVEL_DESIGN.md) — implementation contracts, logical schema, task lifecycle, security and test design.
+- [Implementation Gap Analysis](docs/IMPLEMENTATION_GAP_ANALYSIS.md) — evidence-based current state and remaining work.
+- [Agentic AI Product and Architecture Design — historical](docs/AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md) — retained for the original detailed role catalogue and historical design decisions.
 - [AI Knowledge, RAG, Adaptive Learning and GS Content Engine](docs/AI_KNOWLEDGE_RAG_AND_CONTENT_ENGINE.md) — source governance, knowledge pipeline, RAG, learning loop, current-affairs publishing and phased delivery.
 - [Personalised Exam Planner — Product and Technical Design](docs/PERSONALISED_EXAM_PLANNER_DESIGN.md) — candidate journey, plan model, deterministic scheduling and approval boundary.
 
