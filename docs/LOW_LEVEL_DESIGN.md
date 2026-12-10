@@ -749,3 +749,5 @@ The durable control-plane increment now also routes the existing academic workfl
 - Legacy mode remains available for rollback. The Compose worker stack selects scheduler/worker modes explicitly.
 
 **Operational caveats:** this integration is code- and CI-level until the user's actual Compose stack is rebuilt and started. The current worker handlers still execute existing workflows as task handlers; this does not yet establish a broker-backed global event bus, workflow DAG engine, tenant quotas/fair scheduling, cross-region dispatch, or operator UI. The outbox currently has local no-op consumers for internal lifecycle events pending dedicated consumer services. Multiple worker replicas must share the same PostgreSQL queue; do not scale the scheduler service as a substitute for worker replicas.
+
+- Token-protected operational endpoints expose task counts, registered agent status, pending outbox and due schedule counts, task listing/filtering and cancellation. They remain disabled until `AGENT_CONTROL_PLANE_TOKEN` is configured; they do not reuse candidate session authentication.
