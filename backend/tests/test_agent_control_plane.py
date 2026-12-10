@@ -37,7 +37,7 @@ def test_claim_lease_heartbeat_and_completion_are_persisted(tmp_path):
     path = setup(tmp_path)
     task = enqueue_task(path, agent_id="exam-monitor", agent_version="1.0.0",
                         task_type="source.check", idempotency_key="source:1")
-    now = datetime(2026,12,10,tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
     claimed = claim_tasks(path,"worker-a",now=now,lease_seconds=30)
     assert len(claimed) == 1
     item = claimed[0]
@@ -59,7 +59,7 @@ def test_worker_cannot_complete_after_lease_has_expired(tmp_path):
     path = setup(tmp_path)
     enqueue_task(path,agent_id="exam-monitor",agent_version="1.0.0",
                  task_type="source.check",idempotency_key="source:expired")
-    now = datetime(2026,12,10,tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
     item = claim_tasks(path,"worker-a",now=now,lease_seconds=10)[0]
     assert not complete_task(path,item["task_id"],"worker-a",item["lease_token"],
                              {},now=now+timedelta(seconds=20))
@@ -69,7 +69,7 @@ def test_failure_retries_then_expired_lease_is_recovered(tmp_path):
     path = setup(tmp_path)
     enqueue_task(path,agent_id="exam-monitor",agent_version="1.0.0",
                  task_type="source.check",idempotency_key="source:retry",max_attempts=3)
-    now = datetime(2026,12,10,tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
     item = claim_tasks(path,"worker-a",now=now,lease_seconds=20)[0]
     failed = fail_task(path,item["task_id"],"worker-a",item["lease_token"],"provider timeout",
                        now=now+timedelta(seconds=1),jitter=0)
@@ -87,7 +87,7 @@ def test_dead_letter_after_attempt_budget_exhausted(tmp_path):
     path = setup(tmp_path)
     enqueue_task(path,agent_id="exam-monitor",agent_version="1.0.0",
                  task_type="source.check",idempotency_key="source:dead",max_attempts=1)
-    now = datetime(2026,12,10,tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
     item = claim_tasks(path,"worker-a",now=now,lease_seconds=20)[0]
     result = fail_task(path,item["task_id"],"worker-a",item["lease_token"],"permanent failure",
                        now=now+timedelta(seconds=1),retryable=False)
