@@ -741,7 +741,7 @@ The task ledger is a first durable execution primitive, not a complete agent pla
 The durable control-plane increment now also routes the existing academic workflows through persistent recurring schedules:
 
 - The current-affairs worker supports three modes: legacy (compatibility), scheduler, and worker.
-- Scheduler mode persists 17 recurring workflows for current-affairs polling/relevance/archive, official exam and syllabus monitoring, syllabus change analysis, knowledge refresh, PYQ discovery/mapping/classification, official source acquisition/classification/PDF processing, material generation, practice generation and notification delivery/intelligence.
+- Scheduler mode persists 18 recurring workflows for current-affairs polling/relevance/archive, official exam and syllabus monitoring, syllabus change analysis, knowledge refresh, PYQ discovery/mapping/classification, official source acquisition/classification/PDF processing, material generation, practice generation and notification delivery/intelligence.
 - A scheduler tick atomically enqueues due tasks and advances the schedule cursor in the same database transaction. Missed intervals are coalesced rather than creating an unbounded catch-up storm.
 - Worker mode claims tasks from PostgreSQL using row locks and can be replicated. Each task lease is renewed in a background heartbeat while its handler executes.
 - The outbox dispatcher uses row locking to avoid two dispatchers processing the same pending row concurrently. Delivery is at-least-once; consumers must make external side effects idempotent.
