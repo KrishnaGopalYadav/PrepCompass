@@ -1,4 +1,4 @@
-from app.staging_supervisor import build_process_specs
+from app.staging_supervisor import build_process_specs, wait_for_api_ready
 
 
 def test_staging_supervisor_runs_api_scheduler_and_one_worker(monkeypatch):
@@ -19,3 +19,40 @@ def test_staging_supervisor_bounds_port_and_defaults_to_8000(monkeypatch):
 
     monkeypatch.setenv("PORT", "999999")
     assert build_process_specs()[0][1][-1] == "65535"
+
+
+class _HealthyResponse:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+
+class _RunningProcess:
+    def poll(self):
+        return None
+
+
+def test_staging_supervisor_waits_for_api_health_before_workers():
+    calls = []
+
+    def opener(url, timeout):
+        calls.append((url, timeout))
+        return _HealthyResponse()
+
+    wait_for_api_ready(_RunningProcess(), "8123", opener=opener)
+    assert calls == [("http://127.0.0.1:8123/api/health", 2)]
+
+
+def test_staging_supervisor_fails_if_api_exits_before_ready():
+    class _ExitedProcess:
+        def poll(self):
+            return 1
+
+    try:
+        wait_for_api_ready(_ExitedProcess(), "8000", opener=lambda *args, **kwargs: None)
+    except RuntimeError as exc:
+        assert "exited before readiness" in str(exc)
+    else:
+        raise AssertionError("Expected API readiness failure")
