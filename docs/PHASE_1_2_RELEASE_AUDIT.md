@@ -115,15 +115,15 @@ The outbox dispatcher is an at-least-once local primitive. The current worker co
 
 ## 6. Staging acceptance — not yet evidenced
 
-No staging URL, deployment identifier, live health response, populated staging database report, HTTPS/browser run, real document restore report or staging worker-cycle evidence was available in this repository audit.
+An updated Railway staging runbook is now present at docs/STAGING_DEPLOYMENT_RAILWAY.md. It uses a staging-only combined backend runtime so the API, scheduler and one worker share the same persistent /app/data volume. This is a single-instance staging workaround: the current document/PDF pipelines store local filesystem paths, and a shared S3-compatible object-storage adapter is not yet implemented. Do not split or horizontally scale API/worker services until that adapter and migration are complete. No staging URL, deployment identifier, live health response, populated staging database report, HTTPS/browser run, real document restore report or staging worker-cycle evidence was available in this repository audit.
 
 Required staging evidence:
-1. Dedicated staging environment and isolated credentials/database/object storage.
+1. Dedicated staging environment and isolated credentials/database; attach a persistent /app/data volume to the combined staging backend runtime.
 2. Successful migration from a clean database and a repeatable upgrade path.
 3. Release population command executed with synthetic data disabled.
 4. Phase 1–2 evidence report saved as a release artifact.
 5. API, web, scheduler and worker health checks green.
-6. At least two recurring scheduler ticks and successful task executions for representative workflows.
+6. At least two recurring scheduler ticks and successful task executions for representative workflows within the combined staging backend runtime.
 7. Browser acceptance on desktop and mobile against populated staging.
 8. Cross-account isolation and authorization checks.
 9. Database plus document/object backup and an actual restore drill.
