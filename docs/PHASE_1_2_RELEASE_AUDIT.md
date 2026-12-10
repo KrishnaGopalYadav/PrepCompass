@@ -2,7 +2,7 @@
 
 **Audit date:** 10 December 2026  
 **Audited branch:** `main`  
-**Audited commit:** `765dfdf3e9c38bdf13eccb7fea7385df535ea348`  
+**Audited commit:** `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133`  
 **Purpose:** Establish the evidence-backed release baseline for the first India-focused version.  
 **Status:** Engineering baseline refreshed; release remains **NOT CERTIFIED**.
 
@@ -20,7 +20,7 @@ This is materially beyond the earlier audit baseline. The latest main commit inc
 
 | Item | Verified evidence |
 |---|---|
-| Main commit | `765dfdf3e9c38bdf13eccb7fea7385df535ea348` |
+| Main commit | `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133` |
 | Open pull requests | 0 at audit time |
 | Schema migration ledger | `0001` through `0014` |
 | Database | PostgreSQL 16 primary; SQLite compatibility paths |
@@ -37,13 +37,13 @@ GitHub Actions push runs associated with the audited commit returned:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| Backend tests | #773 | PASS |
-| Frontend build | #749 | PASS |
-| PostgreSQL integration | #622 | PASS |
-| Environment isolation | #50 | PASS |
-| Platform shell checks | #386 | QUEUED when inspected |
+| Backend tests | 48604209153 | PASS |
+| Frontend build | 48604209141 | PASS |
+| PostgreSQL integration | 48604209159 | PASS |
+| Environment isolation | 48604209163 | PASS |
+| Platform shell checks | 48604209110 | IN PROGRESS when inspected |
 
-The successful checks are CI evidence only. They do not prove a live staging deployment, real external source ingestion, populated release data, cross-account UI acceptance, or operational worker cycles. Recheck the queued platform-shell run before treating this commit's CI set as fully settled.
+The successful checks are CI evidence only. They do not prove a live staging deployment, real external source ingestion, populated release data, cross-account UI acceptance, or operational worker cycles. The platform-shell matrix was still running when this audit snapshot was refreshed.
 
 ## 3. Phase 1 — candidate application acceptance
 

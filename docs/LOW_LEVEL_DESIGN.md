@@ -3,7 +3,7 @@
 **Document authority:** Sole canonical low-level architecture and implementation gap record  
 **Version:** 2.1  
 **Architecture date:** 10 December 2026  
-**Repository baseline audited:** `main` at `765dfdf3e9c38bdf13eccb7fea7385df535ea348` (10 December 2026)  
+**Repository baseline audited:** `main` at `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133` (10 December 2026)  
 **Companion:** [Global High-Level Design](HIGH_LEVEL_DESIGN.md)
 
 > **Status semantics:** Target contracts below are not a claim that the corresponding implementation exists. The current-state audit in Section 18 distinguishes repository evidence from runtime, operational and production evidence.
@@ -615,13 +615,13 @@ Do not skip to Kubernetes or distributed SQL before the contracts, data boundari
 
 ### 18.1 Audit method and limitations
 
-This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 765dfdf3e9c38bdf13eccb7fea7385df535ea348, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
+This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
 
 The migration ledger lists versions 0001 through 0014. The current-affairs worker supports legacy, scheduler and worker modes. Scheduler mode registers 18 recurring academic workflows and persists due work in the task ledger; worker mode claims tasks with PostgreSQL row locking, lease ownership and heartbeat renewal. Compose defines separate scheduler and agent-worker services. This is a durable single-region execution foundation, not a global event backbone or proof of operational multi-replica behavior.
 
 The repository contains a manifest-backed first-party study-material base with original modules and exam/topic mappings. It is a starter base, not comprehensive coverage of the four target examinations, still less thousands of global examinations. Code for source acquisition, document/PYQ processing, current affairs, RAG, assessment, learning and notifications is present; its presence does not prove live data completeness, academic correctness or successful external provider operation.
 
-GitHub Actions runs associated with main commit 765dfdf report successful backend tests, frontend build, PostgreSQL integration and environment-isolation checks. The platform-shell checks were queued when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
+GitHub Actions runs associated with main commit 7e10cc55 report successful backend tests, frontend build, PostgreSQL integration and environment-isolation checks. The platform-shell matrix was still running when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
 
 See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible evidence command and explicit NO-GO conditions.
 
