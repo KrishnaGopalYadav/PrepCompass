@@ -2,7 +2,7 @@
 
 **Audit date:** 10 December 2026  
 **Audited branch:** `main`  
-**Audited commit:** `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133`  
+**Audited commit:** `41a45c2b2e7014b9907d23d8012e26fe7fbee563`  
 **Purpose:** Establish the evidence-backed release baseline for the first India-focused version.  
 **Status:** Engineering baseline refreshed; release remains **NOT CERTIFIED**.
 
@@ -20,7 +20,7 @@ This is materially beyond the earlier audit baseline. The latest main commit inc
 
 | Item | Verified evidence |
 |---|---|
-| Main commit | `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133` |
+| Main commit | `41a45c2b2e7014b9907d23d8012e26fe7fbee563` |
 | Open pull requests | 0 at audit time |
 | Schema migration ledger | `0001` through `0014` |
 | Database | PostgreSQL 16 primary; SQLite compatibility paths |
@@ -37,11 +37,11 @@ GitHub Actions push runs associated with the audited commit returned:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| Backend tests | 48604209153 | PASS |
-| Frontend build | 48604209141 | PASS |
-| PostgreSQL integration | 48604209159 | PASS |
-| Environment isolation | 48604209163 | PASS |
-| Platform shell checks | 48604209110 | IN PROGRESS when inspected |
+| Backend tests | 48606156200 | PASS |
+| Frontend build | 48606156236 | PASS |
+| PostgreSQL integration | 48606156154 | PASS |
+| Environment isolation | 48606156286 | PASS |
+| Platform shell checks | 48606156304 | IN PROGRESS when inspected |
 
 The successful checks are CI evidence only. They do not prove a live staging deployment, real external source ingestion, populated release data, cross-account UI acceptance, or operational worker cycles. The platform-shell matrix was still running when this audit snapshot was refreshed.
 
@@ -57,7 +57,8 @@ The successful checks are CI evidence only. They do not prove a live staging dep
 | Syllabus and study-material screens | Catalogue and materials APIs/UI | Partial; empty/incorrect data and exam filters must be tested against populated DB |
 | PYQ and practice screens | Acquisition, classification and practice APIs | Partial; paper-level completeness and answer-key provenance unproven |
 | Notifications | Inbox, preferences and delivery workflows | Implemented foundation; real provider delivery and consent validation required |
-| Cross-account privacy | User-scoped access foundation and tests | CI foundation; adversarial isolation checks required |
+| Cross-account privacy | User-scoped access foundation and tests | CI foundation; adversarial isolation checks required | 
+| Browser origin security | Environment-aware origin resolver; loopback origins filtered outside staging/production | Implemented foundation; new regression tests in latest CI | Verify exact deployed HTTPS origins and native-client origin behavior |
 | Responsive browser routes | PR #76 added 20-route desktop/mobile smoke coverage | Historical route-level evidence; rerun on current main and populated staging |
 
 **Phase 1 exit criteria:** A clean install must complete registration → exam selection → plan generation → daily task completion → study log → dashboard/diagnostics → logout/login persistence, on desktop and mobile, with no broken primary route and no cross-account data leakage.
@@ -115,7 +116,7 @@ The outbox dispatcher is an at-least-once local primitive. The current worker co
 
 ## 6. Staging acceptance — not yet evidenced
 
-An updated Railway staging runbook is now present at docs/STAGING_DEPLOYMENT_RAILWAY.md. It uses a staging-only combined backend runtime so the API, scheduler and one worker share the same persistent /app/data volume. This is a single-instance staging workaround: the current document/PDF pipelines store local filesystem paths, and a shared S3-compatible object-storage adapter is not yet implemented. Do not split or horizontally scale API/worker services until that adapter and migration are complete. No staging URL, deployment identifier, live health response, populated staging database report, HTTPS/browser run, real document restore report or staging worker-cycle evidence was available in this repository audit.
+An updated Railway staging runbook is now present at docs/STAGING_DEPLOYMENT_RAILWAY.md. PR #94 adds a staging-only combined backend supervisor that starts the API, waits for its health endpoint (and therefore schema initialization), then starts one scheduler and one worker sharing the same persistent /app/data volume. PR #95/#96 make loopback browser origins environment-aware: staging/production filter localhost, while the explicitly local release-candidate Compose profile retains its configured port-3012 origins. This is a single-instance staging workaround: the current document/PDF pipelines store local filesystem paths, and a shared S3-compatible object-storage adapter is not yet implemented. Do not split or horizontally scale API/worker services until that adapter and migration are complete. No staging URL, deployment identifier, live health response, populated staging database report, HTTPS/browser run, real document restore report or staging worker-cycle evidence was available in this repository audit.
 
 Required staging evidence:
 1. Dedicated staging environment and isolated credentials/database; attach a persistent /app/data volume to the combined staging backend runtime.
