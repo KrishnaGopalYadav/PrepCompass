@@ -621,7 +621,7 @@ The migration ledger lists versions 0001 through 0014. The current-affairs worke
 
 The repository contains a manifest-backed first-party study-material base with original modules and exam/topic mappings. It is a starter base, not comprehensive coverage of the four target examinations, still less thousands of global examinations. Code for source acquisition, document/PYQ processing, current affairs, RAG, assessment, learning and notifications is present; its presence does not prove live data completeness, academic correctness or successful external provider operation.
 
-GitHub Actions runs associated with main commit 41a45c2b show environment-isolation passed; backend tests, frontend build, PostgreSQL integration and platform-shell matrix were still running when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
+GitHub Actions runs associated with main commit 41a45c2b show backend tests, frontend build, PostgreSQL integration and environment-isolation passed; the platform-shell matrix was still running when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
 
 See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible evidence command and explicit NO-GO conditions.
 
