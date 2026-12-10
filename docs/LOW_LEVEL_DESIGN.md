@@ -654,7 +654,8 @@ See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible
 | Regional/cell topology | Single local Compose topology | Not implemented | Regional routing, independent cells and blast-radius tests |
 | Global database topology | Single PostgreSQL service in Compose | Not implemented | Cell-owned shard groups, replicas, rebalancing and failover |
 | Multilingual/global exam support | English-first India exam focus | Not demonstrated | Locale model, translation quality and global authority/source coverage |
-| Browser origin security | Environment-aware CORS resolver and origin middleware | Implemented foundation | Validate exact deployed origins and native-client behavior |\n| Observability | Health checks, logs and operational status endpoints | Partial | OpenTelemetry, SLO dashboards, alerting, on-call and cell telemetry |
+| Browser origin security | Environment-aware CORS resolver and origin middleware | Implemented foundation | Validate exact deployed origins and native-client behavior | 
+| Observability | Health checks, logs and operational status endpoints | Partial | OpenTelemetry, SLO dashboards, alerting, on-call and cell telemetry |
 | Staging/production | Single-volume staging supervisor, Railway runbook, environment-aware CORS policy | Implemented staging path; not environment-verified | Live HTTPS staging, populated DB, browser run, restore and rollback evidence; object storage required before split/scale-out |
 | Billion-user scale | Global HLD/LLD target architecture | Not implemented / not certified | Regional cells, load/soak/failover tests and cost-qualified capacity |
 
