@@ -4,6 +4,16 @@
 
 PrepCompass is a local-first study management application for integrated preparation for UPSC Civil Services, Indian Forest Service, UPPSC PCS and UPPSC ACF/RFO.
 
+## Canonical architecture and design authority
+
+The current product architecture is defined by these three documents. They supersede overlapping older architecture/roadmap descriptions; subsystem runbooks and historical phase evidence remain useful for implementation detail and audit history.
+
+- [High-Level Design (HLD)](docs/HIGH_LEVEL_DESIGN.md) — complete product vision, component architecture, end-to-end flows, data strategy, technology choices and rationale.
+- [Low-Level Design (LLD)](docs/LOW_LEVEL_DESIGN.md) — module boundaries, API contracts, logical database schema, agent execution, queue lifecycle, security and testing.
+- [Implementation Gap Analysis](docs/IMPLEMENTATION_GAP_ANALYSIS.md) — repository evidence, current maturity, missing capabilities and prioritised delivery plan.
+
+Use the HLD for product and architecture decisions, the LLD for implementation contracts, and the gap analysis for current-state claims. A target design is not evidence that a component is already operational.
+
 ## Product principles
 - Local-first and self-hostable: Docker Compose uses PostgreSQL by default; the SQLite compatibility path remains available for lightweight tests and development.
 - Practical planning: daily targets, syllabus progress, study sessions, revision and tests.
@@ -185,7 +195,7 @@ The Stage 2 catalogue registers official exam authorities, government publicatio
 
 ## AI knowledge, RAG and agentic preparation engine
 
-PrepCompass is designed around specialised, evidence-grounded agents coordinated by a controlled supervisor/orchestrator. The current repository contains bounded specialist workflows; the durable central supervisor, agent run ledger and unified quality gate are explicitly identified as target implementation—not claimed as already complete.
+PrepCompass is designed around specialised, evidence-grounded agents coordinated by a controlled supervisor/orchestrator. The canonical HLD and LLD define the target agentic platform. The gap analysis distinguishes the existing sequential recurring worker and specialist workflows from the durable orchestrator and control plane still to be implemented.
 
 - [Agentic AI Product and Architecture Design — 8 December 2026](docs/AGENTIC_AI_PRODUCT_AND_ARCHITECTURE_DESIGN_2026-12-08.md) — product north star, detailed agent catalogue, rationale, database choices, permissions, workflows, evaluation and implementation roadmap.
 - [AI Knowledge, RAG, Adaptive Learning and GS Content Engine](docs/AI_KNOWLEDGE_RAG_AND_CONTENT_ENGINE.md) — source governance, knowledge pipeline, RAG, learning loop, current-affairs publishing and phased delivery.
@@ -201,7 +211,7 @@ Do not commit real study records, database files, API keys or personal secrets. 
 
 PrepCompass now has a first-release knowledge index and study assistant foundation: curated syllabus nodes, human-approved PYQs (with rights-aware indexing), and permitted PDF text are indexed with source/page provenance. The authenticated /study-assistant workspace supports exam/stage-scoped retrieval and answers that must cite retrieved source chunk IDs. If free AI inference is unavailable or citations fail validation, it shows source extracts instead of an unsupported generated answer.
 
-See docs/STAGE_3_CITED_RAG_IMPLEMENTATION.md for the API, data safeguards and current limitations. This first version uses SQLite FTS5 lexical retrieval; vector embeddings, live current-affairs ingestion, and daily/weekly magazine generation remain future work.
+See docs/STAGE_3_CITED_RAG_IMPLEMENTATION.md for the API, data safeguards and current limitations. The current retrieval path uses PostgreSQL full-text search or SQLite FTS5 according to the database backend, with optional local Ollama embeddings stored in the semantic index. Retrieval quality and production-scale semantic search remain subject to evaluation.
 
 
 ## Cross-platform launch and releases
