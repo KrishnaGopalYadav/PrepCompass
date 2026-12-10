@@ -10,6 +10,7 @@ The `docs/` directory intentionally contains only these two authoritative archit
 
 - [Global High-Level Design (HLD)](docs/HIGH_LEVEL_DESIGN.md) — product vision, global scale envelope, regional/cell topology, examination model, data architecture, technology choices and rationale.
 - [Global Low-Level Design (LLD)](docs/LOW_LEVEL_DESIGN.md) — module boundaries, tenant routing, database and event contracts, durable agent workflows, security, testing and the repository-evidence gap assessment.
+- [Phase 1–2 Release Audit](docs/PHASE_1_2_RELEASE_AUDIT.md) — current evidence, CI results, candidate/content acceptance gates and staging release blockers.
 
 The HLD and LLD define the target architecture. The LLD's implementation assessment distinguishes repository code from CI, environment, operational and release evidence. A target design is not a claim of current production capacity.
 
@@ -44,7 +45,7 @@ To stop: `docker compose down`. Persistent data remains in the configured data d
 
 The repository currently provides a single-repository application foundation with candidate, examination, academic-content, AI-provider, RAG, assessment, learning and notification modules. The global architecture described in the HLD is a target. Regional cells, global tenant placement, distributed event streaming, durable multi-agent orchestration, sharded data planes and billion-user capacity have not been certified.
 
-See the **Implementation Gap Assessment** in the LLD for the audited repository baseline, evidence limitations and prioritised next steps.
+See the **Implementation Gap Assessment** in the LLD and the Phase 1–2 Release Audit for the audited repository baseline, evidence limitations and prioritised next steps.
 
 ## Development checks
 
