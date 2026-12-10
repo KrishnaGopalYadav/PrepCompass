@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 import sys
@@ -21,6 +21,7 @@ from app import db
 from app.archive_backfill import archive_coverage_report
 from app.base_materials import base_material_coverage
 from app.exam_content import exam_reference_report
+from app.original_materials import load_original_materials, original_material_coverage
 from app.source_acquisition import source_acquisition_status
 from app.syllabus_catalog import syllabus_coverage_report
 from app.syllabus_intelligence import syllabus_content_coverage_report
@@ -98,6 +99,36 @@ def database_snapshot(database_path: str) -> dict[str, Any]:
     return result
 
 
+def original_material_evidence() -> dict[str, Any]:
+    """Report the actual first-party material files, not just manifest row counts."""
+    items = load_original_materials()
+    coverage = original_material_coverage()
+    return {
+        **coverage,
+        "modules": [
+            {
+                "id": item["id"],
+                "title": item.get("title", item["id"]),
+                "domain": item.get("domain", "Unclassified"),
+                "word_count": len(item["content"].split()),
+                "topic_ids": item.get("topic_ids", []),
+                "exam_ids": item.get("exam_ids", []),
+                "source_ids": item.get("source_ids", []),
+                "content_path": item["content_path"],
+            }
+            for item in items
+        ],
+        "quality_summary": {
+            "modules_with_topic_mapping": sum(bool(item.get("topic_ids")) for item in items),
+            "modules_with_source_provenance": sum(bool(item.get("source_ids")) for item in items),
+            "modules_with_all_exam_mappings": sum(set(EXAMS).issubset(set(item.get("exam_ids", []))) for item in items),
+            "minimum_module_word_count": min((len(item["content"].split()) for item in items), default=0),
+            "is_comprehensive_syllabus_coverage": False,
+            "note": "This is a measured first-party seed library; module count does not imply complete syllabus coverage.",
+        },
+    }
+
+
 def build_report(database_path: str, target_year: int, start: date, end: date) -> dict[str, Any]:
     per_exam = {}
     for exam_id in EXAMS:
@@ -105,7 +136,7 @@ def build_report(database_path: str, target_year: int, start: date, end: date) -
             database_path, target_year, exam_id, limit=10000
         )
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at_utc": __import__("datetime").datetime.now(
             __import__("datetime").timezone.utc
         ).isoformat(),
@@ -115,6 +146,7 @@ def build_report(database_path: str, target_year: int, start: date, end: date) -
         "syllabus_catalogue": syllabus_coverage_report(database_path, target_year),
         "syllabus_evidence_by_exam": per_exam,
         "base_material_catalogue": base_material_coverage(),
+        "original_study_materials": original_material_evidence(),
         "source_acquisition": source_acquisition_status(database_path),
         "current_affairs_archive": archive_coverage_report(database_path, start, end),
         "database_snapshot": database_snapshot(database_path),
@@ -124,6 +156,8 @@ def build_report(database_path: str, target_year: int, start: date, end: date) -
             "only_approved_answer_keys_may_score": True,
             "historical_syllabus_is_not_assumed_valid_for_target_year": True,
             "unverified_or_missing_evidence_is_reported_as_a_gap": True,
+            "first_party_material_seed_is_not_full_syllabus_coverage": True,
+            "report_does_not_auto_certify_release_readiness": True,
         },
     }
 
@@ -132,7 +166,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default=os.getenv("DATABASE_URL") or os.getenv("DATABASE_PATH", "data/prepcompass.db"))
     parser.add_argument("--target-year", type=int, default=2028)
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2025, 12, 1))
+    parser.add_argument("--start", type=date.fromisoformat, default=date.today() - timedelta(days=365))
     parser.add_argument("--end", type=date.fromisoformat, default=date.today())
     parser.add_argument("--output", default="artifacts/phase12-evidence-report.json")
     args = parser.parse_args()
@@ -149,6 +183,11 @@ def main() -> int:
         "content_summaries": {
             exam: value.get("exam_summaries", {}).get(exam, {})
             for exam, value in report["syllabus_evidence_by_exam"].items()
+        },
+        "original_study_materials": {
+            "material_count": report["original_study_materials"]["material_count"],
+            "exam_coverage": report["original_study_materials"]["exam_coverage"],
+            "quality_summary": report["original_study_materials"]["quality_summary"],
         },
         "note": "This is a live database snapshot, not a PASS assertion. Review gaps and source provenance.",
     }, indent=2, ensure_ascii=False, default=str))

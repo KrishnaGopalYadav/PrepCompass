@@ -63,6 +63,17 @@ Options:
 - `--classify-limit N`: maximum documents classified in one pass.
 - `--output PATH`: report destination.
 
+
+## Evidence report interpretation
+
+The Phase 1–2 audit now includes an `original_study_materials` section with each
+first-party module's path, word count, exam mappings, canonical topic IDs and source
+provenance. It also reports per-exam seed counts and explicit quality indicators.
+This is a seed-library inventory, not a claim of complete syllabus coverage. Review
+module depth and topic gaps before treating the material base as adequate. The audit's
+default historical window is rolling 365 days; pass `--start` and `--end` to reproduce
+a fixed reporting period.
+
 ## Important rights and source-integrity rules
 
 - Government hosting does not automatically mean a PDF or HTML text may be copied into
