@@ -742,14 +742,14 @@ def run_durable_worker() -> None:
     """Horizontal worker process; multiple replicas safely claim distinct PostgreSQL tasks."""
     worker_id = os.getenv("AGENT_WORKER_ID") or f"agent-worker-{os.getpid()}"
     queue_class = os.getenv("AGENT_QUEUE_CLASS", "default")
-    concurrency = max(1, min(20, int(os.getenv("AGENT_WORKER_CONCURRENCY", "1"))))
-    lease_seconds = max(30, min(3600, int(os.getenv("AGENT_TASK_LEASE_SECONDS", "180"))))
+    batch_size = max(1, min(20, int(os.getenv("AGENT_WORKER_BATCH_SIZE", "2"))))
+    lease_seconds = max(30, min(3600, int(os.getenv("AGENT_TASK_LEASE_SECONDS", "1800"))))
     handlers = durable_task_handlers()
-    print(f"Durable agent worker online: {worker_id}; concurrency={concurrency}", flush=True)
+    print(f"Durable agent worker online: {worker_id}; batch_size={batch_size}", flush=True)
     while running:
         result = run_worker_once(
             DATABASE, worker_id, handlers, queue_class=queue_class,
-            limit=concurrency, lease_seconds=lease_seconds,
+            limit=batch_size, lease_seconds=lease_seconds,
         )
         events = dispatch_outbox_events(DATABASE, {
             "agent.task.enqueued": lambda event: None,
