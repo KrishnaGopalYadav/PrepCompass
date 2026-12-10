@@ -28,6 +28,9 @@ def resolve_allowed_origins(configured: str, frontend_url: str, environment: str
         origins.add(frontend)
     if mode in {"development", "dev", "local", "test"}:
         origins.update(LOCAL_DEV_ORIGINS)
+    elif mode in {"release-candidate", "release_candidate", "preview"}:
+        # Local release-candidate Compose uses explicit loopback origins on a separate port.
+        pass
     else:
         origins = {origin for origin in origins if not _is_loopback(origin)}
     return origins
