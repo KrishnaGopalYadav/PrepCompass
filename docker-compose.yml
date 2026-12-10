@@ -95,7 +95,7 @@ services:
       PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
       PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
       PREPCOMPASS_DATA_ROOT: /app/data
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcompass}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD:-prepcompass_local_dev}@db:5432/${POSTGRES_DB:-prepcompass}}
       DATABASE_PATH: /app/data/prepcompass.db
       DB_POOL_MIN_SIZE: 0
       DB_POOL_MAX_SIZE: ${WORKER_DB_POOL_MAX_SIZE:-3}
