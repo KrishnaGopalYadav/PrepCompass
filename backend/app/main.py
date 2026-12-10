@@ -15,6 +15,7 @@ from typing import Optional
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
+from app.security_config import resolve_allowed_origins
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -220,8 +221,8 @@ app = FastAPI(
     description="Connected study planning, account and progress API",
     version=os.getenv("APP_VERSION", "0.3.0"),
 )
-ALLOWED_ORIGINS = {origin.strip().rstrip("/") for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()}
-ALLOWED_ORIGINS.update({FRONTEND_URL, "http://127.0.0.1:3011"})
+PREPCOMPASS_ENVIRONMENT = os.getenv("PREPCOMPASS_ENVIRONMENT", "development").strip().lower()
+ALLOWED_ORIGINS = resolve_allowed_origins(os.getenv("ALLOWED_ORIGINS", ""), FRONTEND_URL, PREPCOMPASS_ENVIRONMENT)
 app.include_router(platform_release_router)
 app.add_middleware(
     CORSMiddleware,
