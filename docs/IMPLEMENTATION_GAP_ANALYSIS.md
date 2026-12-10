@@ -29,7 +29,7 @@ The product therefore sits between a feature-rich academic application foundatio
 | PYQ automation | Partial | Discovery/extraction/classification exist; official-paper completeness, answer-key coverage and gold-set accuracy need evidence |
 | Current affairs | Partial | Feed/archive, tags, editions and review states exist; archive coverage and approval completeness need real DB evidence |
 | Syllabus intelligence | Partial | Versioning/source monitoring/change proposals exist; comprehensive verified syllabus coverage not proven |
-| Original study materials | Partial | Manifest and first-party modules exist; 17 seed modules after merged history addition are not comprehensive syllabus coverage |
+| Original study materials | Partial | Manifest and first-party modules exist; 18 seed modules after the forest-soils and history additions are not comprehensive syllabus coverage |
 | RAG | Implemented foundation | Lexical retrieval and optional Ollama embeddings exist; retrieval quality and full PostgreSQL parity need evaluation |
 | Assessment | Partial | Question/test and evaluation modules exist; full mock quality and exam-pattern validation need gold-set evidence |
 | Adaptive learning | Partial | Mastery/revision/proposals exist; limited evidence base and user outcomes need validation |
