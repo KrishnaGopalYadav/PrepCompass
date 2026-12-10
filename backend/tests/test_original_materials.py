@@ -29,3 +29,19 @@ def test_original_material_paths_cannot_escape_library_root():
             pass
     finally:
         library.MANIFEST_PATH.write_text(original, encoding="utf-8")
+
+
+def test_ancient_medieval_history_and_art_culture_module_has_valid_exam_and_topic_mappings():
+    items = load_original_materials()
+    module = next(item for item in items if item["id"] == "history.ancient-medieval-art-culture")
+
+    assert len(module["content"].split()) >= 1500
+    assert {
+        "gs.history_culture.ancient_india",
+        "gs.history_culture.medieval_india",
+        "gs.history_culture.art_architecture",
+    }.issubset(set(module["topic_ids"]))
+    assert set(module["exam_ids"]) == {
+        "upsc_cse", "upsc_ifos", "uppsc_pcs", "uppsc_acf_rfo"
+    }
+    assert {"ncert-textbooks", "ignou-egyankosh"}.issubset(set(module["source_ids"]))
