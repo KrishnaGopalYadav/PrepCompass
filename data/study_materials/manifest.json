@@ -471,6 +471,35 @@
         "fsi-isfr",
         "icfre-publications"
       ]
+    },
+    {
+      "id": "history.ancient-medieval-art-culture",
+      "path": "gs/history/ancient-medieval-india-and-art-culture.md",
+      "title": "Ancient and medieval India: state formation, society, art and culture",
+      "domain": "History and Culture",
+      "topic_ids": [
+        "gs.history_culture.ancient_india",
+        "gs.history_culture.medieval_india",
+        "gs.history_culture.art_architecture"
+      ],
+      "exam_ids": [
+        "upsc_cse",
+        "upsc_ifos",
+        "uppsc_pcs",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "preliminary",
+        "mains"
+      ],
+      "paper_codes": [
+        "GS-I",
+        "UP-GS"
+      ],
+      "source_ids": [
+        "ncert-textbooks",
+        "ignou-egyankosh"
+      ]
     }
   ]
 }
