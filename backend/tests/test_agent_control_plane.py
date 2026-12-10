@@ -9,6 +9,7 @@ from app.agent_control_plane import (
     ensure_agent_control_plane_schema, register_agent, enqueue_task, claim_tasks,
     heartbeat_task, complete_task, fail_task, recover_expired_leases,
     record_inbox_event, list_tasks, run_worker_once,
+    upsert_recurring_schedule, enqueue_due_schedules, dispatch_outbox_events,
 )
 from app import db
 
@@ -111,3 +112,37 @@ def test_worker_executes_registered_handler_and_records_output(tmp_path):
     assert result["claimed"] == 1
     assert result["succeeded"] == 1
     assert list_tasks(path,state="succeeded")[0]["result"] == {"checked":"rbi"}
+
+
+
+def test_recurring_schedule_enqueues_once_and_advances_cursor(tmp_path):
+    path = setup(tmp_path)
+    now = datetime.now(timezone.utc) + timedelta(seconds=2)
+    upsert_recurring_schedule(
+        path, schedule_id="exam-calendar-hourly", agent_id="exam-monitor",
+        agent_version="1.0.0", task_type="exam.calendar.check",
+        interval_seconds=3600, payload={"authority":"upsc"}, first_run_at=now,
+    )
+    first = enqueue_due_schedules(path, now=now + timedelta(seconds=1))
+    second = enqueue_due_schedules(path, now=now + timedelta(seconds=2))
+    assert first == {"due_schedules":1,"enqueued":1,"deduplicated":0}
+    assert second == {"due_schedules":0,"enqueued":0,"deduplicated":0}
+    queued = list_tasks(path,state="queued")
+    assert len(queued) == 1
+    assert queued[0]["payload"] == {"authority":"upsc"}
+
+
+def test_outbox_dispatch_retries_failure_and_marks_success(tmp_path):
+    path = setup(tmp_path)
+    task = enqueue_task(path,agent_id="exam-monitor",agent_version="1.0.0",
+                        task_type="source.check",idempotency_key="source:outbox")
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    claimed = claim_tasks(path,"worker-a",now=now)[0]
+    assert complete_task(path,task["task_id"],"worker-a",claimed["lease_token"],{"ok":True},now=now)
+    seen = []
+    failed = dispatch_outbox_events(path,{"agent.task.succeeded":lambda event: (_ for _ in ()).throw(RuntimeError("temporary"))})
+    assert failed["delivered"] == 0
+    delivered = dispatch_outbox_events(path,{"agent.task.succeeded":lambda event: seen.append(event["payload"]["task_id"])})
+    assert delivered["delivered"] == 1
+    assert seen == [task["task_id"]]
+    assert dispatch_outbox_events(path,{"agent.task.succeeded":lambda event: seen.append("duplicate")})["delivered"] == 0
