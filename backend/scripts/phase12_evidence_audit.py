@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import db
+from app.agent_control_plane import agent_control_plane_status, ensure_agent_control_plane_schema
 from app.archive_backfill import archive_coverage_report
 from app.base_materials import base_material_coverage
 from app.exam_content import exam_reference_report
@@ -99,6 +100,31 @@ def database_snapshot(database_path: str) -> dict[str, Any]:
     return result
 
 
+def agent_runtime_snapshot(database_path: str) -> dict[str, Any]:
+    """Report durable agent queue and recurring schedule state without certifying health."""
+    ensure_agent_control_plane_schema(database_path)
+    status = agent_control_plane_status(database_path)
+    with db.connect(database_path) as connection:
+        row = connection.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END) AS enabled,
+                      SUM(CASE WHEN enabled=1 AND next_run_at<=? THEN 1 ELSE 0 END) AS due,
+                      MIN(CASE WHEN enabled=1 THEN next_run_at END) AS next_run_at
+               FROM agent_schedules""",
+            (__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),),
+        ).fetchone()
+    return {
+        "registered_agent_count": len(status["agents"]),
+        "agents": status["agents"],
+        "task_counts": status["task_counts"],
+        "schedule_count": int(row["total"] or 0),
+        "enabled_schedule_count": int(row["enabled"] or 0),
+        "due_schedule_count": int(row["due"] or 0),
+        "next_scheduled_run_at": row["next_run_at"],
+        "pending_outbox": status["pending_outbox"],
+    }
+
+
 def original_material_evidence() -> dict[str, Any]:
     """Report the actual first-party material files, not just manifest row counts."""
     items = load_original_materials()
@@ -150,6 +176,7 @@ def build_report(database_path: str, target_year: int, start: date, end: date) -
         "source_acquisition": source_acquisition_status(database_path),
         "current_affairs_archive": archive_coverage_report(database_path, start, end),
         "database_snapshot": database_snapshot(database_path),
+        "agent_runtime": agent_runtime_snapshot(database_path),
         "acceptance_policy": {
             "catalogue_presence_is_not_content_coverage": True,
             "publisher_link_is_not_acquired_content": True,

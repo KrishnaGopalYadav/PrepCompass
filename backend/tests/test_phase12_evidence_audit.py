@@ -1,4 +1,10 @@
-from scripts.phase12_evidence_audit import EXAMS, original_material_evidence
+from datetime import datetime, timedelta, timezone
+
+from app.agent_control_plane import (
+    ensure_agent_control_plane_schema, register_agent, upsert_recurring_schedule,
+    enqueue_due_schedules,
+)
+from scripts.phase12_evidence_audit import EXAMS, agent_runtime_snapshot, original_material_evidence
 
 
 def test_evidence_audit_reports_first_party_material_per_exam_and_module_provenance():
@@ -38,3 +44,35 @@ def test_forest_soils_module_covers_ifos_and_acf_rfo_with_valid_provenance():
     assert "ifos.forestry.forest_soils" in module["topic_ids"]
     assert "dfe-training-material" in module["source_ids"]
     assert module["word_count"] >= 1000
+
+
+
+def test_evidence_audit_reports_durable_agent_and_schedule_state(tmp_path):
+    database_path = str(tmp_path / "agent-audit.db")
+    ensure_agent_control_plane_schema(database_path)
+    register_agent(database_path, "exam-monitor", "1.0.0", "Official exam monitoring")
+    now = datetime.now(timezone.utc)
+    upsert_recurring_schedule(
+        database_path,
+        schedule_id="exam-source-check",
+        agent_id="exam-monitor",
+        agent_version="1.0.0",
+        task_type="exam.source.check",
+        interval_seconds=3600,
+        first_run_at=now - timedelta(seconds=30),
+    )
+
+    before_enqueue = agent_runtime_snapshot(database_path)
+    assert before_enqueue["registered_agent_count"] == 1
+    assert before_enqueue["schedule_count"] == 1
+    assert before_enqueue["enabled_schedule_count"] == 1
+    assert before_enqueue["due_schedule_count"] == 1
+    assert before_enqueue["task_counts"] == {}
+    assert before_enqueue["pending_outbox"] == 0
+
+    queued = enqueue_due_schedules(database_path, now=now)
+    assert queued["enqueued"] == 1
+    after_enqueue = agent_runtime_snapshot(database_path)
+    assert after_enqueue["due_schedule_count"] == 0
+    assert after_enqueue["task_counts"]["queued"] == 1
+    assert after_enqueue["pending_outbox"] == 1
