@@ -95,7 +95,7 @@ services:
       PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
       PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
       PREPCOMPASS_DATA_ROOT: /app/data
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcompass}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD:-prepcompass_local_dev}@db:5432/${POSTGRES_DB:-prepcompass}}
       DATABASE_PATH: /app/data/prepcompass.db
       DB_POOL_MIN_SIZE: 0
       DB_POOL_MAX_SIZE: ${WORKER_DB_POOL_MAX_SIZE:-3}
@@ -106,6 +106,38 @@ services:
       EXAM_INTELLIGENCE_POLL_SECONDS: 43200
       KNOWLEDGE_INDEX_REFRESH_SECONDS: 86400
       PYQ_SOURCE_DISCOVERY_SECONDS: 86400
+      AGENT_WORKER_MODE: scheduler
+    command: ["python", "-m", "app.current_affairs_worker"]
+    volumes:
+      - ${PREPCOMPASS_DATA_DIR:-./backend/data}:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+
+  agent-worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: ${BACKEND_ENV_FILE:-./backend/.env}
+        required: false
+    environment:
+      PREPCOMPASS_ENVIRONMENT: ${PREPCOMPASS_ENVIRONMENT:-development}
+      PREPCOMPASS_ALLOW_SYNTHETIC_DATA: ${PREPCOMPASS_ALLOW_SYNTHETIC_DATA:-true}
+      PREPCOMPASS_DATA_ROOT: /app/data
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-prepcompass}:${POSTGRES_PASSWORD:-prepcompass_local_dev}@db:5432/${POSTGRES_DB:-prepcompass}}
+      DATABASE_PATH: /app/data/prepcompass.db
+      DB_POOL_MIN_SIZE: 0
+      DB_POOL_MAX_SIZE: ${AGENT_WORKER_DB_POOL_MAX_SIZE:-3}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      AGENT_WORKER_MODE: worker
+      AGENT_WORKER_BATCH_SIZE: ${AGENT_WORKER_BATCH_SIZE:-2}
+      AGENT_TASK_LEASE_SECONDS: ${AGENT_TASK_LEASE_SECONDS:-1800}
+      AGENT_QUEUE_CLASS: ${AGENT_QUEUE_CLASS:-default}
     command: ["python", "-m", "app.current_affairs_worker"]
     volumes:
       - ${PREPCOMPASS_DATA_DIR:-./backend/data}:/app/data

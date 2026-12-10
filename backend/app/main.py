@@ -47,6 +47,11 @@ from app.learning_intelligence import (ensure_learning_schema, get_learning_over
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
 from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
+from app.agent_control_plane import (
+    ensure_agent_control_plane_schema, register_core_agents,
+    agent_control_plane_status, list_tasks as list_agent_tasks,
+    cancel_task as cancel_agent_task,
+)
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
@@ -207,6 +212,8 @@ ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
 ensure_study_support_schema(DATABASE_PATH)
 apply_schema_migrations(DATABASE_PATH)
+ensure_agent_control_plane_schema(DATABASE_PATH)
+register_core_agents(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
@@ -2968,3 +2975,38 @@ def get_assessment_result(attempt_id: int, user=Depends(current_user)):
         questions.append(item)
     return {"attempt":dict(attempt),"questions":questions,
             "scoring_notice":"Questions without an official or corrected answer key are not scored."}
+
+
+def require_agent_ops_token(request: Request) -> None:
+    expected = os.getenv("AGENT_CONTROL_PLANE_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Agent operations API is disabled until AGENT_CONTROL_PLANE_TOKEN is configured")
+    supplied = request.headers.get("x-agent-control-token", "")
+    authorization = request.headers.get("authorization", "")
+    if not supplied and authorization.lower().startswith("bearer "):
+        supplied = authorization[7:].strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Valid agent operations token required")
+
+
+@app.get("/api/ops/agent-control-plane/status")
+def get_agent_control_plane_status(request: Request):
+    require_agent_ops_token(request)
+    return agent_control_plane_status(DATABASE_PATH)
+
+
+@app.get("/api/ops/agent-control-plane/tasks")
+def get_agent_control_plane_tasks(request: Request, state: Optional[str] = None, limit: int = 100):
+    require_agent_ops_token(request)
+    try:
+        return {"tasks": list_agent_tasks(DATABASE_PATH, state=state, limit=limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/ops/agent-control-plane/tasks/{task_id}/cancel")
+def cancel_agent_control_plane_task(task_id: str, request: Request):
+    require_agent_ops_token(request)
+    if not cancel_agent_task(DATABASE_PATH, task_id):
+        raise HTTPException(status_code=409, detail="Task is missing or no longer cancellable")
+    return {"task_id": task_id, "state": "cancelled"}

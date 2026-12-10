@@ -61,7 +61,7 @@ def test_delivery_queue_retries_provider_failures(tmp_path):
 
 def test_delivery_queue_marks_success(tmp_path):
     path=setup_db(tmp_path)
-    save_preferences(path,1,{"channels":{"email":True}})
+    save_preferences(path,1,{"channels":{"email":True},"quiet_start":"00:00","quiet_end":"00:00"})
     enqueue_notification(path,1,"exam","Deadline","Tomorrow","deadline:1")
     sent=[]
     result=process_delivery_queue(path,sender_overrides={"email":lambda to,title,body: sent.append((to,title,body))})
