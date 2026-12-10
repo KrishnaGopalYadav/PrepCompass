@@ -13,7 +13,7 @@ def test_evidence_audit_reports_first_party_material_per_exam_and_module_provena
     modules = evidence["modules"]
     assert len(modules) == evidence["material_count"]
     assert all(module["word_count"] > 0 for module in modules)
-    assert all(module["content_path"].startswith(("gs/", "ifos/")) for module in modules)
+    assert all(module["content_path"].startswith(("gs/", "ifos/", "state/")) for module in modules)
     assert all(module["topic_ids"] for module in modules)
     assert all(module["source_ids"] for module in modules)
 
