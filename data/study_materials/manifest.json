@@ -445,6 +445,32 @@
         "mines",
         "ibm"
       ]
+    },
+    {
+      "id": "forestry.forest-soils-watershed",
+      "path": "ifos/forestry/forest-soils-and-watershed-management.md",
+      "title": "Forest soils, soil and moisture conservation, and watershed management",
+      "domain": "Forestry Specialist",
+      "topic_ids": [
+        "ifos.forestry.forest_soils",
+        "ifos.forestry.forest_management"
+      ],
+      "exam_ids": [
+        "upsc_ifos",
+        "uppsc_acf_rfo"
+      ],
+      "stage": [
+        "mains"
+      ],
+      "paper_codes": [
+        "Forestry Paper I",
+        "Forestry Paper II"
+      ],
+      "source_ids": [
+        "dfe-training-material",
+        "fsi-isfr",
+        "icfre-publications"
+      ]
     }
   ]
 }
