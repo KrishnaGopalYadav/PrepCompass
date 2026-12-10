@@ -666,7 +666,14 @@ def durable_task_handlers() -> dict:
     return {
         "current_affairs.feed_poll": lambda payload: run_feed_poll(DATABASE),
         "current_affairs.relevance_refresh": lambda payload: run_relevance_refresh(DATABASE),
-        "current_affairs.archive_backfill": lambda payload: run_archive_poll(DATABASE),
+        "current_affairs.archive_backfill": lambda payload: (
+            run_archive_poll(DATABASE) if ARCHIVE_ENABLED else {"status": "disabled"}
+        ),
+        "current_affairs.editions": lambda payload: (
+            run_scheduled_editions(DATABASE, datetime.now(LOCAL_TIMEZONE))
+            if datetime.now(LOCAL_TIMEZONE).hour >= EDITION_RUN_HOUR
+            else {"status": "deferred_until_configured_local_hour"}
+        ),
         "exam.official_source_check": lambda payload: run_exam_source_check(DATABASE),
         "syllabus.official_source_check": lambda payload: run_syllabus_source_checks(DATABASE),
         "syllabus.change_analysis": lambda payload: run_syllabus_change_analysis(DATABASE),
@@ -694,6 +701,7 @@ def configure_durable_schedules() -> int:
         ("feed-poll", "current-affairs", "current_affairs.feed_poll", FEED_INTERVAL, {}),
         ("relevance-refresh", "current-affairs", "current_affairs.relevance_refresh", RELEVANCE_REFRESH_INTERVAL, {}),
         ("archive-backfill", "current-affairs", "current_affairs.archive_backfill", ARCHIVE_INTERVAL, {"months": ARCHIVE_MONTHS}),
+        ("exam-specific-editions", "current-affairs", "current_affairs.editions", EDITION_RETRY_SECONDS, {}),
         ("exam-source-check", "exam-intelligence", "exam.official_source_check", EXAM_MONITOR_INTERVAL, {}),
         ("syllabus-source-check", "syllabus-intelligence", "syllabus.official_source_check", SYLLABUS_SOURCE_CHECK_INTERVAL, {}),
         ("syllabus-change-analysis", "syllabus-intelligence", "syllabus.change_analysis", SOURCE_PDF_ACQUISITION_INTERVAL, {}),
