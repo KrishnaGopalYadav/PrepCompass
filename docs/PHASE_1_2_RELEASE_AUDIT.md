@@ -37,11 +37,11 @@ GitHub Actions push runs associated with the audited commit returned:
 
 | Workflow | Run | Result |
 |---|---:|---|
-| Backend tests | 48604209153 | PASS |
-| Frontend build | 48604209141 | PASS |
-| PostgreSQL integration | 48604209159 | PASS |
-| Environment isolation | 48604209163 | PASS |
-| Platform shell checks | 48604209110 | IN PROGRESS when inspected |
+| Backend tests | 48606156200 | PASS |
+| Frontend build | 48606156236 | PASS |
+| PostgreSQL integration | 48606156154 | PASS |
+| Environment isolation | 48606156286 | PASS |
+| Platform shell checks | 48606156304 | IN PROGRESS when inspected |
 
 The successful checks are CI evidence only. They do not prove a live staging deployment, real external source ingestion, populated release data, cross-account UI acceptance, or operational worker cycles. The platform-shell matrix was still running when this audit snapshot was refreshed.
 
