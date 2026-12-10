@@ -1,419 +1,441 @@
-# PrepCompass — High-Level Design (HLD)
+# PrepCompass — Global High-Level Design (HLD)
 
-**Document status:** Canonical product and architecture baseline  
-**Version:** 1.0  
-**Date:** 10 December 2026  
-**Applies to:** Local-first development, staging and future hosted releases  
-**Authority:** This document defines the target architecture. Implementation status is recorded separately in the Implementation Gap Analysis and must not be inferred from a target diagram.
+**Document authority:** Sole canonical high-level architecture  
+**Version:** 2.0  
+**Architecture date:** 10 December 2026  
+**Repository baseline reviewed:** `main` at `dd80bc2fdae53c9354383e97c49233788f905593`  
+**Target:** A globally distributed, multi-tenant, agentic examination and learning platform designed to evolve toward billions of registered users and thousands of examinations.
 
-## 1. Executive vision
+> **Important distinction:** This is a target architecture and engineering plan, not a claim that the current repository or deployment can serve billions of users today. Capacity is achieved only after staged implementation, benchmark evidence, operational controls and production certification.
 
-PrepCompass is an autonomous, evidence-grounded civil-services preparation ecosystem. It combines a multi-exam candidate application, a versioned academic knowledge platform, a controlled network of specialist AI agents, and an operational control plane.
+## 1. Executive summary
 
-A candidate selects examinations and attempt years, sets realistic study availability, studies, practises and records progress. PrepCompass takes responsibility for discovering and maintaining examination intelligence, syllabus versions, permitted source material, PYQ metadata, current-affairs relevance, original learning content, practice assessments, revision recommendations and notifications.
+PrepCompass is a global academic operating platform. It combines candidate preparation experiences, a configurable examination domain, a shared evidence-grounded knowledge platform, specialist AI workflows, assessment and adaptive learning, and a globally operated application platform.
 
-The product is not a chatbot, a static content catalogue, or a collection of unrelated exam pages. It is an academic operating system whose content and workflows improve through measurable, governed cycles.
+The platform must support:
+- billions of registered identities as a long-term ambition, with active-user and concurrency envelopes explicitly measured rather than conflated with registration count;
+- thousands of examinations, institutions, examination authorities, cycles and syllabus versions across countries;
+- multilingual content, locale-aware calendars, eligibility rules, currencies, time zones and regional policy;
+- shared academic knowledge with exam-specific mapping, depth, assessment and candidate relevance;
+- private candidate data isolated by tenant and, where required, country/region;
+- autonomous source monitoring, acquisition, classification, original material production, question generation, quality validation and notification;
+- web, Android, iOS/iPadOS and desktop clients backed by stable APIs;
+- local-first development and progressively deployed regional cloud infrastructure.
 
-### 1.1 Product principles
+The architecture uses a **global control plane plus regional data planes and independently scalable application cells**. It starts with the current modular FastAPI application and PostgreSQL/Redis foundation, then decomposes only the high-load or high-isolation domains into independently deployable services. This avoids premature microservice complexity while preventing the current local Compose topology from becoming the assumed global topology.
 
-1. **Candidate effort is for learning, not data administration.** Candidates must not manually classify PYQs, syllabus topics, current affairs or resources. Internal review is reserved for uncertain, conflicting, rights-sensitive or high-impact evidence.
-2. **Evidence before publication.** Every important academic assertion, official date, syllabus change, answer key and generated learning asset must retain source provenance and a validation state.
-3. **One shared knowledge base, many exam views.** Common knowledge is reused across UPSC CSE, IFoS, UPPCS, ACF/RFO and future examinations, while relevance, depth, paper mapping and practice remain exam-specific.
-4. **Controlled autonomy.** Agents execute bounded, versioned tasks under an orchestrator. They do not have unrestricted authority to publish arbitrary claims, alter production infrastructure or deploy their own code.
-5. **Quality is measured, not inferred from volume.** Module count, generated question count and successful worker starts are not quality metrics by themselves.
-6. **Reliable background work.** Long-running acquisition, extraction, classification, generation and indexing must be resumable, idempotent and observable.
-7. **Local-first, cloud-capable.** The same domain contracts should work in a local developer installation and a hosted environment without requiring paid model inference.
-8. **Modular monolith before microservices.** Keep domain boundaries explicit inside FastAPI and split deployment units only when workload, reliability or team ownership justifies it.
-9. **Privacy and rights by design.** Candidate data is tenant-scoped. Source permissions are tracked independently from whether a document can technically be fetched.
-10. **Five-year planning horizon.** Exam targets and preparation plans can span up to five years, subject to official eligibility and exam-cycle data.
+## 2. Product and architecture principles
 
-## 2. Scope and examination coverage
+1. **Global by design, deployed progressively.** Every durable record has an explicit tenant, region, lifecycle and ownership model. Initial deployment remains small; global cells are added as measured demand grows.
+2. **Candidate effort is for learning, not data administration.** Candidates select exams, set preferences and log work. Internal agents classify and maintain academic data; human review handles uncertainty and high-impact exceptions.
+3. **One canonical knowledge graph, many examination views.** Shared concepts are reused; each examination retains its own syllabus mapping, paper pattern, depth, source authority and relevance.
+4. **Evidence before publication.** Important facts, dates, answer keys and learning assets retain provenance, rights, version, confidence and validation state.
+5. **Autonomy with bounded authority.** Agents have versioned contracts, scoped permissions, budgets, idempotency and independent quality gates. They cannot deploy code or change production security policy autonomously.
+6. **Cell isolation and blast-radius control.** A regional cell can be throttled, drained, restored or isolated without taking down unrelated cells.
+7. **Tenant isolation everywhere.** Identity, APIs, database access, caches, retrieval, jobs, files, analytics and exports enforce tenant and region boundaries.
+8. **Async for expensive and non-interactive work.** Acquisition, extraction, indexing, AI generation, analytics and notifications are durable workflows, not synchronous request chains.
+9. **Strong consistency where it matters; eventual consistency where safe.** Candidate account and transactional state is authoritative in its home region. Public academic indexes and derived analytics can replicate asynchronously with explicit freshness.
+10. **Quality is measured, not inferred from volume.** More documents, agents or generated questions do not imply correctness or syllabus coverage.
+11. **Portable technology choices.** Prefer open standards, containerised workloads, SQL, object storage interfaces, event schemas and provider adapters; avoid binding the domain model to one cloud vendor.
+12. **Local-first remains a supported developer mode.** The local profile is intentionally a single-node convenience topology, not a production scale blueprint.
 
-Initial supported examination families:
-- UPSC Civil Services Examination (CSE)
-- Indian Forest Service (IFoS)
-- UPPSC Combined State/Upper Subordinate Services (UPPCS)
-- UPPSC Assistant Conservator of Forest / Range Forest Officer (ACF/RFO)
+## 3. Scale envelope and capacity assumptions
 
-The domain model must support additional examinations without duplicating the academic platform. An examination is a versioned configuration of stages, papers, syllabus nodes, eligibility rules, calendar events, source references and assessment blueprints.
+### 3.1 User-count semantics
 
-The system supports:
-- multiple active exam targets per candidate;
-- attempt years up to five years ahead;
-- preliminary, mains, interview and specialist stages where applicable;
-- shared topic identity with examination-specific crosswalks;
-- examination-specific daily plans, current-affairs relevance, tests and analytics;
-- a source-backed calendar with review gates for uncertain notices.
+The phrase “billions of users” is ambiguous unless we separate:
+- registered accounts over the life of the platform;
+- monthly active users (MAU);
+- daily active users (DAU);
+- peak concurrent sessions;
+- peak requests per second (RPS);
+- concurrent examinations, timed tests and AI generations.
 
-## 3. System context and architecture
+Registration count is mostly a storage, identity, lifecycle and analytics problem. Peak active concurrency and workload mix determine compute, database and network capacity.
 
-### 3.1 Context diagram
+### 3.2 Planning envelope (not a forecast or current capacity claim)
 
-~~~mermaid
+Use this envelope for architecture and test planning. Recalibrate from observed product telemetry and cost models before procurement.
+
+| Dimension | Initial global planning envelope | Engineering implication |
+|---|---:|---|
+| Registered accounts | 1 billion+ | Partitioned identity/account metadata, lifecycle and privacy workflows |
+| DAU scenario | 100 million | Regional cells, aggressive caching, asynchronous fan-out |
+| Peak concurrent sessions scenario | 10 million | Stateless horizontally scaled APIs, regional admission control |
+| Interactive API load scenario | 500,000 RPS sustained aggregate; burst test toward 2 million RPS | Edge caching, cell routing, workload isolation and capacity headroom |
+| Exam catalogue | 10,000+ active and historical examination definitions | Configurable metadata, versioning, import pipelines and search |
+| Languages/locales | 100+ over time | Locale-aware content, search, dates, formatting and evaluation |
+| AI workload | Independently budgeted by task class | Queue-based inference, provider quotas, model routing and batch windows |
+| Academic documents | Multi-petabyte eventual archive is possible | Object storage, lifecycle tiers, immutable metadata and content-addressed deduplication |
+
+These numbers are scenario inputs, not a guarantee that a particular number of servers or database nodes is sufficient. RPS must be decomposed into cacheable reads, transactional writes, search, assessment submissions, streaming events and AI tasks. AI capacity must be modelled in tokens/second, context size, queue age and provider quotas.
+
+### 3.3 Capacity methodology
+
+For every release tier, calculate:
+- average and peak active sessions per region/cell;
+- read/write ratio and p50/p95/p99 latency by endpoint class;
+- request fan-out and cache hit rate;
+- database transactions, connection demand, hot keys and storage growth;
+- event throughput, queue lag and retry amplification;
+- documents/pages ingested and indexed per hour;
+- model tokens, concurrency, latency, failure and cost per task type;
+- network egress, object storage and CDN hit ratio.
+
+Capacity is accepted only through load, soak, failover and cost tests using representative traffic and data distributions.
+
+## 4. Global system architecture
+
+### 4.1 Global context
+
+```mermaid
 flowchart TB
-  C[Candidate] --> CLIENT[PrepCompass Web / Mobile / Desktop]
-  A[Academic Operator] --> ADMIN[Academic Intelligence Control Centre]
-  CLIENT --> API[FastAPI Application API]
-  ADMIN --> API
-  API --> AUTH[Identity and Tenant Authorization]
-  API --> DOMAIN[Academic and Candidate Domain Modules]
-  DOMAIN --> PG[(PostgreSQL System of Record)]
-  DOMAIN --> REDIS[(Redis Cache)]
-  DOMAIN --> RAG[Knowledge Retrieval]
-  ORCH[Academic Intelligence Orchestrator] --> JOBS[Durable Job and Workflow Service]
-  JOBS --> AGENTS[Specialist Agent Workers]
-  AGENTS --> SOURCES[Official and Licensed Sources]
-  AGENTS --> AI[Gemini / Groq / Ollama Model Gateway]
-  AGENTS --> PG
-  AGENTS --> OBJECTS[Document and Artifact Storage]
-  AGENTS --> QA[Quality, Rights and Publication Gates]
-  QA --> PG
-  RAG --> PG
-  RAG --> EMBED[Optional Local Embedding Runtime]
-  API --> OBS[Logs, Metrics, Traces and Alerts]
-  JOBS --> OBS
-  AGENTS --> OBS
-~~~
+  CLIENT[Web / Android / iOS / iPadOS / Desktop] --> EDGE[Global DNS, CDN, WAF, DDoS and API Edge]
+  EDGE --> ROUTER[Global Traffic and Cell Router]
+  ROUTER --> APAC[Asia-Pacific Regional Plane]
+  ROUTER --> EU[Europe Regional Plane]
+  ROUTER --> AMER[Americas Regional Plane]
+  ROUTER --> OTHER[Additional Regions]
+  subgraph CONTROL[Global Control Plane]
+    ID[Identity Federation and Tenant Directory]
+    EXAM[Global Exam and Taxonomy Registry]
+    AGENT[Agent Registry and Policy]
+    SCHEMA[Schema and Event Registry]
+    RELEASE[Release and Fleet Management]
+  end
+  APAC --> CONTROL
+  EU --> CONTROL
+  AMER --> CONTROL
+  subgraph REGION[Regional Data Plane — repeated per region]
+    GW[Regional API Gateway]
+    CELLS[Independent Application Cells]
+    EVENTS[Regional Event Backbone]
+    SEARCH[Regional Search and Retrieval]
+    OBJ[Regional Object Storage]
+    OBS[Regional Observability]
+    GW --> CELLS
+    CELLS --> EVENTS
+    CELLS --> SEARCH
+    CELLS --> OBJ
+  end
+  APAC --> REGION
+  EU --> REGION
+  AMER --> REGION
+```
 
-The diagram shows the target system. The current repository has several domain modules and one recurring worker, but not every target box is implemented. See the gap analysis.
+The global control plane manages configuration and fleet coordination. Regional data planes serve candidate traffic and process region-scoped data. The global control plane must not become a synchronous dependency for every candidate request; signed, versioned configuration is cached regionally and remains usable during temporary control-plane disruption.
 
-### 3.2 Logical layers
+### 4.2 Regional cell architecture
 
-| Layer | Responsibility | Main components |
+Each region contains multiple independent cells. A cell is a bounded deployment and data-isolation unit with:
+- stateless API replicas;
+- domain service replicas or modular application workers;
+- dedicated bounded worker pools by workload class;
+- regional cache;
+- cell-owned transactional database shard/cluster or tenant partition;
+- event topics/partitions;
+- object-storage namespace;
+- search/index partition;
+- metrics, logs, traces and audit streams.
+
+A cell has explicit capacity limits and admission control. New tenants are placed into cells by a placement service using residency, latency, capacity and isolation requirements. A tenant has a stable home region and cell for authoritative writes unless a controlled migration changes placement.
+
+### 4.3 Cell isolation
+
+- No global cross-cell transaction is required for normal candidate operations.
+- Candidate writes are routed to the home cell.
+- Public academic content is versioned centrally and replicated to regional read models.
+- Cross-cell operations use events, sagas and idempotent consumers, not distributed database transactions.
+- One cell can be throttled, drained, rolled back or restored independently.
+- Large institutional tenants may receive dedicated cells.
+- Noisy-neighbour limits apply to API, search, AI and background workloads.
+
+## 5. Domain and examination architecture
+
+### 5.1 Global examination model
+
+Examinations are configuration, not hard-coded product branches. The hierarchy is:
+
+```text
+Global Registry
+  └── Country / Jurisdiction
+      └── Authority / Institution
+          └── Examination Family
+              └── Examination Definition
+                  └── Cycle / Attempt Year
+                      ├── Stages and Papers
+                      ├── Eligibility and Rules
+                      ├── Syllabus Versions and Nodes
+                      ├── Calendar and Deadlines
+                      ├── Question / PYQ Sources
+                      ├── Assessment Blueprints
+                      ├── Language and Locale
+                      └── Evidence and Publication History
+```
+
+Each definition includes authority, jurisdiction, locale, official source registry, cycle dates, eligibility, stages, papers, scoring rules, optional-subject rules, syllabus hierarchy, blueprint and effective dates. Rules are versioned and bound to the cycle they govern.
+
+### 5.2 Canonical academic graph
+
+Canonical concepts, subjects and topics are globally reusable identifiers. Examination-specific crosswalks describe:
+- inclusion/exclusion;
+- syllabus node and paper;
+- depth and expected cognitive level;
+- stage and question style;
+- source authority and effective cycle;
+- confidence, evidence and reviewer decision.
+
+A current-affairs item or knowledge asset can be mapped to many examinations without duplicating its canonical content. Regional or jurisdiction-specific facts remain scoped to their authoritative context.
+
+### 5.3 Multilingual and localisation model
+
+- Store canonical language-independent concept identity separately from language-specific content.
+- Every translation has language, locale, version, source and quality status.
+- Preserve original text and legal/official terminology where translation could change meaning.
+- Support Unicode, locale-specific search analyzers, transliteration and script-aware tokenisation.
+- Dates are stored as UTC instants or date-only values with an explicit jurisdiction/time zone; never infer a time zone from the server.
+- Eligibility, age, fees and legal rules are cycle-specific and authority-backed.
+
+## 6. Candidate and learning architecture
+
+Candidate profile, identity, study history, plans, submissions and private notes are tenant-scoped. A candidate can select multiple examinations and attempt years up to five years ahead, subject to official eligibility and cycle data.
+
+Planning is a constraint solver:
+- availability, study days, hours and rest days are hard constraints;
+- syllabus dependencies and examination dates are explicit inputs;
+- deterministic scheduling owns dates, capacity and task allocation;
+- AI recommends priorities, explanations and learning interventions;
+- candidate edits and overrides are preserved with an audit trail.
+
+Assessment submissions are idempotent and durable. A timed test uses a server-authoritative attempt state, versioned paper, autosave and safe resume. Large examination events receive dedicated admission control and write-optimised ingestion paths. Result calculation is asynchronous when scoring is expensive, but submission acknowledgement is durable.
+
+## 7. Agentic academic intelligence
+
+### 7.1 Logical model
+
+The agent platform is a distributed workload, not a fleet of permanently running LLM personalities. It comprises:
+- global agent registry and policy catalogue;
+- regional orchestrators and durable workflow ledgers;
+- task/event queues with leases, heartbeats, retry and dead-letter handling;
+- independently scaled workers by task class;
+- provider/model gateway with quotas and routing;
+- evidence, quality and rights services;
+- publication/versioning service;
+- operational control centre.
+
+The existing 118-role catalogue is a logical capability taxonomy. It must not translate into 118 always-on model processes.
+
+### 7.2 Agent capability groups
+
+1. Global coordination, workflow planning and agent memory.
+2. Examination discovery, eligibility, calendar and official notices.
+3. Syllabus acquisition, versioning, crosswalk and coverage.
+4. Source discovery, rights-aware acquisition and extraction.
+5. Original study material and subject-specialist generation.
+6. Current-affairs verification, deduplication and exam mapping.
+7. PYQ paper discovery, extraction, classification and answer-key provenance.
+8. Assessment blueprinting, question generation and evaluation.
+9. Candidate diagnostics, planning, mastery and spaced revision.
+10. Knowledge ingestion, retrieval, citations and freshness.
+11. Independent academic quality, rights and publication governance.
+12. Platform operations, security, reliability and cost control.
+
+### 7.3 Workload classes
+
+| Class | Examples | Execution policy |
 |---|---|---|
-| Experience | Deliver a coherent candidate and operator experience | Next.js web app, mobile wrapper, desktop shell |
-| API and identity | Authenticate, authorize, validate and expose stable contracts | FastAPI, session management, request validation |
-| Domain services | Own academic and candidate business rules | Exam, syllabus, source, PYQ, current affairs, planner, assessment, learning, notification modules |
-| Agent control plane | Schedule, route, execute, resume and audit autonomous work | Orchestrator, registry, policies, durable jobs, run ledger |
-| Specialist agents | Perform bounded academic and operational work | Exam, syllabus, content, CA, PYQ, assessment, candidate, RAG, quality and platform agents |
-| Knowledge platform | Store canonical, versioned, evidence-linked academic data | PostgreSQL, source archive, taxonomy, content, questions, retrieval indexes |
-| Infrastructure | Provide cache, model inference, storage and observability | Redis, AI provider adapters, filesystem/S3 adapter, monitoring |
+| Interactive | Candidate plan preview, short answer feedback | Low latency, strict timeout, reserved capacity |
+| Transactional | Login, study log, test submission | Strong consistency, bounded synchronous work |
+| Near-real-time | Official notice alerts, candidate progress updates | Durable events, priority queues |
+| Batch academic | Archive ingestion, classification, embeddings | Elastic workers, backpressure and retry |
+| Generative | Notes, questions, magazine drafts | Quota-aware async jobs, quality gate |
+| Analytical | Trend analysis, aggregate readiness | Warehouse/lakehouse jobs, isolated compute |
 
-## 4. End-to-end operating flows
+No batch or generative task may exhaust the capacity reserved for authentication, study logging or assessment submission.
 
-### 4.1 Candidate onboarding and preparation
+### 7.4 Publication policy
 
-~~~mermaid
-flowchart TD
-  SIGNUP[Register and Sign In] --> PROFILE[Create Candidate Profile]
-  PROFILE --> TARGETS[Select Exams and Attempt Years]
-  TARGETS --> AVAIL[Set Days, Hours and Rest Day]
-  AVAIL --> DIAG[Baseline Diagnostic and Existing Progress]
-  DIAG --> PLAN[Generate Integrated Preparation Roadmap]
-  PLAN --> DAILY[Create Daily and Weekly Tasks]
-  DAILY --> LEARN[Study Versioned Material]
-  LEARN --> PRACTISE[Attempt PYQs and Tests]
-  PRACTISE --> LOG[Record Study and Assessment Events]
-  LOG --> ANALYSE[Update Mastery and Performance]
-  ANALYSE --> ADAPT[Revise Priorities and Revision Schedule]
-  ADAPT --> DAILY
-~~~
+- Deterministic, low-risk metadata may auto-publish after validation.
+- High-confidence academic mappings can auto-publish only after calibrated gold-set thresholds are met.
+- Generated learning assets require independent citation, factuality, syllabus, duplicate and rights checks.
+- Official dates, eligibility and disputed answer keys require authoritative evidence and review according to policy.
+- Production access-control, infrastructure and code deployment remain operator-controlled.
 
-The planner is deterministic for constraints such as available hours, study days, rest days, dates and dependencies. AI may recommend priorities and explain trade-offs, but must not silently violate candidate availability or official exam constraints.
+## 8. Data architecture and technology decisions
 
-### 4.2 Academic content production
+### 8.1 Authoritative data stores
 
-~~~mermaid
-flowchart TD
-  TRIGGER[Schedule, New Evidence or Coverage Gap] --> DISCOVER[Discover Approved Source]
-  DISCOVER --> FETCH[Fetch and Archive Permitted Content]
-  FETCH --> EXTRACT[Extract Text, Tables and Pages]
-  EXTRACT --> NORMALISE[Clean, Hash and Deduplicate]
-  NORMALISE --> CLASSIFY[Classify Exam, Stage, Subject and Topic]
-  CLASSIFY --> PROVENANCE[Attach Source, Rights and Confidence]
-  PROVENANCE --> GAP[Measure Curriculum Coverage]
-  GAP --> DRAFT[Create or Enhance Original Learning Asset]
-  DRAFT --> QA[Academic, Citation, Rights and Duplicate Checks]
-  QA --> DECISION{Publication Gate}
-  DECISION -->|Pass| VERSION[Publish New Version]
-  DECISION -->|Review| HUMAN[Operator Review Queue]
-  DECISION -->|Fail| REPAIR[Repair or Reject]
-  HUMAN -->|Approve| VERSION
-  HUMAN -->|Reject| REPAIR
-  VERSION --> INDEX[Refresh Search and RAG]
-  VERSION --> ASSESS[Refresh Related Questions and Tests]
-~~~
-
-Source discovery, acquisition, extraction, classification, generation and publication are separate states. A discovered link is not an acquired document; an acquired PDF is not a verified PYQ; a generated draft is not approved learning material.
-
-### 4.3 Official exam and syllabus change
-
-1. Poll only allowlisted official source hosts using safe request limits and conditional requests.
-2. Store a source snapshot, fetch timestamp, content hash and source identity.
-3. Detect whether the source changed; preserve previous versions.
-4. Extract notice text and candidate facts such as exam date, application deadline, eligibility or syllabus changes.
-5. Validate extracted dates against explicit evidence excerpts and source identity.
-6. Create a proposal with confidence and impact. Conflicting or high-impact facts remain pending review.
-7. On approval, update the canonical exam calendar or syllabus version.
-8. Identify affected candidate targets, study plans, content modules, tests and notifications.
-9. Re-index affected knowledge and publish a traceable change event.
-
-Official dates must never be invented from historical patterns. A missing date is represented as unknown, not predicted.
-
-### 4.4 PYQ pipeline
-
-1. Discover a paper from an official examination source.
-2. Record the paper URL, publisher, year, stage, paper identity and rights status.
-3. Acquire only permitted files; preserve original bytes and hashes where allowed.
-4. Extract page-aware questions and retain page references.
-5. Verify paper identity and extraction completeness.
-6. Map each question to exam, cycle, stage, paper, canonical subject and topic.
-7. Link an official answer key only when a verifiable source exists; preserve answer-key versions and corrections.
-8. Auto-publish high-confidence deterministic mappings where policy permits; route uncertain classifications and ambiguous answers to internal review.
-9. Use approved questions for trend analysis, coverage metrics and candidate practice.
-
-Candidate users never become the classification workforce. Human review is an internal exception process.
-
-### 4.5 Test-paper factory
-
-The test factory consumes a versioned syllabus, approved knowledge, verified PYQ patterns, blueprint constraints and a target difficulty distribution. It creates original practice questions, answer explanations and a paper. Independent validators check source support, correctness, ambiguity, duplicate similarity, topic mapping, difficulty and paper-pattern compliance. A failed question is repaired or excluded. Only a validated paper is released. Generated practice is always labelled as PrepCompass practice, never as an official PYQ.
-
-### 4.6 Continuous learning loop
-
-Submitted and scored assessment responses update evidence-weighted topic mastery. The learning engine calculates weak areas and due revisions, then proposes targeted practice and plan adjustments. Mastery is not inferred from unsubmitted attempts, unverified answer keys or mere content views. The UI must explain what evidence contributed to a score.
-
-## 5. Agentic intelligence architecture
-
-### 5.1 Orchestrator and specialist roles
-
-The Academic Intelligence Orchestrator owns coordination, not subject-matter truth. It:
-- accepts scheduled, event-driven and operator-triggered work;
-- resolves agent capability and version from the registry;
-- checks policy, scope, permissions, budgets and dependencies;
-- creates durable workflow and task records;
-- dispatches work to bounded workers;
-- tracks leases, heartbeats, retries, deadlines and cancellation;
-- validates output contracts and routes results to independent quality gates;
-- records decisions, provider/model/prompt versions and side effects;
-- resumes interrupted workflows and exposes operational state.
-
-The 118-role inventory is a logical capability catalogue, not 118 always-running LLM processes. Implement related capabilities as bounded tasks and specialist workflows. Multiple roles may share one implementation when tools, policy and validation are the same.
-
-### 5.2 Specialist groups
-
-| Group | Responsibilities |
-|---|---|
-| Coordination and memory | Orchestrator, planning, prioritisation, dependency management, workflow history and agent memory |
-| Exam intelligence | Exam discovery, official notices, calendar, eligibility, pattern and notification monitoring |
-| Syllabus intelligence | Acquisition, versioning, classification, change detection, topic crosswalk and coverage |
-| Study-material intelligence | Discovery, extraction, original content, enhancement, revision notes and gap detection |
-| Subject specialists | History, polity, economy, geography, environment, science, agriculture, IR, security, ethics, society, CSAT, UP studies, forestry and geology |
-| Current-affairs intelligence | Discovery, verification, deduplication, classification, multi-exam mapping, digests and magazines |
-| PYQ intelligence | Discovery, acquisition, extraction, paper verification, classification, answer-key mapping and trend analysis |
-| Assessment intelligence | Blueprinting, question generation, validation, test assembly, scoring, answer feedback and model answers |
-| Candidate intelligence | Diagnostics, planning, daily allocation, adaptive learning, spaced revision, weakness and readiness analysis |
-| Knowledge and RAG | Ingestion, chunking, indexing, retrieval, context assembly, citations, freshness and conflict resolution |
-| Quality and governance | Academic validation, rights, citation, coverage, consistency, publication, rollback and agent evaluation |
-| Platform operations | Source health, data integrity, worker health, security, performance, backups, release and cross-platform checks |
-
-### 5.3 Autonomy and approval policy
-
-| Operation | Default mode |
-|---|---|
-| Fetch an allowlisted public source and record metadata | Automatic within rate and rights policy |
-| Deduplicate content and refresh deterministic metadata | Automatic |
-| Suggest exam/topic mappings | Automatic proposal; publish only above validated confidence threshold |
-| Generate original notes and practice questions | Automatic draft; independent quality gate before publication |
-| Change official exam dates or eligibility | Review required unless source and deterministic validation policy explicitly authorise it |
-| Interpret a syllabus change with ambiguous meaning | Review required |
-| Resolve disputed answer keys or factual conflicts | Review required |
-| Change access-control rules, production infrastructure or deploy code | Recommendation and explicit operator approval |
-| Alter candidate plan | Generate proposal; preserve candidate constraints and user control |
-
-### 5.4 Agent registry and contract
-
-Every executable agent definition must declare:
-- stable agent ID and semantic version;
-- purpose, domain owner and supported task types;
-- trigger policy and schedule;
-- input and output JSON schema versions;
-- required tools, source allowlist and data scope;
-- dependencies and expected side effects;
-- model/provider policy and token/time/resource budgets;
-- retryability and idempotency strategy;
-- quality checks and confidence thresholds;
-- publication autonomy mode;
-- success metrics and alert thresholds.
-
-Agent output is structured data, not free-form text alone. A result must identify evidence references and validation outcomes.
-
-## 6. Academic knowledge platform
-
-### 6.1 Canonical data concepts
-
-- **Exam and exam cycle:** stable examination identity and annual attempt configuration.
-- **Stage and paper:** prelims, mains, interview and specialist papers.
-- **Syllabus version and node:** official version, hierarchy and effective cycle.
-- **Topic identity and crosswalk:** canonical reusable topic with exam-specific mappings.
-- **Source and source snapshot:** publisher, authority, host allowlist, fetch state, hash, timestamps and rights.
-- **Document and page:** original/derived artifact identity and page-level extraction provenance.
-- **PYQ paper and question:** verified paper identity, extracted question, mappings and answer-key versions.
-- **Current-affairs item and exam/topic tags:** one verified event with multiple independent exam mappings.
-- **Learning asset and version:** original notes, revision material, diagrams and references.
-- **Question bank and test:** original practice items, blueprints, validations and versioned papers.
-- **Candidate target, plan and learning event:** tenant-scoped preparation and performance evidence.
-- **Agent definition, workflow, job, run and audit event:** durable autonomous execution history.
-
-### 6.2 Database decision
-
-**PostgreSQL 16 is the authoritative system of record.**
-
-Why:
-- The domain is strongly relational: candidates, targets, exams, syllabus hierarchy, PYQs, mappings, evidence, approvals, tests and study history need foreign keys, constraints, joins and transactions.
-- Multiple API and worker processes need a shared transactional store and safe concurrency.
-- JSONB supports flexible metadata while core identity and relationships remain normalized.
-- PostgreSQL provides mature indexing, full-text search, backup/restore and operational tooling.
-- It avoids the consistency and operational overhead of introducing several databases before a measured need exists.
-
-**SQLite remains a compatibility adapter**, useful for lightweight tests, legacy paths and local single-process scenarios. It is not the preferred multi-worker release authority. PostgreSQL parity must be tested for every module and migration.
-
-**Redis 7 is a disposable shared cache**, not the source of truth and not, by itself, the durable job queue. Cache loss must not lose candidate data or workflow state.
-
-**Search and RAG:** use PostgreSQL full-text search where it meets relevance and latency needs. Optional local Ollama embeddings are supported by a separate semantic layer. The current semantic implementation stores embedding vectors as JSON and computes similarity in application code; pgvector is a future option, not a currently proven dependency. Evaluate retrieval quality before adopting a dedicated search cluster.
-
-**Object storage:** use a storage abstraction. Local filesystem is suitable for local-first development; private S3-compatible object storage is the hosted target for source files, page images, exports and generated artifacts. PostgreSQL stores metadata, hashes, ownership, rights and object keys rather than large binaries.
-
-No MongoDB, Cassandra, Neo4j or OpenSearch is selected initially. Add a new datastore only after a documented workload and benchmark justify it.
-
-## 7. Technology stack and rationale
-
-| Component | Selected technology | Why |
+| Store | Role | Decision and rationale |
 |---|---|---|
-| Backend | Python 3.12, FastAPI | Existing implementation, strong data/AI ecosystem, typed request validation and API performance |
-| Web | Next.js 14, React 18, TypeScript | Existing responsive web application, route structure and reusable components |
-| API contracts | REST/JSON, Pydantic | Stable shared contracts for web, mobile and desktop |
-| Primary database | PostgreSQL 16 | Relational integrity, concurrency, JSONB, indexing and production maturity |
-| Compatibility DB | SQLite | Lightweight tests and legacy/local compatibility only |
-| Cache | Redis 7 | Shared cache and future coordination primitives; fail-open for cache reads |
-| DB access | psycopg 3 connection pool with compatibility wrapper | Bounded connection use across API and worker processes |
-| AI provider gateway | Gemini, Groq, Ollama | Free-tier/local inference strategy and provider portability |
-| RAG | PostgreSQL FTS plus optional local Ollama embeddings | Keep provenance close to source data; avoid premature search infrastructure |
-| Containers | Docker and Docker Compose | Reproducible local stack and service boundaries |
-| Mobile packaging | Capacitor wrapper | Reuse the web application and API contracts |
-| Desktop packaging | Tauri shell | Lightweight desktop wrapper around shared web experience |
-| CI | GitHub Actions | Repeatable backend, frontend, browser and PostgreSQL integration validation |
-| Document storage | Filesystem adapter now; S3-compatible later | Local-first operation and a migration path to durable hosted artifacts |
+| PostgreSQL 16 today; tenant-sharded PostgreSQL clusters per cell at scale | Candidate transactions, exam configuration, workflow ledger, metadata and approvals | Relational integrity, transactions, SQL, JSONB, mature tooling and current code compatibility |
+| Redis 7 per region/cell | Cache, rate limits, ephemeral coordination | Fast disposable acceleration; never the sole durable state |
+| S3-compatible object storage | Source documents, page images, generated assets and exports | Cheap durable blob storage, lifecycle tiers, versioning and CDN integration |
+| Kafka-compatible event backbone | Durable domain events and high-volume asynchronous processing | Partitioned throughput, replay and decoupled consumers |
+| PostgreSQL FTS initially; dedicated search cluster when benchmark requires | Lexical search and facets | Start close to canonical data; separate read scale when justified |
+| pgvector or dedicated vector index after evaluation | Semantic retrieval | Choose based on recall, latency, isolation and index scale benchmarks |
+| Warehouse/lakehouse | Global aggregate analytics and product intelligence | Separate analytical scans from transactional workloads |
+| Optional distributed SQL evaluation | Cross-region transactional needs that cannot be served by home-region cells | Introduce only after consistency, latency, operations and cost benchmarks |
 
-No paid OpenAI API inference is required by the architecture. Provider configuration must fail closed to the approved provider allowlist and must never silently switch to a paid provider.
+**Do not treat a single PostgreSQL server as the billion-user end state.** PostgreSQL is the chosen transactional technology and starting system of record; the target is cell-owned clusters/shards with explicit tenant placement, partitioning, replicas and tested recovery. If a workload requires multi-region strongly consistent writes, benchmark a distributed SQL option for that bounded domain rather than migrating the whole product speculatively.
 
-## 8. Deployment topology
+### 8.2 Database topology
 
-### 8.1 Local-first development
+- Candidate-owned data is written in the tenant's home region/cell.
+- Each cell has its own transactional database boundary or isolated shard group.
+- Partition large tables by tenant hash, time or a composite key based on access patterns.
+- Use a tenant directory to map tenant to home region/cell; never derive placement from client-supplied IDs.
+- Regional replicas serve eligible read workloads. Replication lag is measured and surfaced.
+- Global exam catalogue and public academic knowledge are versioned centrally and replicated as regional read models.
+- Cross-region disaster recovery uses encrypted backups and asynchronous replication with explicit RPO/RTO; do not claim zero data loss without synchronous guarantees and measured failover.
 
-- One Next.js frontend.
-- One FastAPI API process.
-- One PostgreSQL 16 container.
-- One Redis 7 container.
-- One current-affairs/automation worker process.
-- Local document directory mounted as persistent data.
-- Optional local Ollama runtime.
-- Environment-specific secrets and synthetic-data controls.
+### 8.3 Technology stack
 
-This is a development topology, not a high-availability production topology.
+| Layer | Choice | Why |
+|---|---|---|
+| Backend foundation | Python 3.12, FastAPI, Pydantic | Existing implementation and strong AI/data ecosystem |
+| Web | Next.js, React, TypeScript | Existing responsive product and shared typed client contracts |
+| Mobile | Capacitor foundation; native integrations where required | Reuse web experience while enabling device capabilities |
+| Desktop | Tauri foundation | Lightweight native shell and signed update path |
+| API | REST/JSON initially; internal event contracts | Simple compatibility across clients; event-driven internal decoupling |
+| Primary transactional DB | PostgreSQL 16, sharded by cell at scale | Integrity and proven relational operations |
+| Cache | Redis 7 | Regional low-latency cache and ephemeral controls |
+| Event backbone | Kafka-compatible platform | Durable replayable asynchronous workloads |
+| Blob storage | S3-compatible object storage | Scalable document and media storage |
+| AI gateway | Gemini, Groq, Ollama adapters; pluggable hosted/local providers | Provider independence, local-first development and quota routing |
+| Containers | Docker | Reproducible local and hosted packaging |
+| Orchestration | Kubernetes or managed container orchestration at scale | Scheduling, autoscaling, rollout and self-healing; not required for local mode |
+| Observability | OpenTelemetry-compatible traces, metrics and structured logs | Vendor-neutral diagnostics and SLOs |
+| CI/CD | GitHub Actions plus signed artifacts and deployment promotion | Repeatable quality and controlled release |
 
-### 8.2 Hosted staging and production target
+The selected cloud, managed database, streaming service, CDN and observability vendor remain deployment decisions. They must satisfy regional residency, encryption, security, cost and operational requirements.
 
-- HTTPS ingress, TLS, rate limiting and static asset delivery.
-- Stateless Next.js and FastAPI replicas.
-- Managed PostgreSQL primary with encrypted backups and tested restore/PITR.
-- Shared Redis with private networking, authentication, monitoring and an explicit persistence/failover policy.
-- Independently scaled workers by job class after durable queue semantics exist.
-- Private object storage for source documents and artifacts.
-- Centralised structured logs, metrics, traces and alerting.
-- Separate dev, test, staging and production credentials, databases, storage roots and queue namespaces.
+## 9. Global request and data flows
 
-Do not horizontally scale the current sequential scheduler until duplicate scheduler execution is prevented by durable leases and idempotency.
+### 9.1 Candidate request
 
-## 9. Security, privacy, rights and governance
+1. Client obtains identity/session token.
+2. Global edge validates basic abuse controls and routes to the tenant's home region/cell.
+3. Regional gateway applies authentication, authorization, rate limits and request budgets.
+4. API reads/writes tenant-scoped domain state in the cell database.
+5. Cache is consulted only for cacheable data and always with tenant/region scope in the key.
+6. Durable domain events are written through an outbox in the same transaction as the business change.
+7. Response returns with a correlation ID and version/freshness metadata where relevant.
 
-1. All candidate-owned records are scoped by authenticated user ID. Client-supplied user IDs are never authority.
-2. Session tokens are stored as hashes; passwords use a strong salted password-hashing scheme.
-3. Admin-only acquisition, ingestion, review and operations endpoints require explicit role checks.
-4. Cache keys for private data must include tenant scope; sensitive auth/session data is not cached.
-5. Job payloads carry explicit tenant/system scope and must be authorised at execution time.
-6. Secrets stay in environment-specific secret stores and never appear in logs or generated documents.
-7. Source host allowlists, redirect checks, timeouts, payload limits, file validation and rate limits protect ingestion.
-8. Rights state is distinct from fetch/extraction state. Public availability does not imply redistribution permission.
-9. Preserve immutable source hashes, citations, page numbers, timestamps and generated asset lineage.
-10. Every publication and consequential approval is auditable and reversible through versioning.
-11. Generated content must be original PrepCompass material; proprietary coaching content is not copied or republished.
-12. Candidate data deletion, export, retention and backup policies must be documented before public production.
+### 9.2 Academic knowledge publishing
 
-## 10. Quality and observability
+1. Source registry selects approved sources and rights policy.
+2. Regional acquisition workers fetch permitted content.
+3. Immutable artifacts are stored in object storage; hashes and metadata are committed to the knowledge registry.
+4. Extraction and classification create structured evidence with page locators.
+5. Canonical concept mapping connects material to many exam versions.
+6. Original material/question generation runs as bounded asynchronous tasks.
+7. Independent quality and rights gates validate results.
+8. Publication service writes a new immutable version and emits an event.
+9. Regional search/RAG indexes consume the event and report indexing freshness.
+10. Candidate clients see only approved, rights-cleared and versioned assets.
 
-### 10.1 Academic quality
+### 9.3 Cross-region events
 
-- source authority and freshness;
-- claim-to-citation coverage;
-- factual correctness and answer defensibility;
-- syllabus and paper alignment;
-- exam/topic mapping precision and recall;
-- extraction completeness and page provenance;
-- duplicate and near-duplicate rate;
-- difficulty calibration and question ambiguity;
-- reading level and instructional completeness;
-- rights status and publication state.
+Events carry event ID, schema version, tenant scope (or explicit global scope), source region/cell, aggregate ID/version, timestamp and idempotency key. Consumers validate scope and schema, process idempotently and quarantine poison messages. Sensitive candidate payloads should not be broadcast globally; events should carry minimal references and be resolved within the authorised home cell.
 
-### 10.2 Operational health
+## 10. Security, privacy and governance
 
-Track API p50/p95/p99 latency, error rate, DB pool wait and saturation, Redis hit/miss/errors, job age/depth, retry and dead-letter counts, worker heartbeat, provider latency/quotas, source freshness, RAG latency and retrieval evaluation.
+- Central identity federation with region-aware tenant directory and short-lived access tokens.
+- Strong authentication, session revocation, RBAC/ABAC and privileged-action audit.
+- Tenant scope is derived from verified identity and placement metadata, never trusted from request payload.
+- Encryption in transit and at rest; managed keys and rotation.
+- Secrets manager for hosted deployments; no secrets in source or logs.
+- Data minimisation, retention, export and deletion workflows.
+- Data residency policies by country and tenant contract.
+- Regional data processing agreements and source-rights policy.
+- Per-tenant rate limits, quotas and abuse detection.
+- API, search, event and AI budgets to prevent noisy-neighbour exhaustion.
+- Secure source fetching with host allowlists, SSRF protections, file-size limits, malware scanning and content-type validation.
+- AI prompt-injection isolation: retrieved documents are untrusted data, not instructions.
+- Audit trail for official facts, publication, model outputs and administrative changes.
+- Disaster recovery and incident response are exercised, not merely documented.
 
-A worker process being alive is not proof that its tasks are succeeding. Each workflow needs last-success time, next-run time, duration, result counts, error classification and alert policy.
+## 11. Reliability, SLOs and failure handling
 
-## 11. Scalability decisions
+Initial service objectives must be measured and refined per product tier. Proposed design targets:
+- interactive candidate API availability: 99.95% monthly at mature regional deployment;
+- core candidate API p95 latency: under 300 ms for cache-backed reads and under 500 ms for ordinary transactional writes, excluding client network and long-running operations;
+- assessment submission acknowledgement: 99.99% durable acceptance during a declared exam event envelope;
+- background task completion: 99% within task-class freshness objective, with queue age visible;
+- regional recovery: documented and tested RTO/RPO per data class;
+- no cross-tenant disclosure in any failure or fallback mode.
 
-Start with a modular monolith and independently deployable workers. Scale API and worker pools separately. Use bounded DB pools and calculate total possible connections across replicas and processes. Add PgBouncer, read replicas, partitioning, pgvector or dedicated search only when production measurements show a need.
+Failure patterns:
+- region outage: route unaffected tenants to recovery region only under documented failover policy;
+- cell overload: shed low-priority work, queue batch jobs and preserve core transactional capacity;
+- database saturation: admission control, pool limits, query budgets, replicas for eligible reads;
+- cache outage: bounded fail-open behaviour for safe reads; never bypass tenant authorization;
+- event backlog: backpressure and queue-age alarms; no unbounded retry loops;
+- model-provider outage: provider fallback or defer non-urgent generation; deterministic candidate flows remain available;
+- source outage: retain last verified version and label freshness; do not fabricate current facts;
+- bad content release: immutable versions, rollback pointer and re-index event.
 
-The target queue design requires durable tasks, transactional outbox, idempotency keys, leases, heartbeats, bounded retries with backoff, dead-letter handling, cancellation and operator replay. A Redis cache does not meet these requirements.
+## 12. Observability and cost control
 
-## 12. Product surfaces
+Every request, event, task, model invocation and publication has trace/correlation identifiers. Track:
+- API p50/p95/p99, errors, saturation and admission rejection;
+- per-cell CPU, memory, network, database pool, query latency and storage;
+- tenant/cell distribution and noisy-neighbour throttling;
+- event throughput, lag, retries, poison messages and dead letters;
+- source freshness, acquisition success and classification backlog;
+- material/PYQ/syllabus coverage and quality by exam and topic;
+- RAG recall, citation correctness and freshness;
+- model tokens, latency, quota, failure, fallback and cost per task;
+- cache hit ratio and invalidation correctness;
+- object-store growth, lifecycle and egress;
+- SLO burn rates, alert delivery and recovery drill outcomes.
 
-### Candidate application
-- Home dashboard and daily agenda.
-- My Exams, attempt years, eligibility and exam calendar.
-- Five-year roadmap, weekly and daily planner.
-- Study library, syllabus browser and original materials.
-- Daily current affairs, weekly/monthly magazines and exam views.
-- PYQ library, question explanations and topic trends.
-- Prelims, CSAT, mains, essay, ethics and specialist tests.
-- Answer writing and evaluation.
-- Revision schedule, flashcards and adaptive learning.
-- Diagnostics, progress analytics and readiness.
-- Notifications and account/settings.
+AI and analytics have separate budgets from interactive traffic. Batch windows and low-priority queues use spare capacity and can be paused automatically during peak exam events.
 
-### Academic Intelligence Control Centre
-- Agent registry, capability versions and policy.
-- Workflow/task queue, run history, dependencies and retry controls.
-- Source health, source snapshots and ingestion exceptions.
-- Syllabus and exam-notice proposals.
-- Content coverage, quality and provenance reports.
-- PYQ extraction/classification exception queues.
-- Test-paper quality and answer-key review.
-- Provider health, model budgets and failures.
-- Database, cache, worker, backup and release health.
-- Publication approval, rollback and audit history.
+## 13. Deployment evolution
 
-## 13. Release acceptance principles
+### Local development
+Docker Compose with one API, frontend, PostgreSQL, Redis and one recurring worker. Synthetic data is permitted only in explicitly marked development mode. SQLite remains a lightweight compatibility/test path.
 
-A component is not operational merely because code or a screen exists. A release must demonstrate:
-- real data in candidate screens from the intended database;
-- a complete source-to-published-content trace;
-- exam-specific mapping and candidate relevance;
-- no manual candidate classification;
-- robust review of uncertain/high-impact facts;
-- durable task recovery after process termination;
-- tenant isolation across API, RAG, cache, jobs and exports;
-- tested backup and restore;
-- representative browser, API, PostgreSQL and load tests;
-- documented staging deployment and observable recurring cycles.
+### Early staging
+One region, managed PostgreSQL, Redis, private object storage, one or more API replicas, separate worker process and observable backups. Validate real data and source permissions.
 
-## 14. Related authoritative documents
+### Multi-region launch
+Global DNS/CDN/WAF, home-region tenant placement, regional API and worker pools, replicated public academic indexes, event backbone, regional object storage and tested disaster recovery.
 
-- [Low-Level Design](LOW_LEVEL_DESIGN.md)
-- [Implementation Gap Analysis](IMPLEMENTATION_GAP_ANALYSIS.md)
-- [Agentic Academic Operations](AGENTIC_ACADEMIC_OPERATIONS.md)
-- [Release Database Population Runbook](RELEASE_DATABASE_POPULATION_RUNBOOK.md)
-- [Environment Separation](ENVIRONMENT_SEPARATION.md)
-- [Release Operations Runbook](RELEASE_OPERATIONS_RUNBOOK.md)
+### Global scale
+Multiple cells per region, independently scaled domain/worker pools, database shard groups, event partitions, search partitions, warehouse/lakehouse, fleet automation and continuous capacity management.
 
-Older design and phase documents remain historical evidence or focused subsystem references. Where their target descriptions conflict with this HLD, this HLD is authoritative; where their implementation evidence is useful, retain it and reconcile it in the gap analysis.
+Kubernetes is a scale-stage deployment choice, not a prerequisite for local development. Do not horizontally scale the existing sequential worker until durable task claiming, leases, idempotency and scheduler leadership are implemented.
+
+## 14. Release gates
+
+A production scale claim requires:
+1. threat model, privacy and tenant-isolation tests;
+2. representative load and soak tests at declared capacity;
+3. cell-level saturation and noisy-neighbour tests;
+4. database partition, backup, restore and failover drills;
+5. region and cell outage exercises;
+6. event replay, duplicate delivery and poison-message tests;
+7. model-provider quota/failure and budget tests;
+8. exam-event surge and assessment submission tests;
+9. data residency and deletion verification;
+10. real operational dashboards, alerts and on-call ownership.
+
+## 15. Current implementation boundary
+
+The repository baseline is a single application repository with FastAPI, Next.js, PostgreSQL 16 and Redis 7 in Docker Compose; a single recurring current-affairs worker; AI provider adapters; exam, syllabus, source, PYQ, current-affairs, materials, RAG, assessment, learning and notification modules; and web/mobile/desktop shells.
+
+These are foundations. The repository does **not** yet prove:
+- global edge routing, regional data planes or independent cells;
+- sharded PostgreSQL clusters, tenant placement or multi-region recovery;
+- durable distributed event streaming and workflow orchestration;
+- full multilingual/global examination coverage;
+- billion-user load capacity or the SLOs above;
+- operational staging or production certification.
+
+The LLD contains the implementation contracts and a repository-evidence gap assessment. No target component may be marked implemented or operational without code, tests and environment evidence appropriate to its maturity.
+
+## 16. Architecture governance
+
+This HLD and the companion LLD are the only canonical architecture documents in `docs/`. The HLD governs product boundaries, global topology, scale objectives, technology choices and architecture principles. The LLD governs module contracts, schema, queue semantics, security, APIs, test strategy and the evidence-based gap assessment. Changes require a version/date update and reconciliation between both documents.
