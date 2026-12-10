@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from typing import Callable
+from urllib.request import urlopen
 
 
 def build_process_specs() -> list[tuple[str, list[str], dict[str, str]]]:
@@ -36,6 +37,28 @@ def build_process_specs() -> list[tuple[str, list[str], dict[str, str]]]:
         ),
     ]
 
+
+def wait_for_api_ready(
+    process: subprocess.Popen,
+    port: str,
+    *,
+    timeout_seconds: int = 120,
+    opener: Callable = urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Do not start schema-mutating workers until API schema initialization is ready."""
+    deadline = time.monotonic() + timeout_seconds
+    health_url = "http://127.0.0.1:" + port + "/api/health"
+    while time.monotonic() < deadline:
+        code = process.poll()
+        if code is not None:
+            raise RuntimeError(f"API process exited before readiness ({code})")
+        try:
+            with opener(health_url, timeout=2):
+                return
+        except Exception:
+            sleep(1)
+    raise TimeoutError(f"PrepCompass API did not become healthy within {timeout_seconds} seconds")
 
 def _stop_children(children: list[tuple[str, subprocess.Popen]]) -> None:
     for _, process in children:
@@ -73,7 +96,17 @@ def supervise(
         signal.signal(signum, request_stop)
 
     try:
-        for name, command, overrides in build_process_specs():
+        specs = build_process_specs()
+        name, command, overrides = specs[0]
+        environment = os.environ.copy()
+        environment.update(overrides)
+        print(f"Starting staging process: {name}", flush=True)
+        api_process = popen(command, env=environment)
+        children.append((name, api_process))
+        api_port = command[command.index("--port") + 1]
+        wait_for_api_ready(api_process, api_port)
+
+        for name, command, overrides in specs[1:]:
             environment = os.environ.copy()
             environment.update(overrides)
             print(f"Starting staging process: {name}", flush=True)
