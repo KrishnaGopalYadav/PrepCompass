@@ -17,6 +17,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
+from app.agent_control_plane import ensure_agent_control_plane_schema, register_core_agents
 from app.archive_backfill import backfill as run_archive_backfill
 from app.notifications import (ensure_notifications_schema, process_delivery_queue,
                                run_exam_deadline_notifications, run_weekly_progress_notifications,
@@ -660,6 +661,8 @@ def main():
     global DATABASE
     if not DATABASE.startswith(("postgres://", "postgresql://")):
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
+    ensure_agent_control_plane_schema(DATABASE)
+    register_core_agents(DATABASE)
     ensure_current_affairs_schema(DATABASE)
     ensure_exam_intelligence_schema(DATABASE)
     ensure_notifications_schema(DATABASE)
