@@ -3,7 +3,7 @@
 **Document authority:** Sole canonical low-level architecture and implementation gap record  
 **Version:** 2.1  
 **Architecture date:** 10 December 2026  
-**Repository baseline audited:** `main` at `7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133` (10 December 2026)  
+**Repository baseline audited:** `main` at `41a45c2b2e7014b9907d23d8012e26fe7fbee563` (10 December 2026)  
 **Companion:** [Global High-Level Design](HIGH_LEVEL_DESIGN.md)
 
 > **Status semantics:** Target contracts below are not a claim that the corresponding implementation exists. The current-state audit in Section 18 distinguishes repository evidence from runtime, operational and production evidence.
@@ -615,13 +615,13 @@ Do not skip to Kubernetes or distributed SQL before the contracts, data boundari
 
 ### 18.1 Audit method and limitations
 
-This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 7e10cc55ed21c9aeb19f9ab0b3a3f7a30f273133, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
+This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 41a45c2b2e7014b9907d23d8012e26fe7fbee563, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
 
-The migration ledger lists versions 0001 through 0014. The current-affairs worker supports legacy, scheduler and worker modes. Scheduler mode registers 18 recurring academic workflows and persists due work in the task ledger; worker mode claims tasks with PostgreSQL row locking, lease ownership and heartbeat renewal. Compose defines separate scheduler and agent-worker services. This is a durable single-region execution foundation, not a global event backbone or proof of operational multi-replica behavior.
+The migration ledger lists versions 0001 through 0014. The current-affairs worker supports legacy, scheduler and worker modes. A staging-only supervisor now runs API, scheduler and one worker in a single persistent-volume container, waiting for API health before starting schema-mutating workers. Browser origin policy now filters loopback origins outside local development and the explicitly local release-candidate profile. Scheduler mode registers 18 recurring academic workflows and persists due work in the task ledger; worker mode claims tasks with PostgreSQL row locking, lease ownership and heartbeat renewal. Compose defines separate scheduler and agent-worker services. This is a durable single-region execution foundation, not a global event backbone or proof of operational multi-replica behavior.
 
 The repository contains a manifest-backed first-party study-material base with original modules and exam/topic mappings. It is a starter base, not comprehensive coverage of the four target examinations, still less thousands of global examinations. Code for source acquisition, document/PYQ processing, current affairs, RAG, assessment, learning and notifications is present; its presence does not prove live data completeness, academic correctness or successful external provider operation.
 
-GitHub Actions runs associated with main commit 7e10cc55 report successful backend tests, frontend build, PostgreSQL integration and environment-isolation checks. The platform-shell matrix was still running when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
+GitHub Actions runs associated with main commit 41a45c2b show environment-isolation passed; backend tests, frontend build, PostgreSQL integration and platform-shell matrix were still running when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
 
 See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible evidence command and explicit NO-GO conditions.
 
@@ -654,8 +654,8 @@ See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible
 | Regional/cell topology | Single local Compose topology | Not implemented | Regional routing, independent cells and blast-radius tests |
 | Global database topology | Single PostgreSQL service in Compose | Not implemented | Cell-owned shard groups, replicas, rebalancing and failover |
 | Multilingual/global exam support | English-first India exam focus | Not demonstrated | Locale model, translation quality and global authority/source coverage |
-| Observability | Health checks, logs and operational status endpoints | Partial | OpenTelemetry, SLO dashboards, alerting, on-call and cell telemetry |
-| Staging/production | Compose and staging runbook/configuration | Not environment-verified | Live HTTPS staging, populated DB, browser run, restore and rollback evidence |
+| Browser origin security | Environment-aware CORS resolver and origin middleware | Implemented foundation | Validate exact deployed origins and native-client behavior |\n| Observability | Health checks, logs and operational status endpoints | Partial | OpenTelemetry, SLO dashboards, alerting, on-call and cell telemetry |
+| Staging/production | Single-volume staging supervisor, Railway runbook, environment-aware CORS policy | Implemented staging path; not environment-verified | Live HTTPS staging, populated DB, browser run, restore and rollback evidence; object storage required before split/scale-out |
 | Billion-user scale | Global HLD/LLD target architecture | Not implemented / not certified | Regional cells, load/soak/failover tests and cost-qualified capacity |
 
 ### 18.3 Highest-priority gaps
