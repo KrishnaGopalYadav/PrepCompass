@@ -734,3 +734,18 @@ This LLD and the companion HLD are the only canonical architecture documents und
 **Explicitly not complete in this increment:** existing recurring workflows have not yet been migrated from the legacy sequential scheduler to durable task enqueue/consumption; the outbox dispatcher/event broker, workflow DAG persistence, operator APIs/UI, distributed worker service, per-tenant quotas and production PostgreSQL concurrency/chaos validation remain follow-up work. Agent registration is metadata, not proof that nine autonomous agents are independently running.
 
 The task ledger is a first durable execution primitive, not a complete agent platform and not a scale certification. CI results for this branch must be recorded after the PR checks complete.
+
+
+## Durable scheduler and worker integration — implementation update
+
+The durable control-plane increment now also routes the existing academic workflows through persistent recurring schedules:
+
+- The current-affairs worker supports three modes: legacy (compatibility), scheduler, and worker.
+- Scheduler mode persists 17 recurring workflows for current-affairs polling/relevance/archive, official exam and syllabus monitoring, syllabus change analysis, knowledge refresh, PYQ discovery/mapping/classification, official source acquisition/classification/PDF processing, material generation, practice generation and notification delivery/intelligence.
+- A scheduler tick atomically enqueues due tasks and advances the schedule cursor in the same database transaction. Missed intervals are coalesced rather than creating an unbounded catch-up storm.
+- Worker mode claims tasks from PostgreSQL using row locks and can be replicated. Each task lease is renewed in a background heartbeat while its handler executes.
+- The outbox dispatcher uses row locking to avoid two dispatchers processing the same pending row concurrently. Delivery is at-least-once; consumers must make external side effects idempotent.
+- Compose now separates the single logical scheduler service from the horizontally replicable agent-worker service. Worker concurrency and lease duration are configurable.
+- Legacy mode remains available for rollback. The Compose worker stack selects scheduler/worker modes explicitly.
+
+**Operational caveats:** this integration is code- and CI-level until the user's actual Compose stack is rebuilt and started. The current worker handlers still execute existing workflows as task handlers; this does not yet establish a broker-backed global event bus, workflow DAG engine, tenant quotas/fair scheduling, cross-region dispatch, or operator UI. The outbox currently has local no-op consumers for internal lifecycle events pending dedicated consumer services. Multiple worker replicas must share the same PostgreSQL queue; do not scale the scheduler service as a substitute for worker replicas.
