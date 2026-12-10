@@ -24,3 +24,17 @@ def test_evidence_audit_does_not_misrepresent_seed_material_as_complete_syllabus
     assert quality["is_comprehensive_syllabus_coverage"] is False
     assert quality["modules_with_topic_mapping"] > 0
     assert quality["modules_with_source_provenance"] > 0
+
+
+def test_forest_soils_module_covers_ifos_and_acf_rfo_with_valid_provenance():
+    evidence = original_material_evidence()
+    module = next(
+        item for item in evidence["modules"]
+        if item["id"] == "forestry.forest-soils-watershed"
+    )
+
+    assert module["content_path"] == "ifos/forestry/forest-soils-and-watershed-management.md"
+    assert {"upsc_ifos", "uppsc_acf_rfo"}.issubset(set(module["exam_ids"]))
+    assert "ifos.forestry.forest_soils" in module["topic_ids"]
+    assert "dfe-training-material" in module["source_ids"]
+    assert module["word_count"] >= 1000
