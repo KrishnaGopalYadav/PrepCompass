@@ -166,7 +166,11 @@ See [Verified Syllabus Catalogue — Sources and API](docs/VERIFIED_SYLLABUS_CAT
 
 ## First-party study material base
 
-PrepCompass includes an independently authored, exam-mapped study-material library. It is not a mirror of any coaching provider. The initial sixteen modules cover core GS, CSAT, Uttar Pradesh state studies, forestry and geology. Materials are mapped to the canonical topic taxonomy and indexed as a distinct first-party RAG source type. See [Original Study Material Base](docs/ORIGINAL_STUDY_MATERIAL_BASE.md).
+PrepCompass includes an independently authored, exam-mapped study-material library. It is not a mirror of any coaching provider. The initial seed library is being expanded across core GS, CSAT, Uttar Pradesh state studies, forestry and geology. Materials are mapped to the canonical topic taxonomy and indexed as a distinct first-party RAG source type. See [Original Study Material Base](docs/ORIGINAL_STUDY_MATERIAL_BASE.md).
+
+## Agentic academic operations
+
+PrepCompass already runs recurring source acquisition, syllabus and exam monitoring, PYQ classification, RAG refresh, topic-note generation, practice-question generation and exam-specific current-affairs editions. The target architecture, current limitations, publish gates and staging acceptance criteria are documented in [Agentic Academic Operations](docs/AGENTIC_ACADEMIC_OPERATIONS.md). The existing scheduler is an important foundation, not yet a fully orchestrated autonomous agent platform.
 
 ## Repository audit and content foundation
 
