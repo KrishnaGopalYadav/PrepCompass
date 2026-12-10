@@ -762,8 +762,6 @@ def main():
     ensure_current_affairs_schema(DATABASE)
     ensure_exam_intelligence_schema(DATABASE)
     ensure_notifications_schema(DATABASE)
-    delivery_result = process_delivery_queue(DATABASE)
-    print(f"Notification delivery queue: {delivery_result}", flush=True)
     ensure_resource_schema(DATABASE)
     ensure_stage2_schema(DATABASE)
     ensure_document_pipeline_schema(DATABASE)
@@ -784,6 +782,8 @@ def main():
         run_durable_worker()
         return
 
+    delivery_result = process_delivery_queue(DATABASE)
+    print(f"Notification delivery queue: {delivery_result}", flush=True)
     run_feed_poll()
     run_relevance_refresh()
     exam_result = run_exam_source_check(DATABASE)
