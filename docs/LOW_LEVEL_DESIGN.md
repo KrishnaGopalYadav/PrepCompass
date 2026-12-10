@@ -56,7 +56,7 @@ Client-provided tenant, region, cell and role values are never authoritative. Th
 | Candidate learning | `planner_engine.py`, `learning_intelligence.py`, `diagnostics_engine.py`, `study_support.py` | Plans, progress, diagnostics and adaptive learning |
 | Assessment | `assessment_intelligence.py` | Question/test intelligence and evaluation |
 | Notifications | `notifications.py` | Inbox, preferences and delivery workflows |
-| Recurring worker | `current_affairs_worker.py` | Single sequential recurring scheduler and workflow invocation |
+| Agent scheduler/worker | `current_affairs_worker.py`, `agent_control_plane.py` | Durable recurring schedule registration, task enqueue/claim, leases, retries and horizontally replicated worker process |
 | Schema ledger | `schema_migrations.py` | Application migration ledger, currently versions 0001–0014 |
 
 These are logical boundaries in a current application repository. They are not all independently deployed microservices today.
@@ -615,11 +615,15 @@ Do not skip to Kubernetes or distributed SQL before the contracts, data boundari
 
 ### 18.1 Audit method and limitations
 
-This assessment is refreshed against selected source files and GitHub Actions evidence at `main` commit `765dfdf3e9c38bdf13eccb7fea7385df535ea348`, reviewed on 10 December 2026. See the Phase 1–2 Release Audit for detailed release gates and evidence. It is a repository audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
+This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 765dfdf3e9c38bdf13eccb7fea7385df535ea348, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
 
-The migration ledger lists versions `0001` through `0014`. The repository has a single sequential recurring worker in `backend/app/current_affairs_worker.py`; its `main()` runs a series of workflows and then invokes them on configured intervals in one loop. The current Compose topology contains one PostgreSQL 16 service, one Redis 7 service, one API, one frontend and one current-affairs worker. The current DB adapter supports PostgreSQL pooling and SQLite compatibility. These are useful foundations but are not a regional/cell architecture.
+The migration ledger lists versions 0001 through 0014. The current-affairs worker supports legacy, scheduler and worker modes. Scheduler mode registers 18 recurring academic workflows and persists due work in the task ledger; worker mode claims tasks with PostgreSQL row locking, lease ownership and heartbeat renewal. Compose defines separate scheduler and agent-worker services. This is a durable single-region execution foundation, not a global event backbone or proof of operational multi-replica behavior.
 
-The repository tree contains 18 first-party Markdown study-material modules in the manifest-backed study-material area. This is a starter base, not comprehensive coverage of thousands of examinations. The codebase includes exam, syllabus, source acquisition, document/PYQ, current affairs, RAG, assessment, learning, notification and cross-platform shell modules. Their presence does not prove complete data, correctness or live operational success.
+The repository contains a manifest-backed first-party study-material base with original modules and exam/topic mappings. It is a starter base, not comprehensive coverage of the four target examinations, still less thousands of global examinations. Code for source acquisition, document/PYQ processing, current affairs, RAG, assessment, learning and notifications is present; its presence does not prove live data completeness, academic correctness or successful external provider operation.
+
+GitHub Actions runs associated with main commit 765dfdf report successful backend tests, frontend build, PostgreSQL integration and environment-isolation checks. The platform-shell checks were queued when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
+
+See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible evidence command and explicit NO-GO conditions.
 
 ### 18.2 Refreshed evidence maturity matrix
 
