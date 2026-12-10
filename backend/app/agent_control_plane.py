@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import random
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -427,7 +428,15 @@ def run_worker_once(database_path, worker_id: str, handlers: dict[str, Callable]
                       f"No handler registered for task type {task['task_type']}",retryable=False)
             unhandled += 1
             continue
-        heartbeat_task(database_path,task["task_id"],worker_id,task["lease_token"],lease_seconds=lease_seconds)
+        heartbeat_stop = threading.Event()
+        def keep_lease_alive():
+            interval = max(5, lease_seconds // 3)
+            while not heartbeat_stop.wait(interval):
+                if not heartbeat_task(database_path,task["task_id"],worker_id,
+                                      task["lease_token"],lease_seconds=lease_seconds):
+                    return
+        heartbeat_thread = threading.Thread(target=keep_lease_alive,daemon=True)
+        heartbeat_thread.start()
         try:
             output = handler(task["payload"])
             if not isinstance(output,dict):
@@ -437,11 +446,11 @@ def run_worker_once(database_path, worker_id: str, handlers: dict[str, Callable]
             else:
                 succeeded += 1
         except Exception as exc:
-            outcome = fail_task(database_path,task["task_id"],worker_id,task["lease_token"],exc,retryable=True)
-            if outcome and outcome["state"] == "dead_letter":
-                failed += 1
-            else:
-                failed += 1
+            fail_task(database_path,task["task_id"],worker_id,task["lease_token"],exc,retryable=True)
+            failed += 1
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2)
     return {"claimed":len(tasks),"succeeded":succeeded,"failed":failed,
             "unhandled":unhandled,"recovery":recovery}
 
@@ -544,30 +553,38 @@ def enqueue_due_schedules(database_path, *, now: datetime | None = None,
 
 def dispatch_outbox_events(database_path, consumers: dict[str, Callable],
                            *, limit: int = 100) -> dict:
-    """Deliver pending events at least once; consumers must make side effects idempotent."""
+    """Deliver pending events at least once with concurrent dispatcher row locking.
+
+    Consumers must make external side effects idempotent: a process can crash after
+    an external side effect and before the database transaction commits.
+    """
     ensure_agent_control_plane_schema(database_path)
     delivered=unhandled=0
     with db.connect(database_path) as conn:
-        rows=conn.execute("""SELECT * FROM agent_outbox_events WHERE published_at IS NULL
-            ORDER BY created_at,id LIMIT ?""",(max(1,min(500,int(limit))),)).fetchall()
-    for row in rows:
-        payload=json.loads(row["payload_json"] or "{}")
-        event={"event_id":row["event_id"],"event_type":row["event_type"],
-               "aggregate_id":row["aggregate_id"],"schema_version":row["schema_version"],
-               "payload":payload}
-        handler=consumers.get(row["event_type"])
-        if handler is None:
-            unhandled+=1
-            continue
-        try:
-            handler(event)
-        except Exception as exc:
-            with db.connect(database_path) as conn:
+        if getattr(conn,"is_postgres",False):
+            rows=conn.execute("""SELECT * FROM agent_outbox_events WHERE published_at IS NULL
+                ORDER BY created_at,id LIMIT ? FOR UPDATE SKIP LOCKED""",
+                (max(1,min(500,int(limit))),)).fetchall()
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            rows=conn.execute("""SELECT * FROM agent_outbox_events WHERE published_at IS NULL
+                ORDER BY created_at,id LIMIT ?""",(max(1,min(500,int(limit))),)).fetchall()
+        for row in rows:
+            payload=json.loads(row["payload_json"] or "{}")
+            event={"event_id":row["event_id"],"event_type":row["event_type"],
+                   "aggregate_id":row["aggregate_id"],"schema_version":row["schema_version"],
+                   "payload":payload}
+            handler=consumers.get(row["event_type"])
+            if handler is None:
+                unhandled+=1
+                continue
+            try:
+                handler(event)
+            except Exception as exc:
                 conn.execute("""UPDATE agent_outbox_events SET publish_attempts=publish_attempts+1,
                     last_error=? WHERE event_id=?""",(str(exc)[:1000],row["event_id"]))
-            continue
-        with db.connect(database_path) as conn:
+                continue
             conn.execute("""UPDATE agent_outbox_events SET published_at=?,publish_attempts=publish_attempts+1,
                 last_error='' WHERE event_id=? AND published_at IS NULL""",(_stamp(),row["event_id"]))
-        delivered+=1
+            delivered+=1
     return {"delivered":delivered,"unhandled":unhandled}
