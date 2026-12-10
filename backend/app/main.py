@@ -47,6 +47,7 @@ from app.learning_intelligence import (ensure_learning_schema, get_learning_over
 from app.assessment_intelligence import (ensure_assessment_intelligence_schema, pyq_trends, performance_analytics, list_mains_questions)
 from app.exam_content import ensure_exam_content_schema, exam_reference_report
 from app.schema_migrations import apply_schema_migrations
+from app.agent_control_plane import ensure_agent_control_plane_schema, register_core_agents
 from app.platform_release import router as platform_release_router
 from app.current_affairs import (ensure_current_affairs_schema, list_sources as list_current_affairs_sources, list_items as list_current_affairs_items, ingest_source as discover_current_affairs_source, review_item as review_current_affairs_item, suggest_mapping as suggest_current_affairs_mapping, confirm_mapping as confirm_current_affairs_mapping, approved_items_for_period, save_edition, list_editions, get_edition, set_item_state, list_jobs as list_current_affairs_jobs, list_user_revision_items, relevance_engine_status)
 from app.exam_intelligence import (ensure_exam_intelligence_schema, list_exam_sources, list_exam_notices, list_user_deadline_alerts, review_exam_notice)
@@ -207,6 +208,8 @@ ensure_assessment_intelligence_schema(DATABASE_PATH)
 ensure_exam_content_schema(DATABASE_PATH)
 ensure_study_support_schema(DATABASE_PATH)
 apply_schema_migrations(DATABASE_PATH)
+ensure_agent_control_plane_schema(DATABASE_PATH)
+register_core_agents(DATABASE_PATH)
 
 app = FastAPI(
     title="PrepCompass API",
