@@ -17,7 +17,10 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from app import db as sqlite3
-from app.agent_control_plane import ensure_agent_control_plane_schema, register_core_agents
+from app.agent_control_plane import (
+    ensure_agent_control_plane_schema, register_core_agents, upsert_recurring_schedule,
+    enqueue_due_schedules, run_worker_once, dispatch_outbox_events,
+)
 from app.archive_backfill import backfill as run_archive_backfill
 from app.notifications import (ensure_notifications_schema, process_delivery_queue,
                                run_exam_deadline_notifications, run_weekly_progress_notifications,
@@ -657,6 +660,99 @@ def run_scheduled_editions(
     return result
 
 
+
+def durable_task_handlers() -> dict:
+    """Map durable task contracts to existing, source-grounded academic workflows."""
+    return {
+        "current_affairs.feed_poll": lambda payload: run_feed_poll(DATABASE),
+        "current_affairs.relevance_refresh": lambda payload: run_relevance_refresh(DATABASE),
+        "current_affairs.archive_backfill": lambda payload: run_archive_poll(DATABASE),
+        "exam.official_source_check": lambda payload: run_exam_source_check(DATABASE),
+        "syllabus.official_source_check": lambda payload: run_syllabus_source_checks(DATABASE),
+        "syllabus.change_analysis": lambda payload: run_syllabus_change_analysis(DATABASE),
+        "knowledge.refresh": lambda payload: run_knowledge_refresh(DATABASE),
+        "pyq.source_discovery": lambda payload: run_pyq_source_discovery(DATABASE),
+        "pyq.auto_mapping": lambda payload: run_auto_map_pyq_candidates(DATABASE),
+        "pyq.classification_cycle": lambda payload: run_pyq_classification_cycle(DATABASE),
+        "source.official_acquisition": lambda payload: run_official_source_acquisition(DATABASE),
+        "source.ai_classification": lambda payload: run_source_ai_classification(DATABASE),
+        "source.pdf_pipeline": lambda payload: run_rights_cleared_pdf_pipeline(DATABASE),
+        "materials.topic_generation": lambda payload: run_topic_material_generation(DATABASE),
+        "assessment.practice_generation": lambda payload: run_topic_practice_generation(DATABASE),
+        "notification.delivery": lambda payload: process_delivery_queue(DATABASE),
+        "notification.intelligence": lambda payload: {
+            "exam_deadlines": run_exam_deadline_notifications(DATABASE),
+            "weekly_progress": run_weekly_progress_notifications(DATABASE),
+            "daily_monthly_progress": run_daily_and_monthly_progress_notifications(DATABASE),
+        },
+    }
+
+
+def configure_durable_schedules() -> int:
+    """Register recurring academic workflows in the durable PostgreSQL scheduler."""
+    definitions = [
+        ("feed-poll", "current-affairs", "current_affairs.feed_poll", FEED_INTERVAL, {}),
+        ("relevance-refresh", "current-affairs", "current_affairs.relevance_refresh", RELEVANCE_REFRESH_INTERVAL, {}),
+        ("archive-backfill", "current-affairs", "current_affairs.archive_backfill", ARCHIVE_INTERVAL, {"months": ARCHIVE_MONTHS}),
+        ("exam-source-check", "exam-intelligence", "exam.official_source_check", EXAM_MONITOR_INTERVAL, {}),
+        ("syllabus-source-check", "syllabus-intelligence", "syllabus.official_source_check", SYLLABUS_SOURCE_CHECK_INTERVAL, {}),
+        ("syllabus-change-analysis", "syllabus-intelligence", "syllabus.change_analysis", SOURCE_PDF_ACQUISITION_INTERVAL, {}),
+        ("knowledge-refresh", "knowledge-index", "knowledge.refresh", KNOWLEDGE_REFRESH_INTERVAL, {}),
+        ("pyq-source-discovery", "pyq-intelligence", "pyq.source_discovery", PYQ_DISCOVERY_INTERVAL, {}),
+        ("pyq-auto-mapping", "pyq-intelligence", "pyq.auto_mapping", PYQ_DISCOVERY_INTERVAL, {}),
+        ("pyq-classification", "pyq-intelligence", "pyq.classification_cycle", AUTO_CLASSIFICATION_INTERVAL, {}),
+        ("official-source-acquisition", "source-acquisition", "source.official_acquisition", SOURCE_ACQUISITION_INTERVAL, {}),
+        ("source-ai-classification", "source-acquisition", "source.ai_classification", SOURCE_ACQUISITION_INTERVAL, {}),
+        ("source-pdf-pipeline", "source-acquisition", "source.pdf_pipeline", SOURCE_PDF_ACQUISITION_INTERVAL, {}),
+        ("topic-material-generation", "study-material", "materials.topic_generation", TOPIC_MATERIAL_GENERATION_INTERVAL, {}),
+        ("practice-generation", "assessment", "assessment.practice_generation", PRACTICE_MATERIAL_GENERATION_INTERVAL, {}),
+        ("notification-delivery", "notification", "notification.delivery", NOTIFICATION_DELIVERY_INTERVAL, {}),
+        ("notification-intelligence", "notification", "notification.intelligence", NOTIFICATION_INTELLIGENCE_INTERVAL, {}),
+    ]
+    now = datetime.now(timezone.utc)
+    for schedule_id, agent_id, task_type, interval, payload in definitions:
+        upsert_recurring_schedule(
+            DATABASE, schedule_id=schedule_id, agent_id=agent_id,
+            agent_version="1.0.0", task_type=task_type,
+            interval_seconds=interval, payload=payload, first_run_at=now,
+        )
+    return len(definitions)
+
+
+def run_durable_scheduler() -> None:
+    """Single logical scheduler; PostgreSQL row locks make concurrent instances safe."""
+    count = configure_durable_schedules()
+    print(f"Durable agent scheduler registered {count} recurring workflows", flush=True)
+    while running:
+        result = enqueue_due_schedules(DATABASE, limit=100)
+        if result["enqueued"] or result["deduplicated"]:
+            print(f"Durable schedule tick: {result}", flush=True)
+        time.sleep(5)
+
+
+def run_durable_worker() -> None:
+    """Horizontal worker process; multiple replicas safely claim distinct PostgreSQL tasks."""
+    worker_id = os.getenv("AGENT_WORKER_ID") or f"agent-worker-{os.getpid()}"
+    queue_class = os.getenv("AGENT_QUEUE_CLASS", "default")
+    concurrency = max(1, min(20, int(os.getenv("AGENT_WORKER_CONCURRENCY", "1"))))
+    lease_seconds = max(30, min(3600, int(os.getenv("AGENT_TASK_LEASE_SECONDS", "180"))))
+    handlers = durable_task_handlers()
+    print(f"Durable agent worker online: {worker_id}; concurrency={concurrency}", flush=True)
+    while running:
+        result = run_worker_once(
+            DATABASE, worker_id, handlers, queue_class=queue_class,
+            limit=concurrency, lease_seconds=lease_seconds,
+        )
+        events = dispatch_outbox_events(DATABASE, {
+            "agent.task.enqueued": lambda event: None,
+            "agent.task.succeeded": lambda event: None,
+        })
+        if result["claimed"] or events["delivered"] or result["recovery"]["recovered"] or result["recovery"]["dead_lettered"]:
+            print(f"Durable agent worker cycle: {result}; outbox={events}", flush=True)
+        if result["claimed"] == 0:
+            time.sleep(2)
+
+
 def main():
     global DATABASE
     if not DATABASE.startswith(("postgres://", "postgresql://")):
@@ -679,6 +775,14 @@ def main():
     ensure_practice_material_schema(DATABASE)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+
+    worker_mode = os.getenv("AGENT_WORKER_MODE", "legacy").strip().lower()
+    if worker_mode == "scheduler":
+        run_durable_scheduler()
+        return
+    if worker_mode == "worker":
+        run_durable_worker()
+        return
 
     run_feed_poll()
     run_relevance_refresh()
