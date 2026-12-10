@@ -715,3 +715,22 @@ The correct path is to preserve the current working product, establish durable c
 ## 19. Change control
 
 This LLD and the companion HLD are the only canonical architecture documents under `docs/`. Update both together when a material architecture decision changes. Keep repository evidence in Section 18 current after major implementation batches. Never convert a target design statement into an implementation claim without evidence from code, CI and the relevant environment.
+
+
+---
+
+## Implementation update — durable control-plane foundation
+
+**Code introduced on branch `feature/durable-agent-control-plane` (10 December 2026):**
+
+- `backend/app/agent_control_plane.py` adds a persistent agent registry, idempotent task ledger, attempt history, transactional success outbox and consumer inbox deduplication.
+- Task lifecycle includes enqueue, atomic claim, lease token ownership, heartbeat, completion, retry/backoff, dead-letter state, expired-lease recovery and cancellation.
+- PostgreSQL claim path uses `FOR UPDATE SKIP LOCKED`; SQLite uses `BEGIN IMMEDIATE` for deterministic local/test execution.
+- Nine logical academic specialist definitions are registered at API and existing worker startup.
+- Schema ledger records version `0014_durable_agent_control_plane`.
+- Tests cover enqueue idempotency, claim/lease ownership, heartbeat, completion/outbox, stale lease rejection, retry, lease recovery, dead letter, inbox deduplication and handler execution.
+- A notification delivery test was made independent of wall-clock quiet hours after CI exposed a time-dependent failure.
+
+**Explicitly not complete in this increment:** existing recurring workflows have not yet been migrated from the legacy sequential scheduler to durable task enqueue/consumption; the outbox dispatcher/event broker, workflow DAG persistence, operator APIs/UI, distributed worker service, per-tenant quotas and production PostgreSQL concurrency/chaos validation remain follow-up work. Agent registration is metadata, not proof that nine autonomous agents are independently running.
+
+The task ledger is a first durable execution primitive, not a complete agent platform and not a scale certification. CI results for this branch must be recorded after the PR checks complete.
