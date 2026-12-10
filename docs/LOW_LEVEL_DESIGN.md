@@ -745,9 +745,18 @@ The durable control-plane increment now also routes the existing academic workfl
 - A scheduler tick atomically enqueues due tasks and advances the schedule cursor in the same database transaction. Missed intervals are coalesced rather than creating an unbounded catch-up storm.
 - Worker mode claims tasks from PostgreSQL using row locks and can be replicated. Each task lease is renewed in a background heartbeat while its handler executes.
 - The outbox dispatcher uses row locking to avoid two dispatchers processing the same pending row concurrently. Delivery is at-least-once; consumers must make external side effects idempotent.
-- Compose now separates the single logical scheduler service from the horizontally replicable agent-worker service. Worker concurrency and lease duration are configurable.
+- Compose now separates the single logical scheduler service from the horizontally replicable agent-worker service. Per-process handler execution is currently sequential with a configurable bounded claim batch and lease duration; horizontal throughput comes from multiple worker replicas, not intra-process parallel execution.
 - Legacy mode remains available for rollback. The Compose worker stack selects scheduler/worker modes explicitly.
 
 **Operational caveats:** this integration is code- and CI-level until the user's actual Compose stack is rebuilt and started. The current worker handlers still execute existing workflows as task handlers; this does not yet establish a broker-backed global event bus, workflow DAG engine, tenant quotas/fair scheduling, cross-region dispatch, or operator UI. The outbox currently has local no-op consumers for internal lifecycle events pending dedicated consumer services. Multiple worker replicas must share the same PostgreSQL queue; do not scale the scheduler service as a substitute for worker replicas.
 
 - Token-protected operational endpoints expose task counts, registered agent status, pending outbox and due schedule counts, task listing/filtering and cancellation. They remain disabled until `AGENT_CONTROL_PLANE_TOKEN` is configured; they do not reuse candidate session authentication.
+
+
+### Local durable worker operations
+
+- Start the durable scheduler and one worker: `docker compose up -d --build current-affairs-worker agent-worker`.
+- Add horizontal worker replicas: `docker compose up -d --scale agent-worker=4 agent-worker`.
+- Keep the scheduler as one logical service; the PostgreSQL row-locking scheduler is safe against overlapping ticks, but replicas are not required for throughput.
+- Tune `AGENT_WORKER_BATCH_SIZE`, `AGENT_TASK_LEASE_SECONDS` and the worker DB pool size together. Handler execution within each process remains sequential; worker replicas provide horizontal parallelism.
+- Configure `AGENT_CONTROL_PLANE_TOKEN` in the backend environment to enable the operational endpoints.
