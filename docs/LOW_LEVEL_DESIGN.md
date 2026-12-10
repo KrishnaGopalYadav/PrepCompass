@@ -1,9 +1,9 @@
 # PrepCompass — Global Low-Level Design (LLD)
 
 **Document authority:** Sole canonical low-level architecture and implementation gap record  
-**Version:** 2.0  
+**Version:** 2.1  
 **Architecture date:** 10 December 2026  
-**Repository baseline audited:** `main` at `dd80bc2fdae53c9354383e97c49233788f905593`  
+**Repository baseline audited:** `main` at `765dfdf3e9c38bdf13eccb7fea7385df535ea348` (10 December 2026)  
 **Companion:** [Global High-Level Design](HIGH_LEVEL_DESIGN.md)
 
 > **Status semantics:** Target contracts below are not a claim that the corresponding implementation exists. The current-state audit in Section 18 distinguishes repository evidence from runtime, operational and production evidence.
@@ -56,8 +56,8 @@ Client-provided tenant, region, cell and role values are never authoritative. Th
 | Candidate learning | `planner_engine.py`, `learning_intelligence.py`, `diagnostics_engine.py`, `study_support.py` | Plans, progress, diagnostics and adaptive learning |
 | Assessment | `assessment_intelligence.py` | Question/test intelligence and evaluation |
 | Notifications | `notifications.py` | Inbox, preferences and delivery workflows |
-| Recurring worker | `current_affairs_worker.py` | Single sequential recurring scheduler and workflow invocation |
-| Schema ledger | `schema_migrations.py` | Application migration ledger, currently versions 0001–0013 |
+| Agent scheduler/worker | `current_affairs_worker.py`, `agent_control_plane.py` | Durable recurring schedule registration, task enqueue/claim, leases, retries and horizontally replicated worker process |
+| Schema ledger | `schema_migrations.py` | Application migration ledger, currently versions 0001–0014 |
 
 These are logical boundaries in a current application repository. They are not all independently deployed microservices today.
 
@@ -615,55 +615,62 @@ Do not skip to Kubernetes or distributed SQL before the contracts, data boundari
 
 ### 18.1 Audit method and limitations
 
-This assessment is based on the GitHub repository tree and selected source files at `main` commit `dd80bc2fdae53c9354383e97c49233788f905593`, reviewed on 10 December 2026. It is a repository audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
+This assessment is refreshed against selected source files and GitHub Actions evidence at main commit 765dfdf3e9c38bdf13eccb7fea7385df535ea348, reviewed on 10 December 2026. It is a repository and CI audit only. It does not access the user's Mac, local Docker runtime, local PostgreSQL contents, external AI provider quotas or a live staging/production environment.
 
-The migration ledger lists versions `0001` through `0013`. The repository has a single sequential recurring worker in `backend/app/current_affairs_worker.py`; its `main()` runs a series of workflows and then invokes them on configured intervals in one loop. The current Compose topology contains one PostgreSQL 16 service, one Redis 7 service, one API, one frontend and one current-affairs worker. The current DB adapter supports PostgreSQL pooling and SQLite compatibility. These are useful foundations but are not a regional/cell architecture.
+The migration ledger lists versions 0001 through 0014. The current-affairs worker supports legacy, scheduler and worker modes. Scheduler mode registers 18 recurring academic workflows and persists due work in the task ledger; worker mode claims tasks with PostgreSQL row locking, lease ownership and heartbeat renewal. Compose defines separate scheduler and agent-worker services. This is a durable single-region execution foundation, not a global event backbone or proof of operational multi-replica behavior.
 
-The repository tree contains 18 first-party Markdown study-material modules in the manifest-backed study-material area. This is a starter base, not comprehensive coverage of thousands of examinations. The codebase includes exam, syllabus, source acquisition, document/PYQ, current affairs, RAG, assessment, learning, notification and cross-platform shell modules. Their presence does not prove complete data, correctness or live operational success.
+The repository contains a manifest-backed first-party study-material base with original modules and exam/topic mappings. It is a starter base, not comprehensive coverage of the four target examinations, still less thousands of global examinations. Code for source acquisition, document/PYQ processing, current affairs, RAG, assessment, learning and notifications is present; its presence does not prove live data completeness, academic correctness or successful external provider operation.
 
-### 18.2 Evidence maturity matrix
+GitHub Actions runs associated with main commit 765dfdf report successful backend tests, frontend build, PostgreSQL integration and environment-isolation checks. The platform-shell checks were queued when this audit was refreshed. CI evidence is not equivalent to a live staging deployment, populated release database, external source success, browser acceptance on current populated staging, or backup/restore proof.
 
-| Capability | Repository evidence | Maturity | Missing proof / work |
+See docs/PHASE_1_2_RELEASE_AUDIT.md for the detailed release gates, reproducible evidence command and explicit NO-GO conditions.
+
+### 18.2 Refreshed evidence maturity matrix
+
+| Capability | Current repository evidence at main 765dfdf | Maturity | Missing proof / work |
 |---|---|---|---|
-| FastAPI backend and Next.js client | Backend and frontend source, Dockerfiles and CI workflows | Implemented foundation | Full candidate journeys and production SLOs |
-| Accounts and sessions | Auth/access foundation and user-scoped API paths | Implemented foundation | Security review, scale and tenant/org hierarchy validation |
-| PostgreSQL | Compose PostgreSQL 16, psycopg pool, migration ledger 0001–0013 | Implemented foundation | Per-domain PostgreSQL parity, large-scale partition/shard design and restore evidence |
-| Redis | Compose Redis 7, JSON cache, TTL/invalidation/fail-open | Implemented foundation | Multi-node/region cache, quotas, stampede tests and failover |
-| AI providers | Gemini, Groq and Ollama adapters | Implemented foundation | Runtime quota, concurrency, cost and quality benchmarks |
-| Exam catalogue | Initial exam identities, cycles and syllabus mappings | Partial | Global jurisdiction/authority model, thousands of verified exam definitions and lifecycle |
-| Five-year planning | Planner modules and multi-exam target support | Partial to implemented foundation | Full multi-exam acceptance, eligibility/calendar evidence and scale tests |
-| Syllabus intelligence | Catalogue, monitoring, version/change proposal modules | Partial | Verified completeness by exam/cycle/language |
-| Source acquisition | Source registry and acquisition/document workflows | Partial | Per-source success/freshness, rights completeness and robust global fetch fleet |
-| PYQ | Discovery, extraction and automatic classification modules | Partial | Paper/year/stage completeness, answer-key provenance and gold-set accuracy |
-| Current affairs | Feed/archive, relevance, editions and worker workflows | Partial | Verified archive coverage, provider/source reliability and quality by exam |
-| Study materials | 18 original seed modules and material/RAG modules | Partial | Comprehensive syllabus-level depth, source coverage, language breadth and review metrics |
-| RAG | Lexical retrieval and optional local semantic embeddings | Implemented foundation | Gold-set retrieval/citation quality and distributed index scale |
-| Assessment | Question/test and evaluation modules | Partial | Timed-exam surge tests, blueprint coverage and calibrated question correctness |
-| Adaptive learning | Diagnostics, mastery/revision and planner modules | Partial | Calibration, longitudinal evidence and measured outcome improvement |
-| Notifications | Inbox/preferences/delivery workflows | Implemented foundation | Multi-region provider delivery, consent compliance and delivery SLAs |
-| Agent scheduler | One sequential recurring worker | Partial | Durable distributed orchestrator, registry, DAG, leases, retries, dead letters and replay |
-| Event backbone | No global durable streaming platform established in reviewed Compose/source evidence | Not implemented as target | Outbox/inbox, Kafka-compatible event streaming, schemas and replay |
-| Quality plane | Local validators, review states and source provenance | Partial | Independent unified quality service, gold sets and publication thresholds |
-| Global identity/tenant placement | Account isolation foundation | Not implemented as global target | Tenant directory, region/cell placement and controlled tenant migration |
-| Regional/cell topology | Single local Compose topology | Not implemented | Regional routing, independent cells, blast-radius tests |
-| Global database topology | Single PostgreSQL service in Compose | Not implemented | Cell-owned shard groups, replicas, partitioning, failover and rebalancing |
-| Multilingual/global exam support | Current exam focus and English-first materials | Not demonstrated | Locale model, translations, global source/rights and exam catalogue |
-| Observability | Health checks, logs and some status metrics | Partial | OpenTelemetry traces, SLO dashboards, alerting, on-call and cell-level telemetry |
-| Staging/production | Deployment and release configuration exists | Not verified | Live environment evidence, populated DB, backup restore and deployment acceptance |
-| Billion-user scale | No global/cell/load evidence | Not implemented / not certified | Declared traffic model, multi-region infrastructure, load/soak/failover proof |
+| FastAPI backend and Next.js client | Backend/frontend source, Dockerfiles, CI workflows | Implemented foundation; CI build passed | Populated staging journeys and production SLOs |
+| Accounts and sessions | Auth/access foundation and user-scoped API paths | Implemented foundation | Fresh-install browser run, security review and organisation/tenant hierarchy |
+| PostgreSQL | PostgreSQL 16 Compose, psycopg pool, migration ledger 0001–0014 | Implemented foundation; PostgreSQL CI passed | Staging migration/restore evidence, partition/shard qualification |
+| Redis | Redis 7 Compose, cache-aside, TTL/invalidation/fail-open | Implemented foundation | Failover, stampede, multi-region cache and measured hit-rate |
+| AI providers | Gemini, Groq and Ollama adapters | Implemented foundation | Live quota, provider failure, latency, cost and quality benchmarks |
+| Exam catalogue | Four India exam identities, cycles and syllabus mappings | Partial | Verified authority/cycle/eligibility data and global exam model |
+| Five-year planning | Planner and multi-exam target support | Implemented foundation | End-to-end 2028–2031 plan acceptance and eligibility/calendar checks |
+| Syllabus intelligence | Catalogue, source checks, version/change proposals | Partial | Per-exam/cycle/stage/language completeness report |
+| Source acquisition | Official source registry, acquisition and PDF workflows | Partial | Live source success/freshness, SSL/provider remediation and rights verification |
+| PYQ | Discovery, extraction, metadata inference and automatic classification | Partial | Paper/year/stage completeness, answer-key provenance and adjudicated accuracy benchmark |
+| Current affairs | Feed/archive, relevance, editions and scheduled workflows | Partial | Verified 365-day archive, per-exam relevance and freshness |
+| Study materials | Manifest-backed original first-party modules, topic and exam mappings | Partial | Comprehensive syllabus-level coverage and independent academic review |
+| RAG | Lexical/semantic retrieval and citation validation | Implemented foundation | Non-empty labelled retrieval/citation gold set and quality thresholds |
+| Assessment | Evidence-grounded practice generation and submission | Partial | Question correctness benchmark, blueprint coverage and timed-exam browser test |
+| Adaptive learning | Diagnostics, mastery/revision and planner modules | Partial | Calibration, longitudinal outcomes and recommendation evaluation |
+| Notifications | Inbox, preferences and delivery workflows | Implemented foundation | Real provider delivery, consent and delivery SLO |
+| Agent registry/task ledger | PR #89: persistent registry, idempotent task ledger, attempts, lease ownership, retry, dead letter, recovery and cancellation | Implemented foundation; backend/PostgreSQL CI passed | Staging runtime, PostgreSQL contention/chaos and operator runbook |
+| Durable recurring scheduler | PR #89: scheduler/worker modes and 18 recurring workflow definitions | Implemented foundation | Actual multi-cycle execution, missed-run policy validation, alerts and backlog operations |
+| Outbox/inbox | Transactional outbox, at-least-once dispatcher and consumer inbox dedupe | Implemented primitive | Meaningful downstream consumers and broker-backed regional event distribution |
+| Workflow orchestration | Existing workflow handlers registered as durable recurring tasks | Partial | Persisted DAGs, dependencies, compensation and operator replay |
+| Agent operations | Token-protected status/task/cancellation endpoints | Implemented foundation | Operator UI, audited production credential management and tenant quotas |
+| Global identity/tenant placement | Account isolation foundation | Not implemented as global target | Tenant directory, region/cell placement and tenant migration |
+| Regional/cell topology | Single local Compose topology | Not implemented | Regional routing, independent cells and blast-radius tests |
+| Global database topology | Single PostgreSQL service in Compose | Not implemented | Cell-owned shard groups, replicas, rebalancing and failover |
+| Multilingual/global exam support | English-first India exam focus | Not demonstrated | Locale model, translation quality and global authority/source coverage |
+| Observability | Health checks, logs and operational status endpoints | Partial | OpenTelemetry, SLO dashboards, alerting, on-call and cell telemetry |
+| Staging/production | Compose and staging runbook/configuration | Not environment-verified | Live HTTPS staging, populated DB, browser run, restore and rollback evidence |
+| Billion-user scale | Global HLD/LLD target architecture | Not implemented / not certified | Regional cells, load/soak/failover tests and cost-qualified capacity |
 
 ### 18.3 Highest-priority gaps
 
-**P0 — Before claiming a reliable autonomous product**
-1. Build the durable agent control plane: agent registry, workflow definitions, PostgreSQL task ledger, transactional outbox/inbox, atomic claims, leases, heartbeats, retries, dead letters, cancellation, replay and restart recovery.
-2. Add independent academic quality and immutable publication gates.
-3. Establish source health and per-exam syllabus/PYQ/material/current-affairs coverage evidence.
-4. Prove candidate screens and workflows are populated and usable end-to-end.
-5. Establish a real staging environment with recurring worker cycles and retained audit reports.
+**P0 — Before public v1**
+1. Prove a clean-install and populated-data candidate journey on current main, including multi-exam planning, study logging, dashboard, diagnostics and cross-account isolation.
+2. Run the live Phase 1–2 evidence audit against the release database and close four-exam syllabus, PYQ, answer-key, source freshness, material and current-affairs coverage gaps.
+3. Build non-empty independently adjudicated PYQ classification and RAG evaluation gold sets; publish measured precision/recall and citation correctness.
+4. Rebuild and run the durable scheduler/worker Compose services against PostgreSQL; prove multiple schedule ticks, task completion, retry and restart recovery.
+5. Provision staging, run migrations and population, validate HTTPS/browser journeys, and execute a database plus document restore drill.
+6. Complete security, secrets, provider quota, monitoring, rollback and release review.
 
 **P1 — Before multi-region scale**
 1. Canonical tenant model, tenant directory, region/cell placement and tenant-scoped repositories.
-2. Versioned API/event contracts and outbox/inbox.
+2. Versioned API/event contracts and meaningful outbox/inbox consumers.
 3. Object-storage abstraction and private bucket policies.
 4. Stateless API deployment, workload-isolated worker pools and admission control.
 5. PostgreSQL partitioning/shard-key design, connection budgeting, read replicas and restore/failover tests.
@@ -678,40 +685,31 @@ The repository tree contains 18 first-party Markdown study-material modules in t
 5. Import and verification pipelines for thousands of exams.
 6. Localised candidate experience, date/time and notification policy.
 
-**P3 — Global distribution**
+**P3 — Global distribution and billion-account qualification**
 1. Global DNS/CDN/WAF and regional API gateways.
 2. Multiple independent cells per region and tenant placement automation.
 3. Regional transactional data clusters and search/index partitions.
-4. Durable event backbone and regional worker fleets.
+4. Durable regional event backbone and worker fleets.
 5. Multi-region disaster recovery and tenant migration.
-6. Global analytics warehouse/lakehouse and data residency enforcement.
+6. Representative load, soak, failover, shard-rebalance and cost tests against an explicitly defined traffic envelope.
 
-**P4 — Billion-user qualification**
-1. Capacity model validated against real workload mix and cost.
-2. Millions of concurrent sessions and exam-event burst testing.
-3. Hundreds of thousands to millions of RPS scenario testing as defined by traffic envelope.
-4. Database shard rebalance, hot-key, hot-tenant and failure testing.
-5. Provider/model inference throughput and quota plan; AI is a separately budgeted workload.
-6. Continuous capacity management, fleet automation, SLO burn-rate alerting and tested incident response.
+### 18.4 Release sequence
 
-### 18.4 Recommended next implementation batch
-
-The next engineering batch should not attempt to provision a billion-user cloud footprint. It should remove the architectural blockers in a safe sequence:
-
-1. Implement tenant/cell identity contracts and schema migration conventions without breaking the local single-tenant developer experience.
-2. Implement durable task/outbox/inbox infrastructure in PostgreSQL and register existing worker workflows.
-3. Add workflow recovery, retries, concurrency, duplicate-delivery and crash tests.
-4. Add quality/publication service and coverage evidence.
-5. Extract object storage behind a local/S3 adapter.
-6. Add telemetry and a single-region staging profile.
-7. Run representative load tests and use measured results to select the first service extraction and partition strategy.
+1. Refresh repository evidence after every material merge.
+2. Run the live Phase 1–2 evidence audit and remediate source/data gaps.
+3. Complete fresh-install and populated-data candidate browser acceptance.
+4. Verify all 18 recurring workflows on PostgreSQL and prove worker recovery.
+5. Deploy and certify one India-focused staging cell.
+6. Run beta, remediate critical defects and issue a release PASS/FAIL/NOT RUN report.
+7. Expand global tenant, regional and cell infrastructure only after the first cell has measured demand and reliability.
 
 ### 18.5 Readiness conclusion
 
-At the audited commit, PrepCompass is a feature-rich single-repository application foundation with PostgreSQL/Redis, academic acquisition and classification workflows, RAG, learning/assessment modules and cross-platform shells. It is **not yet a globally distributed platform**, **not yet a durable multi-agent orchestration system**, and **not proven for billions of users or thousands of fully populated examinations**.
+At main commit 765dfdf, PrepCompass has a feature-rich single-repository application foundation with PostgreSQL/Redis, academic acquisition and classification workflows, RAG, learning/assessment modules, cross-platform shells and a newly merged durable recurring agent execution foundation. The latest main-commit CI evidence reports successful backend tests, frontend build, PostgreSQL integration and environment-isolation workflows; the platform-shell workflow was still queued when inspected.
 
-The correct path is to preserve the current working product, establish durable contracts and isolation, prove one production-grade regional cell, then replicate the cell architecture globally. A billion-account ambition is an architectural objective; capacity, reliability and cost remain unproven until benchmarked.
+This is not yet a release-certified candidate product: the live four-exam database audit, populated staging journey, source/provider success, classification/RAG gold-set benchmarks, operational scheduler cycles, and backup/restore drill remain unverified. It is also not a globally distributed platform and is not proven for billions of users or thousands of fully populated examinations.
 
+The next milestone is a reliable India-focused first cell for the four target examinations. Billion-account capacity remains a later qualification programme.
 ## 19. Change control
 
 This LLD and the companion HLD are the only canonical architecture documents under `docs/`. Update both together when a material architecture decision changes. Keep repository evidence in Section 18 current after major implementation batches. Never convert a target design statement into an implementation claim without evidence from code, CI and the relevant environment.
@@ -721,7 +719,7 @@ This LLD and the companion HLD are the only canonical architecture documents und
 
 ## Implementation update — durable control-plane foundation
 
-**Code introduced on branch `feature/durable-agent-control-plane` (10 December 2026):**
+**Code merged to main in PR #89 (10 December 2026):**
 
 - `backend/app/agent_control_plane.py` adds a persistent agent registry, idempotent task ledger, attempt history, transactional success outbox and consumer inbox deduplication.
 - Task lifecycle includes enqueue, atomic claim, lease token ownership, heartbeat, completion, retry/backoff, dead-letter state, expired-lease recovery and cancellation.
@@ -731,7 +729,7 @@ This LLD and the companion HLD are the only canonical architecture documents und
 - Tests cover enqueue idempotency, claim/lease ownership, heartbeat, completion/outbox, stale lease rejection, retry, lease recovery, dead letter, inbox deduplication and handler execution.
 - A notification delivery test was made independent of wall-clock quiet hours after CI exposed a time-dependent failure.
 
-**Explicitly not complete in this increment:** existing recurring workflows have not yet been migrated from the legacy sequential scheduler to durable task enqueue/consumption; the outbox dispatcher/event broker, workflow DAG persistence, operator APIs/UI, distributed worker service, per-tenant quotas and production PostgreSQL concurrency/chaos validation remain follow-up work. Agent registration is metadata, not proof that nine autonomous agents are independently running.
+**Explicitly not complete:** workflow DAG persistence, a broker-backed regional event bus with meaningful downstream consumers, tenant quotas/fair scheduling, cross-region dispatch, operator UI and production PostgreSQL concurrency/chaos validation remain follow-up work. Agent registration is metadata, not proof that nine autonomous agents are independently running.
 
 The task ledger is a first durable execution primitive, not a complete agent platform and not a scale certification. CI results for this branch must be recorded after the PR checks complete.
 
