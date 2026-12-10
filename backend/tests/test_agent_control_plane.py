@@ -10,6 +10,7 @@ from app.agent_control_plane import (
     heartbeat_task, complete_task, fail_task, recover_expired_leases,
     record_inbox_event, list_tasks, run_worker_once,
     upsert_recurring_schedule, enqueue_due_schedules, dispatch_outbox_events,
+    agent_control_plane_status,
 )
 from app import db
 
@@ -146,3 +147,14 @@ def test_outbox_dispatch_retries_failure_and_marks_success(tmp_path):
     assert delivered["delivered"] == 1
     assert seen == [task["task_id"]]
     assert dispatch_outbox_events(path,{"agent.task.succeeded":lambda event: seen.append("duplicate")})["delivered"] == 0
+
+
+def test_control_plane_status_reports_agent_queue_and_outbox(tmp_path):
+    path = setup(tmp_path)
+    enqueue_task(path,agent_id="exam-monitor",agent_version="1.0.0",
+                 task_type="source.check",idempotency_key="source:status")
+    status = agent_control_plane_status(path)
+    assert status["task_counts"]["queued"] == 1
+    assert status["agents"][0]["agent_id"] == "exam-monitor"
+    assert status["pending_outbox"] == 0
+    assert status["due_schedules"] == 0
