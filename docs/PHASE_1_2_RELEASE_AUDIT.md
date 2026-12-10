@@ -207,3 +207,8 @@ The PostgreSQL CI job explicitly completed schema initialization, SQLite-to-Post
 ### External dependency boundary
 
 The repository can be improved and GitHub CI can be monitored without staging credentials. Actual staging provisioning, deployment, external source/provider execution, populated-data browser acceptance and the live restore drill cannot be completed from repository access alone. They require the authorized hosting connection and environment secrets. Do not claim these steps are complete until their outputs are attached to the release evidence.
+
+
+### CI retry update — 10 December 2026
+
+The previously queued iOS job was retried successfully at the GitHub Actions API level. The replacement iOS native job is `149370766137` and remains `queued` at the latest check; no conclusion is available yet. All other platform jobs in run `48606550853` completed successfully, including Windows/macOS/Linux desktop, Android native and mobile configuration. The platform matrix therefore remains pending, not passed. Continue to treat the iOS result as an open CI gate until GitHub reports a completed successful job.
