@@ -197,7 +197,7 @@ def claim_tasks(database_path, worker_id: str, *, queue_class: str = "default",
                 WHERE state IN ('queued','retry_wait') AND scheduled_at<=?
                   AND (deadline_at IS NULL OR deadline_at>?) AND queue_class=?
                 ORDER BY priority DESC,scheduled_at ASC,created_at ASC
-                FOR UPDATE SKIP LOCKED LIMIT ?
+                LIMIT ? FOR UPDATE SKIP LOCKED
             )
             UPDATE agent_tasks AS t SET state='leased',lease_owner=?,lease_token=?,
                 lease_until=?,heartbeat_at=?,attempts=t.attempts+1,updated_at=?
@@ -322,7 +322,7 @@ def recover_expired_leases(database_path, *, now: datetime | None = None, limit:
         if getattr(conn,"is_postgres",False):
             rows = conn.execute("""WITH expired AS (
                 SELECT task_id FROM agent_tasks WHERE state IN ('leased','running')
-                  AND lease_until<=? ORDER BY lease_until FOR UPDATE SKIP LOCKED LIMIT ?
+                  AND lease_until<=? ORDER BY lease_until LIMIT ? FOR UPDATE SKIP LOCKED
             )
             UPDATE agent_tasks t SET state=CASE WHEN t.attempts>=t.max_attempts THEN 'dead_letter' ELSE 'retry_wait' END,
                 scheduled_at=?,lease_owner=NULL,lease_token=NULL,lease_until=NULL,
