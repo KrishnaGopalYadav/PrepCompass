@@ -1,3 +1,5 @@
+> **Architecture authority notice (10 December 2026):** This document is retained as historical or subsystem-level reference. The canonical product architecture is now [High-Level Design](HIGH_LEVEL_DESIGN.md), [Low-Level Design](LOW_LEVEL_DESIGN.md), and [Implementation Gap Analysis](IMPLEMENTATION_GAP_ANALYSIS.md). Where a target description here conflicts with the HLD/LLD, use the canonical documents. Historical implementation details remain useful only when consistent with the current repository snapshot.
+
 # Agentic Academic Operations for PrepCompass
 
 ## Purpose
