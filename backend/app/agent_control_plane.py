@@ -428,3 +428,20 @@ def run_worker_once(database_path, worker_id: str, handlers: dict[str, Callable]
                 failed += 1
     return {"claimed":len(tasks),"succeeded":succeeded,"failed":failed,
             "unhandled":unhandled,"recovery":recovery}
+
+
+def register_core_agents(database_path) -> list[dict]:
+    """Register versioned logical specialist definitions; execution handlers are wired separately."""
+    definitions = [
+        ("exam-intelligence", "1.0.0", "Official examination notices, calendars and deadlines"),
+        ("syllabus-intelligence", "1.0.0", "Official syllabus monitoring and version proposals"),
+        ("source-acquisition", "1.0.0", "Rights-aware official source discovery and acquisition"),
+        ("pyq-intelligence", "1.0.0", "PYQ discovery, extraction and automatic classification"),
+        ("current-affairs", "1.0.0", "Current-affairs ingestion, relevance and editions"),
+        ("knowledge-index", "1.0.0", "Evidence-backed knowledge indexing and refresh"),
+        ("study-material", "1.0.0", "Source-grounded study material generation"),
+        ("assessment", "1.0.0", "Practice and assessment generation and evaluation"),
+        ("notification", "1.0.0", "Candidate notification and delivery"),
+    ]
+    return [register_agent(database_path, agent_id, version, description)
+            for agent_id, version, description in definitions]
