@@ -170,3 +170,40 @@ The code and CI foundations are substantial, but public release remains blocked 
 6. Re-run the complete release gates and issue a signed PASS/FAIL/NOT RUN report.
 
 The first release should be a reliable India-focused cell for the four target examinations. Billion-user and global multi-region capacity remains a later qualification programme, not a v1 launch gate.
+
+
+## 10. Current-main verification addendum — 10 December 2026
+
+This addendum supersedes the repository/CI snapshot values above where they differ. The historical audit evidence remains preserved as a point-in-time record.
+
+| Item | Current verification |
+|---|---|
+| Current main commit | `2946d02174de8bf53dd01832d03a49e6784a2c4c` |
+| Open pull requests | 0 |
+| Push workflow run | `48606550853` — platform shell matrix |
+| Backend tests | Run `48606551070` — PASS |
+| Frontend build | Run `48606551125` — PASS |
+| PostgreSQL integration, including DB/document-store backup/restore test | Run `48606550998` — PASS |
+| Environment isolation | Run `48606550970` — PASS |
+| Platform shell matrix | Windows, macOS and Linux desktop; Android native; mobile config — PASS. iOS native job `149367215487` remains QUEUED at this snapshot. |
+
+The PostgreSQL CI job explicitly completed schema initialization, SQLite-to-PostgreSQL migration verification, and a PostgreSQL plus document-store backup/restore exercise. This is stronger automated evidence than the earlier snapshot, but it is still a CI fixture test; it does not substitute for a restore drill against the actual populated staging environment.
+
+### Current release decision
+
+**Public v1 remains NO-GO. Controlled staging validation remains the next milestone.** The current-main CI checks listed above are green except for the queued iOS native job. No Railway environment, staging URL, live release database, provider credentials, populated staging report, real browser session, or staging worker-cycle evidence has been supplied to this audit. Therefore the live acceptance gates remain BLOCKED / NOT RUN rather than passed.
+
+### Work required to close the next milestone
+
+1. Complete the queued iOS native CI job and verify the entire platform matrix concludes successfully.
+2. Deploy the documented isolated staging topology after the hosting account is connected and staging resource creation is authorized.
+3. Run the bounded release population command with synthetic data disabled; retain its JSON report.
+4. Run `phase12_evidence_audit.py` against the populated PostgreSQL database and review all four exam coverage sections, source failures, current-affairs freshness, PYQ mappings, answer-key provenance and agent runtime state.
+5. Execute the candidate browser journey, route-state checks and cross-account isolation tests against staging.
+6. Observe at least two scheduler ticks and representative successful/failed/retried worker tasks; verify restart recovery.
+7. Perform a staging database plus document-store backup and restore into a separate recovery target.
+8. Publish a signed evidence report with PASS / FAIL / BLOCKED / NOT RUN for every release gate. Do not close the Phase 1–2 acceptance issue until all P0 gates pass and remaining P1 gates are explicitly accepted.
+
+### External dependency boundary
+
+The repository can be improved and GitHub CI can be monitored without staging credentials. Actual staging provisioning, deployment, external source/provider execution, populated-data browser acceptance and the live restore drill cannot be completed from repository access alone. They require the authorized hosting connection and environment secrets. Do not claim these steps are complete until their outputs are attached to the release evidence.
