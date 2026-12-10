@@ -28,7 +28,7 @@ This is materially beyond the earlier audit baseline. The latest main commit inc
 | Agent runtime | Separate scheduler and worker Compose services |
 | Recurring academic workflows | 18 schedule definitions in worker source |
 | Logical specialist registrations | 9 definitions in agent registry |
-| First-party study materials | 18 Markdown modules at prior repository audit; later content additions exist and must be re-counted from the manifest |
+| First-party study materials | 18 manifest-validated original modules; 46 topic mappings; all 18 have source references |
 | Canonical architecture | `docs/HIGH_LEVEL_DESIGN.md` and `docs/LOW_LEVEL_DESIGN.md` |
 
 ### 2.2 CI on the audited main commit
@@ -76,6 +76,8 @@ The successful checks are CI evidence only. They do not prove a live staging dep
 | Topic material generation | Source-grounded generation workflow | Implemented foundation; verify evidence threshold, quality and publication review |
 | RAG | Lexical/semantic retrieval and citation validation | Implemented foundation; run a representative relevance/citation benchmark |
 | Practice questions | Evidence-grounded generation and answer submission | Implemented foundation; benchmark factual correctness and exam alignment |
+
+The current manifest was inspected directly on main and contains 18 original modules across 14 subject domains. Manifest-level exam coverage is 12 modules mapped to UPSC CSE, 13 to IFoS, 13 to UPPCS and 15 to ACF/RFO; these are overlapping mappings, not unique per-exam counts. The manifest contains 46 topic mappings and source references on all 18 modules. This is useful measurable seed coverage, but module-to-exam presence is not a syllabus-completeness metric.
 
 The existing `backend/scripts/phase12_evidence_audit.py` is the authoritative observational audit entry point. It reports syllabus evidence by exam, official source acquisition state, archive coverage, material coverage, PYQ/document counts, answer-key status and current-affairs date range. It intentionally does not certify completeness merely because a catalogue entry or URL exists.
 
