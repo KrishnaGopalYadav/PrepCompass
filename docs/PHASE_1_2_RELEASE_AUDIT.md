@@ -57,7 +57,8 @@ The successful checks are CI evidence only. They do not prove a live staging dep
 | Syllabus and study-material screens | Catalogue and materials APIs/UI | Partial; empty/incorrect data and exam filters must be tested against populated DB |
 | PYQ and practice screens | Acquisition, classification and practice APIs | Partial; paper-level completeness and answer-key provenance unproven |
 | Notifications | Inbox, preferences and delivery workflows | Implemented foundation; real provider delivery and consent validation required |
-| Cross-account privacy | User-scoped access foundation and tests | CI foundation; adversarial isolation checks required |\n| Browser origin security | Environment-aware origin resolver; loopback origins filtered outside staging/production | Implemented foundation; new regression tests in latest CI | Verify exact deployed HTTPS origins and native-client origin behavior |
+| Cross-account privacy | User-scoped access foundation and tests | CI foundation; adversarial isolation checks required | 
+| Browser origin security | Environment-aware origin resolver; loopback origins filtered outside staging/production | Implemented foundation; new regression tests in latest CI | Verify exact deployed HTTPS origins and native-client origin behavior |
 | Responsive browser routes | PR #76 added 20-route desktop/mobile smoke coverage | Historical route-level evidence; rerun on current main and populated staging |
 
 **Phase 1 exit criteria:** A clean install must complete registration → exam selection → plan generation → daily task completion → study log → dashboard/diagnostics → logout/login persistence, on desktop and mobile, with no broken primary route and no cross-account data leakage.
