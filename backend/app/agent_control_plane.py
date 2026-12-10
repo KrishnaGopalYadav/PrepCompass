@@ -116,6 +116,22 @@ def ensure_agent_control_plane_schema(database_path) -> None:
             received_at TEXT NOT NULL,
             UNIQUE(consumer_name, event_id)
         )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_schedules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schedule_id TEXT NOT NULL UNIQUE,
+            agent_id TEXT NOT NULL,
+            agent_version TEXT NOT NULL,
+            task_type TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            interval_seconds INTEGER NOT NULL,
+            queue_class TEXT NOT NULL DEFAULT 'default',
+            priority INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            next_run_at TEXT NOT NULL,
+            last_enqueued_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_ready ON agent_tasks(state, queue_class, scheduled_at, priority)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_lease ON agent_tasks(state, lease_until)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_tenant ON agent_tasks(tenant_id, state, created_at)")
@@ -445,3 +461,113 @@ def register_core_agents(database_path) -> list[dict]:
     ]
     return [register_agent(database_path, agent_id, version, description)
             for agent_id, version, description in definitions]
+
+
+def upsert_recurring_schedule(database_path, *, schedule_id: str, agent_id: str,
+                              agent_version: str, task_type: str,
+                              interval_seconds: int, payload: dict | None = None,
+                              queue_class: str = "default", priority: int = 0,
+                              first_run_at: datetime | None = None,
+                              enabled: bool = True) -> dict:
+    """Persist a recurring workflow definition; changing interval preserves next-run cursor."""
+    if not schedule_id.strip() or not 10 <= int(interval_seconds) <= 31_536_000:
+        raise ValueError("schedule_id is required and interval must be 10 seconds to one year")
+    ensure_agent_control_plane_schema(database_path)
+    stamp = _stamp()
+    with db.connect(database_path) as conn:
+        agent = conn.execute("SELECT version,enabled FROM agent_registry WHERE agent_id=?", (agent_id,)).fetchone()
+        if not agent or not bool(agent["enabled"]) or str(agent["version"]) != agent_version:
+            raise ValueError("Schedule requires an enabled agent at the registered version")
+        conn.execute("""INSERT INTO agent_schedules(
+            schedule_id,agent_id,agent_version,task_type,payload_json,interval_seconds,
+            queue_class,priority,enabled,next_run_at,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(schedule_id) DO UPDATE SET agent_id=excluded.agent_id,
+              agent_version=excluded.agent_version,task_type=excluded.task_type,
+              payload_json=excluded.payload_json,interval_seconds=excluded.interval_seconds,
+              queue_class=excluded.queue_class,priority=excluded.priority,
+              enabled=excluded.enabled,updated_at=excluded.updated_at""",
+            (schedule_id,agent_id,agent_version,task_type,_json(payload or {}),
+             int(interval_seconds),queue_class,int(priority),int(enabled),
+             _stamp(first_run_at or utc_now()),stamp,stamp))
+        row=conn.execute("SELECT schedule_id,next_run_at,enabled FROM agent_schedules WHERE schedule_id=?",
+                         (schedule_id,)).fetchone()
+    return dict(row)
+
+
+def enqueue_due_schedules(database_path, *, now: datetime | None = None,
+                          limit: int = 100) -> dict:
+    """Turn due recurring definitions into durable tasks and advance cursors atomically."""
+    ensure_agent_control_plane_schema(database_path)
+    current=now or utc_now()
+    stamp=_stamp(current)
+    enqueued=deduplicated=0
+    with db.connect(database_path) as conn:
+        if getattr(conn,"is_postgres",False):
+            rows=conn.execute("""SELECT * FROM agent_schedules WHERE enabled=1 AND next_run_at<=?
+                ORDER BY next_run_at LIMIT ? FOR UPDATE SKIP LOCKED""",
+                (stamp,max(1,min(500,int(limit))))).fetchall()
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            rows=conn.execute("""SELECT * FROM agent_schedules WHERE enabled=1 AND next_run_at<=?
+                ORDER BY next_run_at LIMIT ?""",(stamp,max(1,min(500,int(limit))))).fetchall()
+        for row in rows:
+            scheduled=datetime.fromisoformat(row["next_run_at"])
+            bucket=scheduled.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S")
+            task_id=str(uuid.uuid4())
+            event_id=str(uuid.uuid4())
+            cursor=conn.execute("""INSERT INTO agent_tasks(
+                task_id,scope,agent_id,agent_version,task_type,payload_json,
+                idempotency_key,priority,queue_class,state,scheduled_at,max_attempts,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?, ?,?,'queued',?,5,?,?)
+                ON CONFLICT(scope,agent_id,task_type,idempotency_key) DO NOTHING""",
+                (task_id,"global",row["agent_id"],row["agent_version"],row["task_type"],
+                 row["payload_json"],f"schedule:{row['schedule_id']}:{bucket}",
+                 row["priority"],row["queue_class"],stamp,stamp,stamp))
+            if cursor.rowcount:
+                enqueued+=1
+                conn.execute("""INSERT INTO agent_outbox_events
+                    (event_id,aggregate_id,event_type,schema_version,payload_json,created_at)
+                    VALUES(?,?,'agent.task.enqueued',1,?,?)""",
+                    (event_id,task_id,_json({"task_id":task_id,"schedule_id":row["schedule_id"],
+                                             "task_type":row["task_type"]}),stamp))
+            else:
+                deduplicated+=1
+            next_run=scheduled+timedelta(seconds=int(row["interval_seconds"]))
+            if next_run<=current:
+                missed=int((current-next_run).total_seconds()//int(row["interval_seconds"]))+1
+                next_run+=timedelta(seconds=missed*int(row["interval_seconds"]))
+            conn.execute("""UPDATE agent_schedules SET next_run_at=?,last_enqueued_at=?,updated_at=?
+                WHERE schedule_id=?""",(_stamp(next_run),stamp,stamp,row["schedule_id"]))
+    return {"due_schedules":len(rows),"enqueued":enqueued,"deduplicated":deduplicated}
+
+
+def dispatch_outbox_events(database_path, consumers: dict[str, Callable],
+                           *, limit: int = 100) -> dict:
+    """Deliver pending events at least once; consumers must make side effects idempotent."""
+    ensure_agent_control_plane_schema(database_path)
+    delivered=unhandled=0
+    with db.connect(database_path) as conn:
+        rows=conn.execute("""SELECT * FROM agent_outbox_events WHERE published_at IS NULL
+            ORDER BY created_at,id LIMIT ?""",(max(1,min(500,int(limit))),)).fetchall()
+    for row in rows:
+        payload=json.loads(row["payload_json"] or "{}")
+        event={"event_id":row["event_id"],"event_type":row["event_type"],
+               "aggregate_id":row["aggregate_id"],"schema_version":row["schema_version"],
+               "payload":payload}
+        handler=consumers.get(row["event_type"])
+        if handler is None:
+            unhandled+=1
+            continue
+        try:
+            handler(event)
+        except Exception as exc:
+            with db.connect(database_path) as conn:
+                conn.execute("""UPDATE agent_outbox_events SET publish_attempts=publish_attempts+1,
+                    last_error=? WHERE event_id=?""",(str(exc)[:1000],row["event_id"]))
+            continue
+        with db.connect(database_path) as conn:
+            conn.execute("""UPDATE agent_outbox_events SET published_at=?,publish_attempts=publish_attempts+1,
+                last_error='' WHERE event_id=? AND published_at IS NULL""",(_stamp(),row["event_id"]))
+        delivered+=1
+    return {"delivered":delivered,"unhandled":unhandled}
