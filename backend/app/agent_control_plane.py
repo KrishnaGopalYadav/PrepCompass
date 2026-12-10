@@ -588,3 +588,20 @@ def dispatch_outbox_events(database_path, consumers: dict[str, Callable],
                 last_error='' WHERE event_id=? AND published_at IS NULL""",(_stamp(),row["event_id"]))
             delivered+=1
     return {"delivered":delivered,"unhandled":unhandled}
+
+
+def agent_control_plane_status(database_path) -> dict:
+    ensure_agent_control_plane_schema(database_path)
+    with db.connect(database_path) as conn:
+        states=conn.execute("SELECT state,COUNT(*) AS count FROM agent_tasks GROUP BY state").fetchall()
+        agents=conn.execute("""SELECT r.agent_id,r.version,r.enabled,COUNT(t.task_id) AS task_count
+            FROM agent_registry r LEFT JOIN agent_tasks t ON t.agent_id=r.agent_id
+            GROUP BY r.agent_id,r.version,r.enabled ORDER BY r.agent_id""").fetchall()
+        pending_outbox=conn.execute("SELECT COUNT(*) AS count FROM agent_outbox_events WHERE published_at IS NULL").fetchone()
+        due_schedules=conn.execute("SELECT COUNT(*) AS count FROM agent_schedules WHERE enabled=1 AND next_run_at<=?",(_stamp(),)).fetchone()
+    return {
+        "task_counts":{row["state"]:int(row["count"]) for row in states},
+        "agents":[dict(row) for row in agents],
+        "pending_outbox":int(pending_outbox["count"]),
+        "due_schedules":int(due_schedules["count"]),
+    }
