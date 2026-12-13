@@ -125,7 +125,7 @@ def run_feed_poll(database_path: str = DATABASE) -> dict:
         datetime.now(timezone.utc).isoformat(), discovered, new_items, "; ".join(errors)
     )
     result = {"status": status, "discovered": discovered, "new_items": new_items, "errors": errors}
-    print(f"Current affairs feed poll {status}: {discovered} entries, {new_items} new", flush=True)
+    print(f"Current affairs feed poll {status}: {discovered} entries, {new_items} new; errors={errors}", flush=True)
     return result
 
 
@@ -765,6 +765,20 @@ def main():
     global DATABASE
     if not DATABASE.startswith(("postgres://", "postgresql://")):
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
+    worker_mode = os.getenv("AGENT_WORKER_MODE", "legacy").strip().lower()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    # The API is started and health-checked before either agent process by the
+    # staging supervisor. The scheduler only needs the durable control-plane
+    # tables; running every schema migration/seed from both scheduler and worker
+    # caused concurrent DDL and current-affairs seed writes in PostgreSQL.
+    if worker_mode == "scheduler":
+        ensure_agent_control_plane_schema(DATABASE)
+        register_core_agents(DATABASE)
+        run_durable_scheduler()
+        return
+
     ensure_agent_control_plane_schema(DATABASE)
     register_core_agents(DATABASE)
     ensure_current_affairs_schema(DATABASE)
@@ -779,13 +793,7 @@ def main():
     ensure_knowledge_schema(DATABASE)
     ensure_topic_material_schema(DATABASE)
     ensure_practice_material_schema(DATABASE)
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
 
-    worker_mode = os.getenv("AGENT_WORKER_MODE", "legacy").strip().lower()
-    if worker_mode == "scheduler":
-        run_durable_scheduler()
-        return
     if worker_mode == "worker":
         run_durable_worker()
         return
