@@ -1,9 +1,9 @@
 # PrepCompass — Global Low-Level Design (LLD)
 
 **Document authority:** Sole canonical low-level architecture and implementation gap record  
-**Version:** 2.1  
-**Architecture date:** 10 December 2026  
-**Repository baseline audited:** `main` at `41a45c2b2e7014b9907d23d8012e26fe7fbee563` (10 December 2026)  
+**Version:** 2.2  
+**Architecture date:** 13 December 2026  
+**Repository baseline audited:** `main` at `91fec1ca001f2e5cd80b4b449ca77f467f103c21` (13 December 2026)  
 **Companion:** [Global High-Level Design](HIGH_LEVEL_DESIGN.md)
 
 > **Status semantics:** Target contracts below are not a claim that the corresponding implementation exists. The current-state audit in Section 18 distinguishes repository evidence from runtime, operational and production evidence.
@@ -759,3 +759,109 @@ The durable control-plane increment now also routes the existing academic workfl
 - Keep the scheduler as one logical service; the PostgreSQL row-locking scheduler is safe against overlapping ticks, but replicas are not required for throughput.
 - Tune `AGENT_WORKER_BATCH_SIZE`, `AGENT_TASK_LEASE_SECONDS` and the worker DB pool size together. Handler execution within each process remains sequential; worker replicas provide horizontal parallelism.
 - Configure `AGENT_CONTROL_PLANE_TOKEN` in the backend environment to enable the operational endpoints.
+
+## Architecture update — billion-scale and real-time accuracy contract (13 December 2026)
+
+This update reconciles the implementation plan with the HLD scale and freshness objectives. Historical snapshots and maturity tables above remain useful as dated evidence; this section is the current forward-looking contract. No objective below is evidence that the feature or operating target already exists.
+
+### A. Data truth, freshness and consistency
+
+#### A.1 Required metadata for changing facts and assets
+
+Every versioned, externally sourced or generated fact that may affect a candidate decision must retain:
+
+- stable entity ID and monotonically increasing entity version;
+- jurisdiction, authority, exam, cycle, stage, language and tenant/region scope as applicable;
+- source ID, source authority/priority, canonical source URL, immutable source snapshot reference and content hash;
+- source-published time when available, observed time, ingested time, validated time, publication time, effective-from/effective-to, and expiry/recheck time;
+- validation state (unverified, pending review, approved, rejected, superseded, retracted) and the validating policy/person/system version;
+- evidence locators, rights basis, transformation/model/version metadata, and correction/retraction lineage;
+- freshness state (current, aging, stale, unknown) derived from data-class policy, not an unreviewed model confidence score.
+
+Use UTC instants for events and explicit jurisdiction/time-zone rules for date-only legal/exam values. Preserve the original source representation and normalized interpretation. Changes create immutable versions; they do not erase the evidence that was previously published.
+
+#### A.2 Consistency classes and serving rules
+
+| Class | Authoritative write/read path | Projection and degradation rule |
+|---|---|---|
+| Candidate account, plan, study log, assessment answer/submission | Strong transaction in tenant home cell; read-your-own-write; idempotency key on retryable mutations. A successful assessment acknowledgement means the accepted attempt/version is durable. | Route immediate follow-up reads to the authoritative cell or use a consistency token. Never silently fall back to a lagging replica for a read-after-write flow. |
+| Official exam rules, eligibility, dates, notices, answer keys | Provenance-backed versioned record. Policy selects source authority; high-impact conflicts or corrections require explicit review. Publish a monotonic version only after required gates. | Show effective date, authority and last verification. Mark aging/stale/under review when freshness expires. Suppress or qualify decisions when stale data could cause harm. |
+| Current affairs and other rapidly changing public facts | Source snapshot, dedupe, evidence checks, quality gate and bounded asynchronous publication. | Show source and “as of” time. Source outage moves content to stale/unknown; it does not extend freshness invisibly. |
+| Syllabus, learning assets, PYQ mappings and generated content | Immutable source-grounded revision, rights/quality checks and publication state. | Indexes and RAG carry the published revision and a consumed-through watermark. Do not return pending, rejected or retracted revisions as current. |
+| Search, RAG, analytics, recommendations and notification fan-out | Derived views with explicit input versions and replay/rebuild. | Measure lag by cell and partition. Display freshness for decision-relevant views; the projection is never the authoritative write record. |
+
+The application must distinguish **consistency** (which committed version a read observes), **freshness** (how recently evidence was observed/validated), and **accuracy** (whether the evidence and interpretation are correct). Low latency is not proof of freshness or accuracy.
+
+#### A.3 Proposed freshness objectives
+
+These are initial product/engineering objectives to test and ratify in staging; they are not current guarantees:
+
+- Candidate transactional writes: visible on the authoritative read path immediately after successful acknowledgement.
+- High-priority official-source changes: after the source is successfully observed, publish or explicitly block with a reason within five minutes. Report upstream source availability and detection lag separately.
+- Regional search/RAG projection: converge to the latest approved revision within 60 seconds at p99 under the declared cell envelope.
+- Corrections/retractions: priority invalidation of caches, indexes, retrieval results and pending notifications; alert if any consumer has not acknowledged the revision within the projection objective.
+- For every class, measure detection, validation, publication and projection lag separately. Source outage pauses no user-facing stale label; users see an as-of value and freshness status even when the source-relative timer is paused.
+
+Product owners must set risk-specific expiry/review intervals for official dates, eligibility, current affairs and learning assets. Accuracy acceptance requires adjudicated sets and review of false publications, stale exposure, evidence completeness, citation correctness and correction time. HTTP 200, model confidence, record count and successful job completion are not accuracy evidence.
+
+#### A.4 Event, cache and correction semantics
+
+- Write the authoritative domain change and outbox record in the same database transaction.
+- Include event ID, schema version, aggregate ID/version, tenant and cell scope, event/observed/effective timestamps, source revision and idempotency key. Partition ordered events by aggregate or another documented ordering key.
+- Consumers validate scope/schema, deduplicate with an inbox, reject older aggregate versions, and record a checkpoint/watermark. Delivery is at least once; all side effects are idempotent.
+- A failed consumer is retried with bounded exponential backoff, then surfaced in a dead-letter/repair queue. Replays are observable and safe. Do not use a no-op handler as evidence that a business event was processed.
+- Cache keys include tenant/cell and entity revision where applicable. On approval/correction/retraction, invalidate by version/event. Stale-if-error may be used only for low-risk public content with a visible stale label; it is forbidden for revoked access, private candidate data and decision-critical expired official facts.
+- Notifications reference the published version and are rechecked before delivery so a retracted fact is not sent from a delayed queue.
+
+### B. Scale contracts and guardrails
+
+#### B.1 Capacity is a workload envelope
+
+Use the HLD planning scenario (1B registered accounts, 100M DAU, 10M peak concurrent sessions, 500K sustained aggregate interactive RPS and bursts toward 2M RPS) as a scenario to decompose and test, not a present capacity claim. For every benchmark, record: geography/cell placement, traffic mix, payload and query distribution, tenant skew, cache hit ratio, read/write ratio, exam-event burst shape, AI tokens/provider mix, fault reserve, p50/p95/p99, error/rejection rate, queue age, database/lock utilization, replication lag and cost.
+
+Define sustainable per-cell capacity and safe admission thresholds from measurements. Reserve capacity for identity, candidate writes and exam submission. Batch ingestion, generation, indexing and analytics use bounded independent pools, quotas and backpressure. Autoscaling does not replace database, queue, provider-quota or downstream-capacity budgets. Scale by adding cells/shards only after tenant placement and migration procedures are proven.
+
+#### B.2 Isolation and operations contracts
+
+- Derive tenant and home-cell scope from authenticated identity and the tenant directory; never trust client-supplied placement.
+- Enforce tenant scope in repository/query boundaries, cache and search keys, object-store paths, events, jobs, exports and audit logs. Cross-tenant tests cover both successful and failure/fallback paths.
+- Every request and job has bounded timeout, payload, concurrency and retry budgets. Add per-tenant fair scheduling and global/cell admission control before shared resources can be exhausted.
+- Do not put private candidate data in globally replicated events, logs, telemetry labels, caches or public indexes.
+- Treat each cell as a failure and deployment boundary. Cell drain/restore, schema rollout, queue replay and tenant relocation need runbooks and observed exercises.
+- Define RPO/RTO by data class. User-submitted assessment state cannot inherit a weaker recovery objective than the product's durable acknowledgement promise.
+- Keep global control-plane configuration signed/versioned and locally cacheable; candidate traffic must continue during a bounded control-plane outage.
+
+#### B.3 Scale qualification evidence
+
+A scale claim is accepted only with reproducible tests and retained results:
+
+1. Establish baseline and workload generator representing tenant skew, cache behavior, assessment events, data sizes and read/write/search mix.
+2. Load and soak each candidate cell to its declared sustainable envelope; record latency percentiles, errors, saturation, queue age, replication lag and cost.
+3. Test 10x burst shape, hot tenants/exams/topics, cache loss, provider throttling, database pool/lock saturation, queue retry amplification and slow consumers.
+4. Demonstrate tenant isolation, cell evacuation/rebalance, regional failure, backup restore and replay/rebuild under load.
+5. Verify the system rejects or queues excess work predictably while preserving authentication, candidate writes and assessment submission.
+6. Repeat after material schema, workload, infrastructure or provider changes; publish tested commit, configuration, dataset shape, environment and results.
+
+The HLD's 1B/100M/10M/500K/2M envelope is a programme target. It requires capacity evidence at each tier and a cost model; passing a small staging smoke test or adding replicas does not qualify the global scenario.
+
+### C. Current baseline and evidence boundary
+
+Reviewed repository baseline: main at 91fec1ca001f2e5cd80b4b449ca77f467f103c21, 13 December 2026. The repository contains a FastAPI/Next.js application, PostgreSQL 16 and Redis foundation, a PostgreSQL-backed recurring task/scheduler/worker foundation with 18 registered workflows, and a single-instance Railway staging supervisor that shares a persistent document volume. Current-main backend, frontend, PostgreSQL integration, environment-isolation and staging-image CI workflows passed in the observed snapshot; the platform-shell matrix had Android/iOS/Linux and configuration jobs passing while Windows and macOS jobs were still in progress at that check. Recheck live workflow status before a release decision.
+
+This remains code/CI evidence. The checked-in Railway guide says no staging resources have been provisioned. No live populated-data report, candidate browser acceptance, source/provider freshness run, observed staging worker cycles, cross-account browser result or restore of the actual staging database/document volume is established by those CI runs. The scheduler/worker and outbox primitives do not yet constitute a regional broker/event backbone, global workflow service, production observability system or billion-user qualification. The local filesystem document design still constrains the staging supervisor to one instance until shared object storage and migration are complete.
+
+### D. Work pending from the engineering team
+
+The following sequence is the execution plan. Each gate must leave a reviewable artifact; do not promote a capability from “planned” or “implemented foundation” to “operational” without the named evidence.
+
+| Order | Priority / milestone | Work from our side | Exit evidence |
+|---|---|---|---|
+| 0 | P0 — close Phase 1–2 and first-cell release gates | Deploy isolated staging with secrets and spend controls; run migrations and bounded non-synthetic population; run the four-exam evidence audit; fix source/data/coverage failures; run desktop/mobile candidate journey and cross-account checks; observe two scheduler ticks plus task success/retry/restart recovery; perform PostgreSQL plus document-volume restore into a separate target; complete security, HTTPS/CORS, rollback, alert and owner review. | Versioned PASS/FAIL/BLOCKED/NOT RUN release packet with links to population/audit JSON, browser results, worker logs, security review, restore verification and final CI. Public v1 remains NO-GO until all P0 gates pass. |
+| 1 | P1 — accuracy and freshness foundation | Add/verify source snapshot and revision metadata, lifecycle/freshness states, immutable publication/correction records and evidence lineage; define source authority and risk-specific freshness policy; establish adjudicated PYQ, retrieval/citation and generated-content gold sets; instrument stage-by-stage lag and stale exposure; prove correction/retraction propagation end to end. | Schema/API/event decisions; non-empty labelled evaluation sets; dashboards and alerts for source-to-publication and publication-to-projection lag; accuracy review signed by product/domain owners. |
+| 2 | P1 — single-region cell readiness | Implement shared object storage and migrate document paths before splitting the staging runtime; establish tenant/home-cell boundary in authorization, repository, cache, jobs, search, events and object access; add request IDs, idempotency, tenant quotas/fair worker scheduling, bounded retries/backpressure, tracing/metrics/logs and SLO alerts; define migration, backup, rollback and recovery procedures. | Staging can scale stateless API/worker pools independently; tenant isolation and load tests pass; restore/redeploy/replay procedures are exercised; measured one-cell envelope and spend model are reviewed. |
+| 3 | P2 — measured regional scale-out | Partition/shard ownership and connection budget; regional search/cache/object policies; meaningful outbox consumers and durable event transport; cell placement/drain/rebalance tooling; data-residency and deletion workflows; load/soak/burst and noisy-neighbour tests. | One region operates multiple cells within documented latency/error/freshness SLOs; a cell can be drained/restored without cross-cell transactions or tenant leakage; capacity and cost evidence retained. |
+| 4 | P2 — multi-region operations | Regional home-cell routing, control-plane cache/failure behavior, controlled replication, residency-aware data placement, regional incident/failover playbooks and recovery drills; validate globally distributed source freshness and content propagation. | Regional failover, data recovery, freshness and residency tests meet explicit per-data-class RPO/RTO and SLOs; on-call owner accepts operational readiness. |
+| 5 | P3 — billion-account qualification | Define registered-account lifecycle and realistic MAU/DAU/concurrency/RPS/AI scenarios; run progressive multi-cell/multi-region capacity, soak, burst, failure and rebalancing tests; model cost and operational staffing; tune partitions, indexes, queues, caching and admission based on profiles. | Signed capacity report states workload, configuration, tested ceiling, p99/error/freshness, failure headroom, cost and known limits. Never label the platform “billion-user capable” from architecture diagrams or extrapolated small tests. |
+
+**Immediate next actions:** close the live P0 staging evidence first; in parallel, decide the data-class freshness policies and capture baselines without changing release behavior. Implement the accuracy metadata and correction path before multiplying ingestion or content volume. Start scale-out only after the single-cell data and operational contracts are proven.
+
