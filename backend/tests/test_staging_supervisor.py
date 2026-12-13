@@ -56,3 +56,19 @@ def test_staging_supervisor_fails_if_api_exits_before_ready():
         assert "exited before readiness" in str(exc)
     else:
         raise AssertionError("Expected API readiness failure")
+
+
+def test_staging_supervisor_creates_volume_directories(tmp_path, monkeypatch):
+    from app.staging_supervisor import ensure_data_directories
+
+    data_root = tmp_path / "persistent-data"
+    documents = data_root / "documents"
+    monkeypatch.setenv("PREPCOMPASS_DATA_ROOT", str(data_root))
+    monkeypatch.setenv("PREPCOMPASS_DOCUMENTS_PATH", str(documents))
+
+    ensure_data_directories()
+
+    assert data_root.is_dir()
+    assert documents.is_dir()
+    assert (data_root / "backups").is_dir()
+    assert (data_root / "reports").is_dir()
