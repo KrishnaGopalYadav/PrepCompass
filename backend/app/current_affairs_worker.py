@@ -775,8 +775,8 @@ def main():
     # tables; running every schema migration/seed from both scheduler and worker
     # caused concurrent DDL and current-affairs seed writes in PostgreSQL.
     if worker_mode == "scheduler":
-        ensure_agent_control_plane_schema(DATABASE)
-        register_core_agents(DATABASE)
+        # staging_supervisor starts this process only after the API has completed
+        # all schema initialization and passed its database-backed health check.
         run_durable_scheduler()
         return
 
