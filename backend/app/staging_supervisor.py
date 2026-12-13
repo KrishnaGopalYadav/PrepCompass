@@ -11,8 +11,19 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Callable
 from urllib.request import urlopen
+
+
+def ensure_data_directories() -> None:
+    """Create writable staging paths after Railway mounts the persistent volume."""
+    data_root = Path(os.getenv("PREPCOMPASS_DATA_ROOT", "/app/data")).expanduser()
+    documents = Path(
+        os.getenv("PREPCOMPASS_DOCUMENTS_PATH", str(data_root / "documents"))
+    ).expanduser()
+    for directory in (data_root, documents, data_root / "backups", data_root / "reports"):
+        directory.mkdir(parents=True, exist_ok=True)
 
 
 def build_process_specs() -> list[tuple[str, list[str], dict[str, str]]]:
@@ -96,6 +107,7 @@ def supervise(
         signal.signal(signum, request_stop)
 
     try:
+        ensure_data_directories()
         specs = build_process_specs()
         name, command, overrides = specs[0]
         environment = os.environ.copy()
