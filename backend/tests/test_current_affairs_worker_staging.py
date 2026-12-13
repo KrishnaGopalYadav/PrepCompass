@@ -30,7 +30,7 @@ def test_scheduler_mode_does_not_run_worker_schema_initializers(monkeypatch):
 
     worker.main()
 
-    assert calls == ["control-plane", "register", "scheduler"]
+    assert calls == ["scheduler"]
 
 
 def test_feed_poll_preserves_source_error_details(monkeypatch):
