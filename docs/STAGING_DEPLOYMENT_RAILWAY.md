@@ -11,8 +11,8 @@ Use a small single-region staging deployment. Keep PostgreSQL and Redis private.
 
 | Component | Deployment | Notes |
 |---|---|---|
-| Web | Railway service built from frontend/Dockerfile | Build-time NEXT_PUBLIC_API_BASE_URL must point to the public HTTPS API domain |
-| Backend runtime | Railway service built from repository root using backend/Dockerfile | Run app.staging_supervisor; binds the API and two background processes in one container |
+| Web | Railway service with root directory `/frontend`; uses `frontend/Dockerfile` | Build-time `NEXT_PUBLIC_API_BASE_URL` must point to the public HTTPS API domain |
+| Backend runtime | Railway service with root directory `/`; uses the repository-root `Dockerfile` | Runs `app.staging_supervisor`; binds the API and two background processes in one container |
 | PostgreSQL | Railway managed PostgreSQL | Private DATABASE_URL reference only |
 | Redis | Private Redis service | Cache only; PostgreSQL remains authoritative |
 
@@ -27,19 +27,35 @@ For staging only, app.staging_supervisor runs:
 
 Attach one persistent volume at /app/data to this combined backend service. All three processes then share the same filesystem. This is a bounded staging workaround, not the production scale-out topology. Do not horizontally scale this combined service. Before separating API and workers or adding multiple backend replicas, implement and test shared object storage and migrate document storage paths.
 
-## 2. Repository build configuration
+## 2. Exact Railway service build configuration
 
-- Backend build context: repository root.
-- Backend Dockerfile: backend/Dockerfile.
-- Backend start command: python -m app.staging_supervisor.
-- Backend target port: 8000. The supervisor reads the platform PORT variable and defaults to 8000.
-- Attach persistent volume: /app/data.
-- Frontend build context: frontend.
-- Frontend Dockerfile: frontend/Dockerfile.
-- Frontend build argument: NEXT_PUBLIC_API_BASE_URL=https://<staging-api-domain>.
-- Frontend target port: 3000.
+The repository now has a dedicated root-level `Dockerfile` for Railway staging. It builds from the repository root and starts the staging supervisor. The existing `backend/Dockerfile` remains the API-only image used by local Docker Compose; do not replace it with the staging supervisor because Compose runs the API, scheduler and worker as separate services.
 
-Do not set the backend build context to ./backend: the backend Dockerfile uses repository-root-relative COPY paths.
+### Backend service (`friendly-alignment` or your chosen service name)
+
+- Source: `KrishnaGopalYadav/PrepCompass`, branch `main` (or a staging branch you intentionally choose).
+- Root Directory: `/` (not `/backend`).
+- Builder: Dockerfile.
+- Dockerfile: automatically detected at repository root as `/Dockerfile`; no `RAILWAY_DOCKERFILE_PATH` variable is required.
+- Custom Start Command: `python -m app.staging_supervisor` (matches the root Dockerfile CMD).
+- Healthcheck Path: `/api/health`.
+- Target port: `8000`; the supervisor binds to Railway's `PORT` value and defaults to 8000.
+- Attach the persistent volume to this service at `/app/data`.
+- Keep replicas at exactly `1`; do not enable multi-region deployment or horizontal scaling for this combined filesystem-based staging runtime.
+
+The root directory must remain `/`: the Dockerfile copies `backend/...` and `data/catalogs/...`. Railway's Root Directory filters the files downloaded for a deployment, so `/backend` makes those repository-root paths unavailable.
+
+### Frontend service
+
+- Source: the same repository and intended branch.
+- Root Directory: `/frontend`.
+- Builder: Dockerfile; Railway detects `/frontend/Dockerfile`.
+- Target port: `3000`.
+- Set `NEXT_PUBLIC_API_BASE_URL=https://<staging-api-domain>` as a service variable before the frontend build. The frontend Dockerfile declares this as a build argument and embeds it into the browser bundle.
+
+Generate the API and web HTTPS domains after the services are configured. Then set the backend `FRONTEND_URL`, `BACKEND_URL` and exact `ALLOWED_ORIGINS` values, and redeploy both services. Never use a Railway private DNS URL as the browser-facing API base URL.
+
+Do not set the backend build root to `/backend`: the root-level staging Dockerfile needs both `backend/` and `data/` from the repository.
 
 ## 3. Required environment variables
 
@@ -61,6 +77,9 @@ Set through the hosting provider's secret/variable interface, never commit real 
 - APP_VERSION and MINIMUM_SUPPORTED_APP_VERSION set to the release candidate version
 - RELEASE_CHANNEL=staging
 - AGENT_CONTROL_PLANE_TOKEN=<unique random secret, at least 32 bytes>
+- DB_POOL_MIN_SIZE=0
+- DB_POOL_MAX_SIZE=3 (three backend processes share the database; budget connections across all three)
+- DB_POOL_TIMEOUT=10
 
 AI inference is optional for initial boot. If enabled, configure only approved free-inference providers, for example GEMINI_API_KEY and/or GROQ_API_KEY. Do not configure paid fallbacks. Ollama is not available merely because the local development configuration references host.docker.internal.
 
@@ -68,7 +87,7 @@ Keep SMTP, SMS and WhatsApp disabled until dedicated staging sender/provider cre
 
 ### Frontend build
 
-Set NEXT_PUBLIC_API_BASE_URL at build time, not only as a runtime variable. It is embedded in the browser bundle.
+Set `NEXT_PUBLIC_API_BASE_URL=https://<staging-api-domain>` as a Railway frontend service variable before building. The frontend Dockerfile declares a matching `ARG` and embeds it in the browser bundle; setting it only at runtime is too late. Use the public HTTPS API domain in the browser, not the private `*.railway.internal` hostname.
 
 ## 4. Database initialization and population
 
