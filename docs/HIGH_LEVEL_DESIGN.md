@@ -1,9 +1,9 @@
 # PrepCompass — Global High-Level Design (HLD)
 
 **Document authority:** Sole canonical high-level architecture  
-**Version:** 2.0  
-**Architecture date:** 10 December 2026  
-**Repository baseline reviewed:** `main` at `41a45c2b2e7014b9907d23d8012e26fe7fbee563` (10 December 2026)  
+**Version:** 2.1  
+**Architecture date:** 13 December 2026  
+**Repository baseline reviewed:** `main` at `91fec1ca001f2e5cd80b4b449ca77f467f103c21` (13 December 2026)  
 **Target:** A globally distributed, multi-tenant, agentic examination and learning platform designed to evolve toward billions of registered users and thousands of examinations.
 
 > **Important distinction:** This is a target architecture and engineering plan, not a claim that the current repository or deployment can serve billions of users today. Capacity is achieved only after staged implementation, benchmark evidence, operational controls and production certification.
@@ -424,7 +424,7 @@ A production scale claim requires:
 
 ## 15. Current implementation boundary
 
-The repository baseline is a single application repository with FastAPI, Next.js, PostgreSQL 16 and Redis 7 in Docker Compose; a single recurring current-affairs worker; AI provider adapters; exam, syllabus, source, PYQ, current-affairs, materials, RAG, assessment, learning and notification modules; and web/mobile/desktop shells.
+The repository baseline at the reviewed commit is a modular FastAPI and Next.js application with PostgreSQL 16, Redis 7, a persistent agent task ledger and recurring scheduler/worker modes, AI provider adapters, academic source/PYQ/current-affairs/material/RAG workflows, assessment and learning modules, and web/mobile/desktop shells. A Railway staging supervisor is implemented as a single backend instance sharing a persistent document volume. These are foundations; see the dated implementation update in the LLD for current evidence and limits.
 
 These are foundations. The repository does **not** yet prove:
 - global edge routing, regional data planes or independent cells;
@@ -439,3 +439,53 @@ The LLD contains the implementation contracts and a repository-evidence gap asse
 ## 16. Architecture governance
 
 This HLD and the companion LLD are the only canonical architecture documents in `docs/`. The HLD governs product boundaries, global topology, scale objectives, technology choices and architecture principles. The LLD governs module contracts, schema, queue semantics, security, APIs, test strategy and the evidence-based gap assessment. Changes require a version/date update and reconciliation between both documents.
+
+## 17. Billion-user and real-time accuracy qualification contract — 13 December 2026
+
+This section sharpens the target architecture and supersedes earlier wording wherever scale objectives, freshness, or consistency are ambiguous.
+
+### 17.1 Scale means measured workload, not account count
+
+The billion-account ambition is a long-term design constraint, not a claim about current capacity or a single release gate. The planning envelope in section 3 remains a scenario input: 1B registered accounts, 100M DAU, 10M peak concurrent sessions, and 500K sustained aggregate interactive RPS with bursts toward 2M. These values must be decomposed into read/write/search/assessment/event/AI workloads and revalidated against product telemetry before capacity decisions.
+
+Every launch and scale claim must name its workload envelope: regional and cell distribution; active and concurrent users; endpoint mix; payload sizes; cache hit rate; read/write ratio; exam-event burst shape; database and queue demand; AI tokens and provider quotas; and failure reserve. Capacity is expressed as measured sustainable throughput and latency at a stated error rate and cost, not as registrations or autoscaling configuration.
+
+The design path is additive: make one cell correct and observable, prove a single-region cell under representative load, add isolated cells and shard groups, then add regions and global control-plane functions. A cell must be independently deployable, throttled, drained, restored, and moved without requiring cross-cell transactions for ordinary candidate operations. No region-wide or global dependency may sit synchronously on the ordinary candidate request path.
+
+### 17.2 Accuracy and freshness are explicit product contracts
+
+“Real time” does not mean that every upstream authority publishes immediately or that every projection is globally synchronous. The system must distinguish source availability, detection delay, validation delay, publication delay, and replication/indexing lag. A source outage must produce a visible stale/unknown state, never a fabricated current value.
+
+Every published fact or asset that can change has a source authority and immutable source snapshot, content hash, source revision where available, jurisdiction/exam/cycle scope, effective interval, observed/published/ingested/validated/published timestamps, validation state, and correction/retraction lineage. Candidate-facing views expose the applicable version and an “as of” timestamp. Conflicting or high-impact official facts are held for policy-based review; last-write-wins is not a conflict policy.
+
+Use these consistency classes:
+
+| Data class | Required behavior | Candidate-facing freshness behavior |
+|---|---|---|
+| Candidate identity, plans, study logs, answers and assessment submissions | Authoritative home-cell transaction; read-your-own-write; idempotent mutation; durable acknowledgement | Acknowledged writes are immediately visible from the authoritative path. Do not serve a stale replica for a read-after-write flow. |
+| Official exam dates, eligibility, rules, notices and answer keys | Provenance-backed, versioned publication; higher-risk changes require review; monotonic corrections/retractions | Show authority, effective date and last verification. Mark stale or under review when validation/freshness policy is exceeded. |
+| Current affairs and rapidly changing public facts | Source monitoring, deduplication, independent evidence checks and bounded publication lag | Show source and as-of time; stale content is labelled or suppressed according to product risk policy. |
+| Syllabus, study material, PYQ mappings and generated assets | Immutable versions, evidence and rights checks, quality state, approval gates | Search/RAG results carry version and indexing watermark; do not expose an unpublished or retracted version. |
+| Search, analytics, recommendations and other derived views | Eventual consistency with measured lag and replay/rebuild path | Expose freshness where it affects decisions; never present a projection as the authoritative write record. |
+
+Initial engineering objectives to validate during staging and load qualification: candidate transactional writes are visible on the authoritative path immediately after acknowledgement; validated high-priority source changes are published or explicitly blocked with a reason within five minutes after successful source observation; regional search/index projections converge within 60 seconds at p99 under the declared cell envelope. These are proposed service objectives, not current guarantees. Upstream source outages pause the source-relative clock and must be reported separately. Tighten or relax targets only with measured source behavior, risk review and product approval.
+
+### 17.3 Accuracy is measured end to end
+
+For each data class, define quality and freshness SLOs separately: source availability, detection lag, validation lag, publication lag, projection lag, stale-exposure rate, correction time, false-publication rate and evidence completeness. Track these by source, country, exam, cycle and content class. Use independently adjudicated gold sets to measure classification, retrieval, citation and generated-content quality. Volume, model confidence, successful HTTP responses and an empty error list do not prove accuracy.
+
+Corrections and retractions are high-priority events. They must invalidate or supersede cache, search, RAG and notification projections; consumers process revisions monotonically and idempotently; dashboards expose unacknowledged projection lag. Preserve the prior version and audit trail for investigation. Never silently rewrite the evidence behind a published decision.
+
+### 17.4 Scale and release gates
+
+The scale programme must qualify, in sequence:
+
+1. **Correctness baseline:** tenant-scoped ownership; authoritative versus derived stores; versioned source evidence; idempotent writes; migration and event compatibility; candidate read-after-write behavior.
+2. **First hosted cell:** staging deployment, populated-data evidence audit, browser and cross-account acceptance, scheduler/worker observation, restore drill, dashboards and alerts.
+3. **Single-region scale:** representative load, soak, burst, database saturation, queue lag, cache loss, object-store/index rebuild and cost tests; isolate noisy tenants and preserve assessment/authentication capacity.
+4. **Multi-cell operation:** tenant placement, shard ownership, cell evacuation/rebalance, independent rollout/rollback, failover, replay and tenant-isolation tests.
+5. **Multi-region service:** residency-aware placement, regional failure behavior, recovery objectives by data class, controlled replication and tested failover.
+6. **Billion-account qualification:** explicitly declared account lifecycle, MAU/DAU/concurrency and traffic scenarios; capacity and cost evidence for normal and failure modes; operational ownership and recurring exercises.
+
+A billion registered accounts does not imply 10M concurrent users are supported. The stated scenario numbers become accepted capacity only when benchmark and operational evidence demonstrates them.
+
