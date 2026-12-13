@@ -1,6 +1,6 @@
 # PrepCompass staging deployment runbook — Railway
 
-**Date:** 10 December 2026  
+**Date:** 13 December 2026  
 **Target:** isolated staging only  
 **Recommended first region:** Singapore, subject to actual account availability and latency checks  
 **Status:** deployment plan prepared; no Railway resources have been provisioned.
