@@ -116,7 +116,8 @@ def run_feed_poll(database_path: str = DATABASE) -> dict:
             discovered += int(result.get("discovered", 0))
             new_items += int(result.get("new_items", 0))
             if result.get("status") != "completed":
-                errors.append(source["source_key"] + ": feed failed")
+                detail = str(result.get("error") or "feed failed")[:300]
+                errors.append(source["source_key"] + ": " + detail)
         except Exception as exc:
             errors.append(source["source_key"] + ": " + type(exc).__name__)
     status = "failed" if errors and discovered == 0 else "completed_with_warnings" if errors else "completed"
@@ -125,7 +126,7 @@ def run_feed_poll(database_path: str = DATABASE) -> dict:
         datetime.now(timezone.utc).isoformat(), discovered, new_items, "; ".join(errors)
     )
     result = {"status": status, "discovered": discovered, "new_items": new_items, "errors": errors}
-    print(f"Current affairs feed poll {status}: {discovered} entries, {new_items} new", flush=True)
+    print(f"Current affairs feed poll {status}: {discovered} entries, {new_items} new; errors={errors}", flush=True)
     return result
 
 
@@ -765,6 +766,20 @@ def main():
     global DATABASE
     if not DATABASE.startswith(("postgres://", "postgresql://")):
         Path(DATABASE).parent.mkdir(parents=True, exist_ok=True)
+    worker_mode = os.getenv("AGENT_WORKER_MODE", "legacy").strip().lower()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    # The API is started and health-checked before either agent process by the
+    # staging supervisor. The scheduler only needs the durable control-plane
+    # tables; running every schema migration/seed from both scheduler and worker
+    # caused concurrent DDL and current-affairs seed writes in PostgreSQL.
+    if worker_mode == "scheduler":
+        # staging_supervisor starts this process only after the API has completed
+        # all schema initialization and passed its database-backed health check.
+        run_durable_scheduler()
+        return
+
     ensure_agent_control_plane_schema(DATABASE)
     register_core_agents(DATABASE)
     ensure_current_affairs_schema(DATABASE)
@@ -779,13 +794,7 @@ def main():
     ensure_knowledge_schema(DATABASE)
     ensure_topic_material_schema(DATABASE)
     ensure_practice_material_schema(DATABASE)
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
 
-    worker_mode = os.getenv("AGENT_WORKER_MODE", "legacy").strip().lower()
-    if worker_mode == "scheduler":
-        run_durable_scheduler()
-        return
     if worker_mode == "worker":
         run_durable_worker()
         return

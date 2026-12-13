@@ -378,7 +378,27 @@ def get_exam_reference_catalog(start_year: Optional[int] = None, end_year: Optio
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "PrepCompass", "version": "0.2.0", "cache": cache_status(), "database_pool": sqlite3.pool_status()}
+    # Keep this endpoint unauthenticated for the platform health probe, but
+    # verify a real database round-trip rather than reporting API liveness only.
+    try:
+        with db_connection() as connection:
+            connection.execute("SELECT 1").fetchone()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+    database_backend = (
+        "postgres"
+        if DATABASE_PATH.startswith(("postgres://", "postgresql://"))
+        else "sqlite"
+    )
+    return {
+        "status": "ok",
+        "app": "PrepCompass",
+        "version": os.getenv("APP_VERSION", "0.3.0"),
+        "database": {"status": "ok", "backend": database_backend},
+        "cache": cache_status(),
+        "database_pool": sqlite3.pool_status(),
+    }
 
 
 @app.post("/api/auth/register", status_code=201)
