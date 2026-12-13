@@ -456,7 +456,7 @@ The design path is additive: make one cell correct and observable, prove a singl
 
 “Real time” does not mean that every upstream authority publishes immediately or that every projection is globally synchronous. The system must distinguish source availability, detection delay, validation delay, publication delay, and replication/indexing lag. A source outage must produce a visible stale/unknown state, never a fabricated current value.
 
-Every published fact or asset that can change has a source authority and immutable source snapshot, content hash, source revision where available, jurisdiction/exam/cycle scope, effective interval, observed/published/ingested/validated/published timestamps, validation state, and correction/retraction lineage. Candidate-facing views expose the applicable version and an “as of” timestamp. Conflicting or high-impact official facts are held for policy-based review; last-write-wins is not a conflict policy.
+Every published fact or asset that can change has a source authority and immutable source snapshot, content hash, source revision where available, jurisdiction/exam/cycle scope, effective interval, source-published/observed/ingested/validated/publication timestamps, validation state, and correction/retraction lineage. Candidate-facing views expose the applicable version and an “as of” timestamp. Conflicting or high-impact official facts are held for policy-based review; last-write-wins is not a conflict policy.
 
 Use these consistency classes:
 
