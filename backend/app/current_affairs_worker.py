@@ -116,7 +116,8 @@ def run_feed_poll(database_path: str = DATABASE) -> dict:
             discovered += int(result.get("discovered", 0))
             new_items += int(result.get("new_items", 0))
             if result.get("status") != "completed":
-                errors.append(source["source_key"] + ": feed failed")
+                detail = str(result.get("error") or "feed failed")[:300]
+                errors.append(source["source_key"] + ": " + detail)
         except Exception as exc:
             errors.append(source["source_key"] + ": " + type(exc).__name__)
     status = "failed" if errors and discovered == 0 else "completed_with_warnings" if errors else "completed"
