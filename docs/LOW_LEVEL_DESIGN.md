@@ -2,8 +2,8 @@
 
 **Document authority:** Sole canonical low-level architecture and implementation gap record  
 **Version:** 2.2  
-**Architecture date:** 13 December 2026  
-**Repository baseline audited:** `main` at `91fec1ca001f2e5cd80b4b449ca77f467f103c21` (13 December 2026)  
+**Architecture date:** 14 December 2026  
+**Repository baseline audited:** `main` at `753b5ab53f7e7af1992562699354ba4d7f466157` (14 December 2026)  
 **Companion:** [Global High-Level Design](HIGH_LEVEL_DESIGN.md)
 
 > **Status semantics:** Target contracts below are not a claim that the corresponding implementation exists. The current-state audit in Section 18 distinguishes repository evidence from runtime, operational and production evidence.
@@ -865,3 +865,90 @@ The following sequence is the execution plan. Each gate must leave a reviewable 
 
 **Immediate next actions:** close the live P0 staging evidence first; in parallel, decide the data-class freshness policies and capture baselines without changing release behavior. Implement the accuracy metadata and correction path before multiplying ingestion or content volume. Start scale-out only after the single-cell data and operational contracts are proven.
 
+
+
+## 19. Live staging evidence addendum — 14 December 2026
+
+This addendum supersedes earlier statements in Section 18 and in the Phase 1–2 release audit that no Railway staging environment was provisioned. It records a read-only operational snapshot; it does not certify public-v1 readiness.
+
+### 19.1 Deployment and topology
+
+- Railway project: `PrepCompass-Staging`; environment: `staging`.
+- Backend service: `friendly-alignment`; latest confirmed successful deployment at the time of inspection: `d34e8cfd-b0cc-4f60-8927-db7ea74e6649`, running main commit `7c123b3c991d14bc7eb8eb89e1ee4d295b37af91`.
+- Frontend service: `prepcompass-web-staging`; one replica online.
+- Backend: one replica online, root Dockerfile, `python -m app.staging_supervisor`, healthcheck `/api/health`, persistent `/app/data` volume.
+- PostgreSQL: Railway-managed PostgreSQL 18.0.7, standalone, private service, one volume.
+- Redis: Railway-managed Redis 8.2.13, standalone, private service, one volume.
+- The combined backend remains single-replica because the document/PDF paths use the persistent local volume. Do not scale or split API/scheduler/worker until shared object storage and document migration are implemented and verified.
+- Public Railway service domains already exist for the frontend and backend. The database and Redis are not configured as public web services.
+
+### 19.2 Runtime and API evidence
+
+Railway environment status showed the backend, frontend, PostgreSQL and Redis online with one running replica each at the snapshot. Backend logs recorded successful API startup and HTTP 200 responses for health, authenticated session and dashboard reads. A diagnostics write returned HTTP 201 and a subsequent diagnostics read returned HTTP 200 after PR #106.
+
+This is operational smoke evidence, not a complete candidate acceptance journey on the live staging environment. Two-account isolation, all-route browser acceptance against populated Railway data, native-client authentication and production SLOs remain unverified.
+
+### 19.3 Live database and cache observations
+
+The PostgreSQL inspection showed a live database connection, 4 current connections out of 100, no blocked queries and no tables currently requiring vacuum. Observed application table counts included:
+
+| Table | Rows |
+|---|---:|
+| `agent_registry` | 9 |
+| `agent_schedules` | 18 |
+| `agent_tasks` | 2,447 |
+| `agent_task_attempts` | 2,447 |
+| `agent_outbox_events` | 4,894 |
+| `discovered_pdf_links` | 2,165 |
+| `syllabus_nodes` | 269 |
+| `exam_topic_mappings` | 269 |
+| `optional_subject_catalog` | 78 |
+| `syllabus_node_resource_links` | 138 |
+| `resource_sources` | 70 |
+| `exam_paper_references` | 24 |
+| `source_ingestion_documents` | 3 |
+| `current_affairs_jobs` | 49 |
+| `exam_intelligence_snapshots` | 0 |
+| `knowledge_chunks` | 0 |
+
+These counts are a snapshot, not proof of correctness, completeness or successful processing. In particular, discovered PDF links are not extracted PYQs, and an empty knowledge-chunk table means this inspection found no indexed chunks in that table.
+
+PostgreSQL health findings:
+- 2 deadlocks since the database statistics reset; no currently blocked queries.
+- `pg_stat_statements` is not installed, limiting per-statement performance diagnosis.
+- Duplicate non-unique indexes were detected alongside equivalent unique/constraint indexes on several tables.
+- No invalid indexes were reported.
+- No scheduled PostgreSQL volume backups or existing backups were present at inspection.
+
+Redis health findings:
+- Redis was reachable and application commands included `GET` and `SETEX`.
+- The observed sample had 3 hits, 6 misses, 6 expired keys and a 33.33% hit rate; there were zero keys at inspection.
+- This small sample does not establish cache effectiveness or complete TTL/invalidation behaviour.
+- No scheduled Redis volume backups or existing backups were present at inspection.
+
+No backup or restore operation was performed against live staging. The PostgreSQL CI fixture's backup/restore test is not a substitute for a restore of the actual staging database and document volume.
+
+### 19.4 Academic data and agent execution findings
+
+The scheduler registered 18 recurring workflows and PostgreSQL contains 18 schedule records. The worker has claimed and attempted tasks, but task counts alone do not establish meaningful success for each workflow.
+
+The worker currently passes empty callbacks for `agent.task.enqueued` and `agent.task.succeeded` to the outbox dispatcher. Those events are acknowledged without a downstream business action. Outbox delivery counts must therefore not be described as evidence of event-driven orchestration or autonomous downstream processing.
+
+The current-affairs feed poll logs showed zero discovered entries and zero new items. Both enabled PIB feeds repeatedly reported `ValueError`; relevance refresh processed zero items and scheduled editions generated zero editions in the observed cycles. PR #107 was merged to preserve the underlying exception detail in future feed-poll logs; the fix still requires deployment and a subsequent poll before the source failure can be diagnosed.
+
+The empty `knowledge_chunks` and `exam_intelligence_snapshots` tables, the small source-ingestion document count and the feed-poll failures mean the academic knowledge base is not release-ready. Do not claim a complete 365-day current-affairs archive, comprehensive four-exam syllabus coverage, complete PYQ extraction, verified answer-key coverage or a populated RAG corpus from catalogue presence alone.
+
+### 19.5 Current release decision
+
+**Public v1 remains NO-GO.** Controlled staging is operational and can be used for bounded verification, but the following gates remain open:
+
+1. Deploy and verify main commit `753b5ab53f7e7af1992562699354ba4d7f466157`; at the time of this snapshot its backend deployment was waiting for Railway CI, while the prior backend deployment remained live.
+2. Diagnose and repair the PIB feed failure without weakening TLS or host allowlists; prove non-zero, deduplicated source acquisition.
+3. Run the live `phase12_evidence_audit.py` against the staging database and retain its full JSON report.
+4. Populate and validate canonical syllabus-topic coverage, extracted PYQs, answer-key provenance, original material coverage and RAG knowledge chunks for all four target examinations.
+5. Establish non-empty, independently adjudicated PYQ and retrieval/citation evaluation sets. An empty gold set cannot support an accuracy claim.
+6. Replace no-op outbox callbacks with meaningful, idempotent consumers or stop reporting those acknowledgements as downstream delivery.
+7. Investigate the two PostgreSQL deadlocks and review duplicate indexes with query-level evidence.
+8. Configure an approved backup policy and execute a database plus document-volume restore into a separate recovery target. No live backups were present at the snapshot.
+9. Complete the live staging candidate journey, two-account isolation, mobile/desktop route acceptance and notification checks.
+10. Publish a versioned PASS/FAIL/BLOCKED/NOT RUN evidence packet. Do not mark Phase 1 or Phase 2 complete before these gates are satisfied.
