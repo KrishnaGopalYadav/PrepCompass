@@ -273,7 +273,6 @@ def test_diagnostic_persistence_serializes_postgres_decimal_metrics(tmp_path, mo
         "display_name": "Decimal Tester",
         "password": "secure-password-123",
     }).json()
-    main.ensure_diagnostics_schema(main.DATABASE_PATH)
     metrics = {
         "period": {"start_date": "2026-11-01", "end_date": "2026-11-07"},
         "study_activity": {"average_session_minutes": Decimal("22.5")},
