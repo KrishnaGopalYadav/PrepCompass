@@ -1,12 +1,15 @@
 # PrepCompass Phase 1–2 Release Audit
 
-**Audit date:** 10 December 2026  
+**Audit date:** 14 December 2026 (live staging addendum)  
 **Audited branch:** `main`  
-**Audited commit:** `41a45c2b2e7014b9907d23d8012e26fe7fbee563`  
+**Current main commit:** `753b5ab53f7e7af1992562699354ba4d7f466157`  
+**Historical repository/CI baseline in Sections 2–6:** `41a45c2b2e7014b9907d23d8012e26fe7fbee563` (10 December 2026)  
 **Purpose:** Establish the evidence-backed release baseline for the first India-focused version.  
 **Status:** Engineering baseline refreshed; release remains **NOT CERTIFIED**.
 
 ## 1. Executive result
+
+**Update:** The historical audit below has been supplemented with a live Railway and PostgreSQL snapshot in Section 7. Earlier statements that no staging environment existed describe the 10 December baseline and are superseded by that addendum. The latest main commit is newer than the backend deployment observed during the snapshot.
 
 The repository now contains the candidate application foundation, four-exam preparation workflows, academic acquisition/classification modules, original study-material library, RAG and practice generation, PostgreSQL/Redis foundations, and a durable recurring agent scheduler/worker implementation.
 
@@ -212,3 +215,36 @@ The repository can be improved and GitHub CI can be monitored without staging cr
 ### CI retry update — 10 December 2026
 
 The previously queued iOS job was retried successfully at the GitHub Actions API level. The replacement iOS native job is `149370766137` and remains `queued` at the latest check; no conclusion is available yet. All other platform jobs in run `48606550853` completed successfully, including Windows/macOS/Linux desktop, Android native and mobile configuration. The platform matrix therefore remains pending, not passed. Continue to treat the iOS result as an open CI gate until GitHub reports a completed successful job.
+
+
+## 7. Live Railway staging update — 14 December 2026
+
+The live staging snapshot, database observations, cache findings, current-affairs acquisition failures, backup gaps and remaining release gates are recorded in [Section 19 of the canonical LLD](LOW_LEVEL_DESIGN.md#19-live-staging-evidence-addendum--14-december-2026).
+
+### 7.1 Latest main and deployment reconciliation
+
+- PR #107 (current-affairs feed error diagnostics) was merged as `753b5ab53f7e7af1992562699354ba4d7f466157`.
+- The following PR checks passed: backend tests, frontend build, PostgreSQL integration, Railway staging image build, environment isolation and browser acceptance.
+- PostgreSQL integration CI includes a PostgreSQL/document-store fixture backup/restore exercise; it is not a live staging restore.
+- The backend deployment for `753b5ab` was created in Railway but was still `WAITING` for CI at the time of inspection. The previously successful backend deployment at `7c123b3` remained the live backend.
+- The frontend service, PostgreSQL and Redis were online.
+
+### 7.2 Release gate status
+
+| Gate | Status | Evidence / remaining work |
+|---|---|---|
+| Mainline CI for PR #107 | DONE | All six listed checks passed. |
+| Railway backend on latest main | BLOCKED | Deployment `25ae5247` was waiting for CI; verify final deployment and health before treating PR #107 as live. |
+| PostgreSQL connectivity | DONE | Live database inspection succeeded; no blocked queries at snapshot. |
+| PostgreSQL concurrency health | PARTIAL | Two deadlocks and duplicate indexes require investigation. |
+| Redis connectivity and commands | PARTIAL | Application cache commands observed; TTL/invalidation and hit-rate effectiveness remain unproven. |
+| Scheduler registration | DONE | 18 persisted schedules observed. |
+| Meaningful agent event consumption | FAILED | Enqueued/succeeded outbox events use no-op callbacks. |
+| Current-affairs acquisition | FAILED | PIB feed poll returned zero entries and zero new items with repeated `ValueError`. |
+| RAG data population | FAILED | `knowledge_chunks` had zero rows at snapshot. |
+| PYQ and syllabus completeness | PARTIAL | Discovery and syllabus records exist; extraction, mapping and coverage acceptance remain unproven. |
+| Live staging backup/restore | BLOCKED | No volume backups or schedules were present. |
+| Live candidate journey and two-account isolation | NOT RUN | CI browser acceptance passed on an isolated stack; staging browser acceptance remains outstanding. |
+| Public v1 | NO-GO | Multiple P0 data, quality, security and recovery gates remain open. |
+
+The project remains suitable for controlled staging work, not public release certification.
