@@ -740,6 +740,33 @@ def run_durable_scheduler() -> None:
         time.sleep(5)
 
 
+def consume_agent_outbox_event(event: dict, database_path: str | None = None) -> dict:
+    """Persist an idempotent inbox receipt for an agent lifecycle event.
+
+    This is an audit/receipt consumer, not a claim that downstream business
+    fan-out or cross-service event orchestration is implemented.
+    """
+    event_id = str(event.get("event_id") or "").strip()
+    event_type = str(event.get("event_type") or "").strip()
+    if not event_id or event_type not in {"agent.task.enqueued", "agent.task.succeeded"}:
+        raise ValueError("Unsupported or incomplete agent outbox event")
+
+    with sqlite3.connect(database_path or DATABASE) as connection:
+        cursor = connection.execute(
+            """INSERT INTO agent_inbox_events(consumer_name,event_id,received_at)
+               VALUES(?,?,?) ON CONFLICT(consumer_name,event_id) DO NOTHING""",
+            (
+                "agent-worker-inbox-receipts-v1",
+                event_id,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+    return {
+        "status": "recorded" if cursor.rowcount else "duplicate",
+        "event_type": event_type,
+    }
+
+
 def run_durable_worker() -> None:
     """Horizontal worker process; multiple replicas safely claim distinct PostgreSQL tasks."""
     worker_id = os.getenv("AGENT_WORKER_ID") or f"agent-worker-{os.getpid()}"
@@ -754,8 +781,8 @@ def run_durable_worker() -> None:
             limit=batch_size, lease_seconds=lease_seconds,
         )
         events = dispatch_outbox_events(DATABASE, {
-            "agent.task.enqueued": lambda event: None,
-            "agent.task.succeeded": lambda event: None,
+            "agent.task.enqueued": consume_agent_outbox_event,
+            "agent.task.succeeded": consume_agent_outbox_event,
         })
         if result["claimed"] or events["delivered"] or result["recovery"]["recovered"] or result["recovery"]["dead_lettered"]:
             print(f"Durable agent worker cycle: {result}; outbox={events}", flush=True)

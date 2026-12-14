@@ -6,7 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.current_affairs_worker import (archive_window, run_archive_poll, run_relevance_refresh,
                                         run_pending_pyq_classification, run_auto_map_pyq_candidates,
-                                        run_pyq_classification_cycle, run_feed_poll)
+                                        run_pyq_classification_cycle, run_feed_poll,
+                                        consume_agent_outbox_event)
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -388,3 +389,30 @@ def test_feed_poll_preserves_source_error_details(monkeypatch):
     ]
     assert jobs[0][2] == "failed"
     assert "Feed redirects are not followed" in jobs[0][7]
+
+
+def test_agent_outbox_consumer_records_idempotent_inbox_receipts(tmp_path):
+    from app.agent_control_plane import ensure_agent_control_plane_schema
+    from app import db
+
+    path = str(tmp_path / "agent-outbox-receipts.db")
+    ensure_agent_control_plane_schema(path)
+    event = {
+        "event_id": "event-123",
+        "event_type": "agent.task.succeeded",
+        "aggregate_id": "task-123",
+        "payload": {"task_id": "task-123", "result": {"items": 3}},
+    }
+
+    first = consume_agent_outbox_event(event, path)
+    second = consume_agent_outbox_event(event, path)
+
+    assert first == {"status": "recorded", "event_type": "agent.task.succeeded"}
+    assert second == {"status": "duplicate", "event_type": "agent.task.succeeded"}
+    with db.connect(path) as connection:
+        rows = connection.execute(
+            "SELECT consumer_name,event_id FROM agent_inbox_events"
+        ).fetchall()
+    assert len(rows) == 1
+    assert rows[0]["consumer_name"] == "agent-worker-inbox-receipts-v1"
+    assert rows[0]["event_id"] == "event-123"
