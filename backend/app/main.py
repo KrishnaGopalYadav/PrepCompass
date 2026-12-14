@@ -73,6 +73,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8011").rstrip("/")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+SESSION_COOKIE_SAMESITE = "none" if COOKIE_SECURE else "lax"
 COOKIE_NAME = "prepcompass_session"
 SESSION_DAYS = 30
 Path(DATABASE_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -278,12 +279,12 @@ def issue_session(response: Response, user_id: int):
         )
     response.set_cookie(
         COOKIE_NAME, token, httponly=True, secure=COOKIE_SECURE,
-        samesite="lax", max_age=SESSION_DAYS * 24 * 60 * 60, path="/",
+        samesite=SESSION_COOKIE_SAMESITE, max_age=SESSION_DAYS * 24 * 60 * 60, path="/",
     )
 
 
 def clear_session(response: Response):
-    response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=COOKIE_SECURE, samesite="lax")
+    response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=COOKIE_SECURE, samesite=SESSION_COOKIE_SAMESITE)
 
 
 def current_user(request: Request):
