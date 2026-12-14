@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.current_affairs_worker import (archive_window, run_archive_poll, run_relevance_refresh,
                                         run_pending_pyq_classification, run_auto_map_pyq_candidates,
-                                        run_pyq_classification_cycle)
+                                        run_pyq_classification_cycle, run_feed_poll)
 
 
 def test_archive_window_clamps_month_end_and_preserves_rolling_range():
@@ -355,3 +355,36 @@ def test_pyq_discovery_uses_validated_free_ai_for_ambiguous_official_labels(tmp_
     assert row[0] == "suggested"
     assert row[1] == '["upsc_cse"]'
     assert row[2] == 0.91
+
+
+def test_feed_poll_preserves_source_error_details(monkeypatch):
+    jobs = []
+    sources = [{
+        "enabled": True,
+        "has_feed": True,
+        "id": 7,
+        "source_key": "pib_features",
+    }]
+
+    monkeypatch.setattr("app.current_affairs_worker.list_sources", lambda _path: sources)
+    monkeypatch.setattr(
+        "app.current_affairs_worker.ingest_source",
+        lambda *_args: (_ for _ in ()).throw(
+            ValueError("Feed redirects are not followed; verify and update the curated URL.")
+        ),
+    )
+    monkeypatch.setattr(
+        "app.current_affairs_worker.record_job",
+        lambda *args: jobs.append(args),
+    )
+
+    result = run_feed_poll("db.sqlite")
+
+    assert result["status"] == "failed"
+    assert result["discovered"] == 0
+    assert result["new_items"] == 0
+    assert result["errors"] == [
+        "pib_features: ValueError: Feed redirects are not followed; verify and update the curated URL."
+    ]
+    assert jobs[0][2] == "failed"
+    assert "Feed redirects are not followed" in jobs[0][7]

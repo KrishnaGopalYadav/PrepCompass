@@ -119,7 +119,8 @@ def run_feed_poll(database_path: str = DATABASE) -> dict:
                 detail = str(result.get("error") or "feed failed")[:300]
                 errors.append(source["source_key"] + ": " + detail)
         except Exception as exc:
-            errors.append(source["source_key"] + ": " + type(exc).__name__)
+            detail = f"{type(exc).__name__}: {str(exc)[:300]}"
+            errors.append(source["source_key"] + ": " + detail)
     status = "failed" if errors and discovered == 0 else "completed_with_warnings" if errors else "completed"
     record_job(
         database_path, "feed_poll", status, started,
