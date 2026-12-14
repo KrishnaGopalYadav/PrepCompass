@@ -2,8 +2,8 @@
 
 **Document authority:** Sole canonical high-level architecture  
 **Version:** 2.1  
-**Architecture date:** 13 December 2026  
-**Repository baseline reviewed:** `main` at `91fec1ca001f2e5cd80b4b449ca77f467f103c21` (13 December 2026)  
+**Architecture date:** 14 December 2026  
+**Repository baseline reviewed:** `main` at `753b5ab53f7e7af1992562699354ba4d7f466157` (14 December 2026)  
 **Target:** A globally distributed, multi-tenant, agentic examination and learning platform designed to evolve toward billions of registered users and thousands of examinations.
 
 > **Important distinction:** This is a target architecture and engineering plan, not a claim that the current repository or deployment can serve billions of users today. Capacity is achieved only after staged implementation, benchmark evidence, operational controls and production certification.
