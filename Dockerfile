@@ -14,6 +14,7 @@ COPY backend/app ./app
 COPY backend/tests ./tests
 COPY backend/scripts ./scripts
 COPY data/catalogs /data/catalogs
+COPY data/study_materials /data/study_materials
 
 EXPOSE 8000
 
