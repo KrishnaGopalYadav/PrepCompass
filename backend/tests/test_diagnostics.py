@@ -1,13 +1,14 @@
 import sys
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import main
-from app.diagnostics_engine import calculate_study_metrics
+from app.diagnostics_engine import calculate_study_metrics, get_diagnostic, save_diagnostic
 
 
 def client_for(tmp_path, monkeypatch):
@@ -263,3 +264,29 @@ def test_diagnostic_metrics_cap_consistency_and_report_task_statuses(
     assert progress["completion_percent"] == 25.0
     assert progress["planned_minutes"] == 240
     assert progress["actual_minutes"] == 100
+
+
+def test_diagnostic_persistence_serializes_postgres_decimal_metrics(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    user = client.post("/api/auth/register", json={
+        "email": "decimal@example.com",
+        "display_name": "Decimal Tester",
+        "password": "secure-password-123",
+    }).json()
+    main.ensure_diagnostics_schema(main.DATABASE_PATH)
+    metrics = {
+        "period": {"start_date": "2026-11-01", "end_date": "2026-11-07"},
+        "study_activity": {"average_session_minutes": Decimal("22.5")},
+    }
+
+    diagnostic_id = save_diagnostic(
+        main.DATABASE_PATH,
+        user_id=user["id"],
+        period_days=7,
+        metrics=metrics,
+        ai_status="unavailable",
+        created_at="2026-11-07T00:00:00+00:00",
+    )
+
+    stored = get_diagnostic(main.DATABASE_PATH, user["id"], diagnostic_id)
+    assert stored["metrics"]["study_activity"]["average_session_minutes"] == 22.5
