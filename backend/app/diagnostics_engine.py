@@ -1,8 +1,15 @@
 """Objective study analytics and diagnostic-history persistence."""
 
 import json
+from decimal import Decimal
 from app import db as sqlite3
 from datetime import date, timedelta
+
+
+def _json_default(value):
+    if isinstance(value, Decimal):
+        return float(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def ensure_diagnostics_schema(database_path: str) -> None:
@@ -183,8 +190,8 @@ def save_diagnostic(
             period_days,
             metrics["period"]["start_date"],
             metrics["period"]["end_date"],
-            json.dumps(metrics, ensure_ascii=False),
-            json.dumps(recommendations, ensure_ascii=False)
+            json.dumps(metrics, ensure_ascii=False, default=_json_default),
+            json.dumps(recommendations, ensure_ascii=False, default=_json_default)
                 if recommendations is not None else None,
             ai_status,
             provider,
