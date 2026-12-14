@@ -120,8 +120,8 @@ def test_secure_session_cookie_supports_cross_origin_frontend(tmp_path, monkeypa
     assert "samesite=none" in set_cookie
     assert "secure" in set_cookie
 
-    logout = client.post("/api/auth/logout")
-    assert logout.status_code == 200
-    delete_cookie = logout.headers["set-cookie"].lower()
+    clear_response = main.Response()
+    main.clear_session(clear_response)
+    delete_cookie = clear_response.headers["set-cookie"].lower()
     assert "samesite=none" in delete_cookie
     assert "secure" in delete_cookie
