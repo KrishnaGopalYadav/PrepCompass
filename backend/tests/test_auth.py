@@ -103,3 +103,25 @@ def test_existing_study_table_is_migrated_without_claiming_old_rows(tmp_path, mo
     connection.close()
     assert "user_id" in columns
     assert legacy_owner is None
+
+
+def test_secure_session_cookie_supports_cross_origin_frontend(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "COOKIE_SECURE", True)
+    monkeypatch.setattr(main, "SESSION_COOKIE_SAMESITE", "none")
+
+    response = client.post("/api/auth/register", json={
+        "email": "cross-origin@example.com",
+        "display_name": "Cross Origin",
+        "password": "a-secure-password-123",
+    })
+    assert response.status_code == 201
+    set_cookie = response.headers["set-cookie"].lower()
+    assert "samesite=none" in set_cookie
+    assert "secure" in set_cookie
+
+    logout = client.post("/api/auth/logout")
+    assert logout.status_code == 200
+    delete_cookie = logout.headers["set-cookie"].lower()
+    assert "samesite=none" in delete_cookie
+    assert "secure" in delete_cookie
