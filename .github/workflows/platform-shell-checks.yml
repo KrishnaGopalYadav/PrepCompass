@@ -2,7 +2,8 @@ name: Platform shell checks
 
 concurrency:
   group: prepcompass-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not cancel the iOS macOS build when a newer main push starts.
+  cancel-in-progress: false
 
 on:
   pull_request:
