@@ -13,6 +13,7 @@ from app.current_affairs import (
     list_items,
     refresh_suggested_mappings,
     confirm_mapping,
+    _redirect_target_summary,
 )
 
 
@@ -157,3 +158,16 @@ def test_daily_refresh_reclassifies_auto_mappings_but_preserves_confirmed_items(
     assert first_state[1] is None
     assert second_state[0] == "suggested"
     assert second_state[1]
+
+
+def test_redirect_diagnostic_exposes_host_and_path_but_not_query_or_fragment():
+    summary = _redirect_target_summary(
+        "https://pib.gov.in/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in/RssMain.aspx?token=secret&tracking=1#section",
+    )
+    assert summary == {
+        "host": "www.pib.gov.in",
+        "path": "/RssMain.aspx",
+    }
+    assert "secret" not in str(summary)
+    assert "tracking" not in str(summary)
