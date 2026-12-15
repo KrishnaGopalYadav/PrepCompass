@@ -740,8 +740,12 @@ def run_durable_scheduler() -> None:
         time.sleep(5)
 
 
-def consume_agent_outbox_event(event: dict, database_path: str | None = None) -> dict:
-    """Persist an idempotent inbox receipt for an agent lifecycle event.
+def consume_agent_outbox_event(
+    event: dict,
+    database_path: str | None = None,
+    connection=None,
+) -> dict:
+    """Persist an idempotent inbox receipt in the dispatch transaction.
 
     This is an audit/receipt consumer, not a claim that downstream business
     fan-out or cross-service event orchestration is implemented.
@@ -751,8 +755,8 @@ def consume_agent_outbox_event(event: dict, database_path: str | None = None) ->
     if not event_id or event_type not in {"agent.task.enqueued", "agent.task.succeeded"}:
         raise ValueError("Unsupported or incomplete agent outbox event")
 
-    with sqlite3.connect(database_path or DATABASE) as connection:
-        cursor = connection.execute(
+    def record_receipt(conn):
+        cursor = conn.execute(
             """INSERT INTO agent_inbox_events(consumer_name,event_id,received_at)
                VALUES(?,?,?) ON CONFLICT(consumer_name,event_id) DO NOTHING""",
             (
@@ -761,8 +765,15 @@ def consume_agent_outbox_event(event: dict, database_path: str | None = None) ->
                 datetime.now(timezone.utc).isoformat(),
             ),
         )
+        return cursor.rowcount
+
+    if connection is not None:
+        rowcount = record_receipt(connection)
+    else:
+        with sqlite3.connect(database_path or DATABASE) as conn:
+            rowcount = record_receipt(conn)
     return {
-        "status": "recorded" if cursor.rowcount else "duplicate",
+        "status": "recorded" if rowcount else "duplicate",
         "event_type": event_type,
     }
 

@@ -7,6 +7,7 @@ source of truth for task state.
 from __future__ import annotations
 
 import json
+import inspect
 import random
 import threading
 import uuid
@@ -579,7 +580,13 @@ def dispatch_outbox_events(database_path, consumers: dict[str, Callable],
                 unhandled+=1
                 continue
             try:
-                handler(event)
+                # Transaction-aware consumers can persist their receipt using this
+                # dispatch transaction. This avoids opening a second SQLite
+                # connection while BEGIN IMMEDIATE holds the database write lock.
+                if "connection" in inspect.signature(handler).parameters:
+                    handler(event, connection=conn)
+                else:
+                    handler(event)
             except Exception as exc:
                 conn.execute("""UPDATE agent_outbox_events SET publish_attempts=publish_attempts+1,
                     last_error=? WHERE event_id=?""",(str(exc)[:1000],row["event_id"]))

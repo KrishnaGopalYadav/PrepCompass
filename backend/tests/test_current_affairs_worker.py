@@ -416,3 +416,44 @@ def test_agent_outbox_consumer_records_idempotent_inbox_receipts(tmp_path):
     assert len(rows) == 1
     assert rows[0]["consumer_name"] == "agent-worker-inbox-receipts-v1"
     assert rows[0]["event_id"] == "event-123"
+
+
+def test_agent_outbox_dispatch_persists_inbox_receipt_in_same_sqlite_transaction(tmp_path):
+    from datetime import datetime, timezone
+    import json
+    from app.agent_control_plane import ensure_agent_control_plane_schema, dispatch_outbox_events
+    from app import db
+
+    path = str(tmp_path / "agent-outbox-dispatch.db")
+    ensure_agent_control_plane_schema(path)
+    with db.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO agent_outbox_events(
+                event_id,aggregate_id,event_type,payload_json,created_at
+            ) VALUES(?,?,?,?,?)""",
+            (
+                "event-dispatch-1",
+                "task-dispatch-1",
+                "agent.task.succeeded",
+                json.dumps({"task_id": "task-dispatch-1"}),
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    result = dispatch_outbox_events(
+        path,
+        {"agent.task.succeeded": consume_agent_outbox_event},
+    )
+
+    assert result == {"delivered": 1, "unhandled": 0}
+    with db.connect(path) as connection:
+        receipt = connection.execute(
+            "SELECT consumer_name,event_id FROM agent_inbox_events"
+        ).fetchone()
+        event = connection.execute(
+            "SELECT published_at FROM agent_outbox_events WHERE event_id=?",
+            ("event-dispatch-1",),
+        ).fetchone()
+    assert receipt["consumer_name"] == "agent-worker-inbox-receipts-v1"
+    assert receipt["event_id"] == "event-dispatch-1"
+    assert event["published_at"]
