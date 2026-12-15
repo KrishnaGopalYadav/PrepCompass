@@ -5,7 +5,7 @@ from app import db as sqlite3
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 from typing import Callable
 import httpx
 from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, build_relevance_context, CLASSIFIER_VERSION
@@ -79,11 +79,21 @@ def ensure_current_affairs_schema(path):
       (EXAM_NOTES[exam],json.dumps(topics),item[0],exam))
 def _safe_url(url,host):
  p=urlparse(url); return p.scheme=="https" and p.hostname==host and not p.username and not p.password
+def _redirect_target_summary(request_url, location):
+ target=urlparse(urljoin(request_url, location or ""))
+ # Do not log query strings or fragments; they may contain opaque tracking or tokens.
+ return {"host":target.hostname or "unknown","path":target.path or "/"}
+
 def _fetch(url):
  chunks=bytearray()
  with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
   with c.stream("GET",url) as r:
-   if r.is_redirect: raise ValueError("Feed redirects are not followed; verify and update the curated URL.")
+   if r.is_redirect:
+    target=_redirect_target_summary(url,r.headers.get("location",""))
+    raise ValueError(
+     f"Feed redirect rejected (status={r.status_code}, target_host={target['host']}, "
+     f"target_path={target['path']}); redirects remain disabled pending host validation."
+    )
    r.raise_for_status()
    length=r.headers.get("content-length")
    if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
