@@ -6,11 +6,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY backend/tests ./tests
 COPY backend/scripts ./scripts
-# Runtime loaders resolve data paths relative to /app (the repository root).
-# Keep the legacy /data/catalogs copy for scripts that still consume that location.
-COPY data/catalogs /app/data/catalogs
+# Runtime loaders resolve first-party material and catalogue assets under /data.
 COPY data/catalogs /data/catalogs
-COPY data/study_materials /app/data/study_materials
+COPY data/study_materials /data/study_materials
+# Fail the image build rather than shipping a backend that cannot serve original notes.
+RUN test -s /data/study_materials/manifest.json \
+    && test -s /data/catalogs/gs_topic_taxonomy.json \
+    && test -s /data/catalogs/base_material_catalog.json
 RUN mkdir -p /app/data/backups
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
