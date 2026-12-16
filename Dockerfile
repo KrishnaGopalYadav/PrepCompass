@@ -16,6 +16,10 @@ COPY backend/scripts ./scripts
 COPY data/catalogs /data/catalogs
 COPY data/study_materials /data/study_materials
 
+# Validate the actual runtime loader in the exact Dockerfile Railway builds.
+# This fails the image build if the manifest, taxonomy, catalogue or any note is absent.
+RUN python -c "from app.original_materials import load_original_materials; items = load_original_materials(); print('Validated original materials:', len(items)); assert items"
+
 EXPOSE 8000
 
 # The supervisor starts the API, one scheduler and one worker against the
