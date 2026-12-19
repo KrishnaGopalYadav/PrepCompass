@@ -5,7 +5,7 @@ from app import db as sqlite3
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, parse_qs
 from typing import Callable
 import httpx
 from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, build_relevance_context, CLASSIFIER_VERSION
@@ -84,23 +84,61 @@ def _redirect_target_summary(request_url, location):
  # Do not log query strings or fragments; they may contain opaque tracking or tokens.
  return {"host":target.hostname or "unknown","path":target.path or "/"}
 
-def _fetch(url):
+def _approved_redirect_url(request_url, location):
+ """Allow only PIB's verified HTTP-to-HTTPS canonical-host redirect for RSS."""
+ source=urlparse(request_url)
+ target_url=urljoin(request_url, location or "")
+ target=urlparse(target_url)
+ try:
+  target_port=target.port
+ except ValueError:
+  return None
+ source_query=parse_qs(source.query)
+ target_query=parse_qs(target.query)
+ required_keys=("ModId","Lang","Regid")
+ if (
+  source.scheme!="https" or source.hostname!="pib.gov.in" or source.path!="/RssMain.aspx"
+  or target.scheme!="https" or target.hostname!="www.pib.gov.in" or target.path!="/RssMain.aspx"
+  or target.username or target.password or target_port not in (None,443)
+  or source_query.get("ModId") not in (["6"],["18"])
+  or source_query.get("Lang")!=["1"] or source_query.get("Regid")!=["3"]
+  or any(target_query.get(key)!=source_query.get(key) for key in required_keys)
+ ):
+  return None
+ return target_url
+
+def _read_feed_response(response):
+ response.raise_for_status()
+ length=response.headers.get("content-length")
+ if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
  chunks=bytearray()
- with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
-  with c.stream("GET",url) as r:
-   if r.is_redirect:
-    target=_redirect_target_summary(url,r.headers.get("location",""))
-    raise ValueError(
-     f"Feed redirect rejected (status={r.status_code}, target_host={target['host']}, "
-     f"target_path={target['path']}); redirects remain disabled pending host validation."
-    )
-   r.raise_for_status()
-   length=r.headers.get("content-length")
-   if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
-   for chunk in r.iter_bytes():
-    chunks.extend(chunk)
-    if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+ for chunk in response.iter_bytes():
+  chunks.extend(chunk)
+  if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
  return bytes(chunks)
+
+def _fetch(url):
+ with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
+  with c.stream("GET",url) as response:
+   if not response.is_redirect:
+    return _read_feed_response(response)
+   location=response.headers.get("location","")
+   target_url=_approved_redirect_url(url,location)
+   if not target_url:
+    target=_redirect_target_summary(url,location)
+    raise ValueError(
+     f"Feed redirect rejected (status={response.status_code}, target_host={target['host']}, "
+     f"target_path={target['path']}); target is not in the verified PIB redirect allowlist."
+    )
+  # Follow exactly one validated redirect; the second response must not redirect again.
+  with c.stream("GET",target_url) as redirected:
+   if redirected.is_redirect:
+    target=_redirect_target_summary(target_url,redirected.headers.get("location",""))
+    raise ValueError(
+     f"Feed redirect rejected (status={redirected.status_code}, target_host={target['host']}, "
+     f"target_path={target['path']}); chained redirects are not allowed."
+    )
+   return _read_feed_response(redirected)
 def _value(node,*names):
  for child in list(node):
   tag=child.tag.rsplit("}",1)[-1].lower()

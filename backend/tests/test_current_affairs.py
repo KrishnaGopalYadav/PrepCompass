@@ -14,6 +14,7 @@ from app.current_affairs import (
     refresh_suggested_mappings,
     confirm_mapping,
     _redirect_target_summary,
+    _approved_redirect_url,
 )
 
 
@@ -171,3 +172,36 @@ def test_redirect_diagnostic_exposes_host_and_path_but_not_query_or_fragment():
     }
     assert "secret" not in str(summary)
     assert "tracking" not in str(summary)
+
+
+def test_only_verified_pib_rss_redirect_is_accepted():
+    source = "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"
+    assert _approved_redirect_url(
+        source,
+        "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
+    ) == "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"
+
+
+def test_pib_redirect_allowlist_rejects_untrusted_host_path_and_scheme():
+    source = "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3"
+    rejected = [
+        "https://evil.example/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in.evil.example/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in/unexpected.aspx?ModId=6",
+        "http://www.pib.gov.in/RssMain.aspx?ModId=6",
+        "https://user@www.pib.gov.in/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in:444/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in:invalid/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=18&Lang=1&Regid=3",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=3",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=4",
+    ]
+    for location in rejected:
+        assert _approved_redirect_url(source, location) is None
+
+
+def test_pib_redirect_allowlist_rejects_redirects_from_other_source_hosts():
+    assert _approved_redirect_url(
+        "https://attacker.example/RssMain.aspx",
+        "https://www.pib.gov.in/RssMain.aspx",
+    ) is None
