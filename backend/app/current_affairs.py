@@ -5,7 +5,7 @@ from app import db as sqlite3
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, parse_qs
 from typing import Callable
 import httpx
 from app.current_affairs_relevance import classify_current_affairs, relevance_engine_status, build_relevance_context, CLASSIFIER_VERSION
@@ -93,10 +93,16 @@ def _approved_redirect_url(request_url, location):
   target_port=target.port
  except ValueError:
   return None
+ source_query=parse_qs(source.query)
+ target_query=parse_qs(target.query)
+ required_keys=("ModId","Lang","Regid")
  if (
   source.scheme!="https" or source.hostname!="pib.gov.in" or source.path!="/RssMain.aspx"
   or target.scheme!="https" or target.hostname!="www.pib.gov.in" or target.path!="/RssMain.aspx"
   or target.username or target.password or target_port not in (None,443)
+  or source_query.get("ModId") not in (["6"],["18"])
+  or source_query.get("Lang")!=["1"] or source_query.get("Regid")!=["3"]
+  or any(target_query.get(key)!=source_query.get(key) for key in required_keys)
  ):
   return None
  return target_url
