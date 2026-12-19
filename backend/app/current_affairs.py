@@ -84,23 +84,51 @@ def _redirect_target_summary(request_url, location):
  # Do not log query strings or fragments; they may contain opaque tracking or tokens.
  return {"host":target.hostname or "unknown","path":target.path or "/"}
 
-def _fetch(url):
+def _approved_redirect_url(request_url, location):
+ """Allow only PIB's verified HTTP-to-HTTPS canonical-host redirect for RSS."""
+ source=urlparse(request_url)
+ target_url=urljoin(request_url, location or "")
+ target=urlparse(target_url)
+ if (
+  source.scheme!="https" or source.hostname!="pib.gov.in" or source.path!="/RssMain.aspx"
+  or target.scheme!="https" or target.hostname!="www.pib.gov.in" or target.path!="/RssMain.aspx"
+  or target.username or target.password or target.port not in (None,443)
+ ):
+  return None
+ return target_url
+
+def _read_feed_response(response):
+ response.raise_for_status()
+ length=response.headers.get("content-length")
+ if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
  chunks=bytearray()
- with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
-  with c.stream("GET",url) as r:
-   if r.is_redirect:
-    target=_redirect_target_summary(url,r.headers.get("location",""))
-    raise ValueError(
-     f"Feed redirect rejected (status={r.status_code}, target_host={target['host']}, "
-     f"target_path={target['path']}); redirects remain disabled pending host validation."
-    )
-   r.raise_for_status()
-   length=r.headers.get("content-length")
-   if length and int(length)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
-   for chunk in r.iter_bytes():
-    chunks.extend(chunk)
-    if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
+ for chunk in response.iter_bytes():
+  chunks.extend(chunk)
+  if len(chunks)>MAX_FEED_BYTES: raise ValueError("Feed exceeds the 2 MB safety limit.")
  return bytes(chunks)
+
+def _fetch(url):
+ with httpx.Client(timeout=15,follow_redirects=False,headers={"User-Agent":"PrepCompass/0.1","Accept":"application/rss+xml, application/atom+xml, application/xml, text/xml"}) as c:
+  with c.stream("GET",url) as response:
+   if not response.is_redirect:
+    return _read_feed_response(response)
+   location=response.headers.get("location","")
+   target_url=_approved_redirect_url(url,location)
+   if not target_url:
+    target=_redirect_target_summary(url,location)
+    raise ValueError(
+     f"Feed redirect rejected (status={response.status_code}, target_host={target['host']}, "
+     f"target_path={target['path']}); target is not in the verified PIB redirect allowlist."
+    )
+  # Follow exactly one validated redirect; the second response must not redirect again.
+  with c.stream("GET",target_url) as redirected:
+   if redirected.is_redirect:
+    target=_redirect_target_summary(target_url,redirected.headers.get("location",""))
+    raise ValueError(
+     f"Feed redirect rejected (status={redirected.status_code}, target_host={target['host']}, "
+     f"target_path={target['path']}); chained redirects are not allowed."
+    )
+   return _read_feed_response(redirected)
 def _value(node,*names):
  for child in list(node):
   tag=child.tag.rsplit("}",1)[-1].lower()
