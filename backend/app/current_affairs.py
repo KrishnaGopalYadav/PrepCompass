@@ -89,10 +89,14 @@ def _approved_redirect_url(request_url, location):
  source=urlparse(request_url)
  target_url=urljoin(request_url, location or "")
  target=urlparse(target_url)
+ try:
+  target_port=target.port
+ except ValueError:
+  return None
  if (
   source.scheme!="https" or source.hostname!="pib.gov.in" or source.path!="/RssMain.aspx"
   or target.scheme!="https" or target.hostname!="www.pib.gov.in" or target.path!="/RssMain.aspx"
-  or target.username or target.password or target.port not in (None,443)
+  or target.username or target.password or target_port not in (None,443)
  ):
   return None
  return target_url
