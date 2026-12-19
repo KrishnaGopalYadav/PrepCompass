@@ -192,6 +192,9 @@ def test_pib_redirect_allowlist_rejects_untrusted_host_path_and_scheme():
         "https://user@www.pib.gov.in/RssMain.aspx?ModId=6",
         "https://www.pib.gov.in:444/RssMain.aspx?ModId=6",
         "https://www.pib.gov.in:invalid/RssMain.aspx?ModId=6",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=18&Lang=1&Regid=3",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=2&Regid=3",
+        "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=4",
     ]
     for location in rejected:
         assert _approved_redirect_url(source, location) is None
